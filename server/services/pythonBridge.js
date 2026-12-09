@@ -1,23 +1,15 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { computeQuantAnalyticsFallback, evaluatePortfolioRiskFallback } from './quantFallback.js';
+import { computeQuantAnalyticsFallback } from './quantFallback.js';
 
 export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10000) {
   const isEngine = scriptRelativePath.endsWith('analytics/engine.py');
-  const isRisk = scriptRelativePath.endsWith('analytics/risk.py');
-
-  function runFallback() {
-    if (isEngine) return computeQuantAnalyticsFallback(inputPayload);
-    if (isRisk) return evaluatePortfolioRiskFallback(inputPayload);
-    return null;
-  }
 
   return new Promise((resolve, reject) => {
     const scriptPath = path.resolve(process.cwd(), scriptRelativePath);
     if (!fs.existsSync(scriptPath)) {
-      const fb = runFallback();
-      if (fb) return resolve(fb);
+      if (isEngine) return resolve(computeQuantAnalyticsFallback(inputPayload));
       return reject(new Error(`Script not found: ${scriptRelativePath}`));
     }
 
@@ -34,9 +26,11 @@ export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10
       if (!settled) {
         settled = true;
         child.kill('SIGKILL');
-        const fb = runFallback();
-        if (fb) resolve(fb);
-        else reject(new Error(`Python script ${scriptRelativePath} timed out after ${timeoutMs}ms`));
+        if (isEngine) {
+          resolve(computeQuantAnalyticsFallback(inputPayload));
+        } else {
+          reject(new Error(`Python script ${scriptRelativePath} timed out after ${timeoutMs}ms`));
+        }
       }
     }, timeoutMs);
 
@@ -50,9 +44,11 @@ export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10
       clearTimeout(timer);
       if (!settled) {
         settled = true;
-        const fb = runFallback();
-        if (fb) resolve(fb);
-        else reject(err);
+        if (isEngine) {
+          resolve(computeQuantAnalyticsFallback(inputPayload));
+        } else {
+          reject(err);
+        }
       }
     });
     child.on('close', (code) => {
@@ -60,17 +56,21 @@ export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10
       if (settled) return;
       settled = true;
       if (code !== 0) {
-        const fb = runFallback();
-        if (fb) return resolve(fb);
+        if (isEngine) {
+          resolve(computeQuantAnalyticsFallback(inputPayload));
+          return;
+        }
         reject(new Error(`Python ${scriptRelativePath} exited ${code}: ${stderr || stdout}`));
         return;
       }
       try {
         resolve(JSON.parse(stdout));
       } catch (err) {
-        const fb = runFallback();
-        if (fb) resolve(fb);
-        else reject(new Error(`Invalid JSON from ${scriptRelativePath}: ${err.message}`));
+        if (isEngine) {
+          resolve(computeQuantAnalyticsFallback(inputPayload));
+        } else {
+          reject(new Error(`Invalid JSON from ${scriptRelativePath}: ${err.message}`));
+        }
       }
     });
 

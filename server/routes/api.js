@@ -58,7 +58,7 @@ export function createApiRouter({ db, marketAdapter }) {
       const allowFixture = req.query.allowFixture === 'true';
 
       const [quoteRes, benchRes, stockHist, benchHist, corpActions, breadth] = await Promise.all([
-        marketAdapter.getQuote(symbol, { allowFixture: true }),
+        marketAdapter.getQuote(symbol, { allowFixture }),
         marketAdapter.getBenchmarkQuote().catch((err) => ({ normalized: null, error: err.message })),
         marketAdapter.getHistory(symbol, 3).catch((err) => ({ bars: [], error: err.message, source: 'UNAVAILABLE' })),
         marketAdapter.getHistory('NIFTY 50', 3).catch((err) => ({ bars: [], error: err.message, source: 'UNAVAILABLE' })),
@@ -194,19 +194,18 @@ export function createApiRouter({ db, marketAdapter }) {
     }
   });
 
-  router.post('/analysis/run', rateLimitRuns, async (req, res) => {
+  router.post('/analysis/run', rateLimitRuns, (req, res) => {
     try {
-      const { symbol, triggerType = 'manual', feedItemId = null, acknowledgeStale = false, sync } = req.body || {};
+      const { symbol, triggerType = 'manual', feedItemId = null, acknowledgeStale = false } = req.body || {};
       const cleanSymbol = String(symbol || '').trim().toUpperCase();
       if (!/^[A-Z0-9&-]{1,20}$/.test(cleanSymbol)) {
         return res.status(400).json({ error: 'Valid NSE symbol is required.' });
       }
-      const started = await startAnalysisRun(db, marketAdapter, {
+      const started = startAnalysisRun(db, marketAdapter, {
         symbol: cleanSymbol,
         triggerType,
         feedItemId,
         acknowledgeStale: Boolean(acknowledgeStale),
-        sync: sync !== undefined ? Boolean(sync) : Boolean(process.env.VERCEL),
       });
       res.status(202).json(started);
     } catch (err) {
@@ -399,10 +398,10 @@ export function createApiRouter({ db, marketAdapter }) {
     res.json({ scenarios: SHOCK_SCENARIOS, logs: shockLogs });
   });
 
-  router.post('/shocks/:shockId/run', rateLimitRuns, async (req, res) => {
+  router.post('/shocks/:shockId/run', rateLimitRuns, (req, res) => {
     try {
       const { shockId } = req.params;
-      const { symbol = null, acknowledgeStale = true, sync } = req.body || {};
+      const { symbol = null, acknowledgeStale = true } = req.body || {};
       const prepared = prepareShockInput(db, shockId, symbol);
       const triggerType =
         shockId === 'real_shock'
@@ -412,12 +411,11 @@ export function createApiRouter({ db, marketAdapter }) {
             : 'shock_poisoned';
 
       const priorForecast = getForecastHistoryForSymbol(db, prepared.symbol).forecasts[0] || null;
-      const started = await startAnalysisRun(db, marketAdapter, {
+      const started = startAnalysisRun(db, marketAdapter, {
         symbol: prepared.symbol,
         triggerType,
         acknowledgeStale: Boolean(acknowledgeStale),
         shockContext: prepared.scenario,
-        sync: sync !== undefined ? Boolean(sync) : Boolean(process.env.VERCEL),
       });
 
       res.status(202).json({

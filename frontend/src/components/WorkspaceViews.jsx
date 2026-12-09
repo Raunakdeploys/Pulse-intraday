@@ -11,7 +11,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import ResearchDeskHub from '@/components/ResearchDeskHub';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { pulseApi, getStoredToken } from '@/lib/api';
@@ -124,10 +123,6 @@ export function OverviewView({
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button variant="outline" size="sm" onClick={() => onNavigate('analyzer')}>
-            <Sparkles className="w-3.5 h-3.5 text-[#0071e3]" />
-            4-Agent Research & Shock
-          </Button>
           <Button variant="outline" size="sm" onClick={onOpenImportModal}>
             <FileUp className="w-3.5 h-3.5" />
             Upload CSV
@@ -549,7 +544,7 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
 }
 
 export function AiAnalyzerView({ seedTrade }) {
-  const [mode, setMode] = useState(seedTrade ? 'trade_review' : 'research_desk');
+  const [mode, setMode] = useState(seedTrade ? 'trade_review' : 'equity_deep_dive');
   const [symbol, setSymbol] = useState(seedTrade?.symbol || 'RELIANCE');
   const [side, setSide] = useState(seedTrade?.side || 'LONG');
   const [setup, setSetup] = useState(seedTrade?.setup || 'VWAP Pullback');
@@ -586,23 +581,23 @@ export function AiAnalyzerView({ seedTrade }) {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
-        <p className="text-xs font-medium text-[#6e6e73]">4-Agent Debate · Judge Forecast · Deterministic Risk · Live Market Shock</p>
+        <p className="text-xs font-medium text-[#6e6e73]">Server-Side Gemini & NSE MCP Grounding</p>
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
           AI Analyzer Hub
         </h1>
       </div>
 
       {/* Mode Switcher */}
-      <div className="inline-flex flex-wrap rounded-full bg-[#e8e8ed] p-1 gap-1">
+      <div className="inline-flex rounded-full bg-[#e8e8ed] p-1">
         <button
           type="button"
-          onClick={() => setMode('research_desk')}
+          onClick={() => setMode('equity_deep_dive')}
           className={cn(
             'h-9 px-5 rounded-full text-xs font-medium transition-all cursor-pointer',
-            mode === 'research_desk' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+            mode === 'equity_deep_dive' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
           )}
         >
-          4-Agent Research & Market Shock
+          Live NSE Equity Deep-Dive
         </button>
         <button
           type="button"
@@ -614,21 +609,8 @@ export function AiAnalyzerView({ seedTrade }) {
         >
           Trade & Setup Review
         </button>
-        <button
-          type="button"
-          onClick={() => setMode('equity_deep_dive')}
-          className={cn(
-            'h-9 px-5 rounded-full text-xs font-medium transition-all cursor-pointer',
-            mode === 'equity_deep_dive' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-          )}
-        >
-          Fast Equity Deep-Dive
-        </button>
       </div>
 
-      {mode === 'research_desk' ? (
-        <ResearchDeskHub initialSymbol={seedTrade?.symbol || 'RELIANCE'} />
-      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <form
           onSubmit={handleAnalyze}
@@ -776,7 +758,6 @@ export function AiAnalyzerView({ seedTrade }) {
           )}
         </div>
       </div>
-      )}
     </div>
   );
 }
@@ -911,24 +892,6 @@ export function SettingsView({ user, onUpdatePreferences }) {
             Export JSON
           </Button>
         </div>
-      </div>
-
-      {/* Data Sources, Stack & Compliance Disclosures */}
-      <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-3 text-xs text-[#6e6e73]">
-        <h3 className="text-sm font-semibold text-[#1d1d1f]">Data Sources, Model Stack & Compliance Disclosures</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="rounded-2xl bg-[#f5f5f7] p-4 space-y-1">
-            <p className="font-semibold text-[#1d1d1f]">Permitted Market Data</p>
-            <p>Primary: Official NSE Market Data MCP & Bhavcopy MCP (1–3 min delayed during cash hours; labelled stale outside hours). Secondary: Yahoo Finance historical fallback. Upstox public redistribution excluded.</p>
-          </div>
-          <div className="rounded-2xl bg-[#f5f5f7] p-4 space-y-1">
-            <p className="font-semibold text-[#1d1d1f]">AI Stack & Deterministic Split</p>
-            <p>Server-side @google/genai cascade (gemini-4-hydrogen primary, gemini-3.1-flash-lite & gemini-2.5-flash fallbacks). Deterministic Python & Node math controls all indicators, position sizes, limits, and stress tests.</p>
-          </div>
-        </div>
-        <p className="text-[11px] leading-relaxed">
-          Paper Trading Only · Research & Education Only (Not SEBI-registered investment advice; no real orders or promised returns). Built with assistance from Google AI Studio Build coding agent.
-        </p>
       </div>
     </div>
   );
