@@ -1,9 +1,12 @@
+import { NSE_INDEX_CATALOG } from '../../db/database.js';
 import { PERMISSION_CATEGORIES, evaluateProviderAccess } from '../policy.js';
 import {
   BaseMarketDataProvider,
   ProviderCircuitBreaker,
   ProviderUnavailableError,
   getStaleThresholdSeconds,
+  normalizeMarketActivity,
+  normalizeOhlcvBar,
   normalizeQuote,
 } from './baseProvider.js';
 
@@ -119,15 +122,24 @@ export class NseMcpProvider extends BaseMarketDataProvider {
         providerId: this.id,
       });
     }
+    const turnover =
+      typeof match.turnover === 'number'
+        ? match.turnover
+        : typeof match.totalTradedValue === 'number'
+          ? match.totalTradedValue
+          : null;
+
     const normalized = normalizeQuote({
       symbol: cleanSymbol,
       exchange: 'NSE',
+      frequency: 'intraday_delayed',
       lastPrice: match.lastTradedPrice,
       previousClose: match.preClosePrice,
       open: match.openPrice,
       high: match.highPrice,
       low: match.lowPrice,
       volume: match.volume,
+      turnover,
       source: 'NSE_MARKET_DATA_MCP',
       sourceUrl: NSE_MCP_DOCS_URL,
       sourceTimestamp: match.latestTimestamp || raw.updatedAt || null,
@@ -152,16 +164,25 @@ export class NseMcpProvider extends BaseMarketDataProvider {
   async getIndexData(indexName = 'NIFTY 50') {
     const target = String(indexName || 'NIFTY 50').trim().toUpperCase();
     const normalizedName = target === 'NIFTY50' ? 'NIFTY 50' : target;
+    const catalogMeta = NSE_INDEX_CATALOG.find((idx) => idx.symbol === normalizedName);
+    const group = catalogMeta?.group === 'sectoral' ? 'sectoral' : 'broad';
     const receivedAt = new Date().toISOString();
+
     const raw = await this.callMcpTool(
       NSE_CMMKT_MCP_URL,
       'cm_get_live_indices',
-      { group: 'broad', nameFilter: '' },
+      { group, nameFilter: '' },
       'nse_cmmkt'
     );
-    const match = (raw?.indices?.broad || []).find(
-      (idx) => String(idx.indexName).trim().toUpperCase() === normalizedName
-    );
+
+    const candidates = [
+      ...(raw?.indices?.broad || []),
+      ...(raw?.indices?.sectoral || []),
+      ...(raw?.indices?.thematic || []),
+      ...(Array.isArray(raw?.indices) ? raw.indices : []),
+    ];
+    const match = candidates.find((idx) => String(idx.indexName || idx.index || '').trim().toUpperCase() === normalizedName);
+
     if (!match || typeof match.last !== 'number') {
       throw new ProviderUnavailableError(`Index ${normalizedName} not returned by NSE CM MCP.`, {
         providerId: this.id,
@@ -170,12 +191,14 @@ export class NseMcpProvider extends BaseMarketDataProvider {
     const normalized = normalizeQuote({
       symbol: normalizedName,
       exchange: 'NSE',
+      frequency: 'intraday_delayed',
       lastPrice: match.last,
       previousClose: match.previousClose,
       open: match.open,
       high: match.high,
       low: match.low,
       volume: null,
+      turnover: typeof match.turnover === 'number' ? match.turnover : null,
       source: 'NSE_MARKET_DATA_MCP',
       sourceUrl: NSE_MCP_DOCS_URL,
       sourceTimestamp: match.timeVal || raw.nseTimestamp || raw.updatedAt || null,
@@ -184,7 +207,7 @@ export class NseMcpProvider extends BaseMarketDataProvider {
       thresholdSeconds: this.staleThresholdSeconds,
       permissionCategory: PERMISSION_CATEGORIES.PRIVATE_DEVELOPMENT,
       isLive: true,
-      notes: ['Official NSE index snapshot via NSE CM Market Live MCP (private_development).'],
+      notes: [`Official NSE ${group} index snapshot via NSE CM Market Live MCP (private_development).`],
     });
     return {
       normalized,
@@ -196,13 +219,16 @@ export class NseMcpProvider extends BaseMarketDataProvider {
 
   async getHistory(symbol, months = 3) {
     const cleanSymbol = String(symbol || '').trim().toUpperCase();
-    const isIndex = cleanSymbol === 'NIFTY 50' || cleanSymbol === 'NIFTY50';
+    const normalizedIdxName = cleanSymbol === 'NIFTY50' ? 'NIFTY 50' : cleanSymbol;
+    const matchedIdx = NSE_INDEX_CATALOG.find((idx) => idx.symbol === normalizedIdxName);
+    const isIndex = Boolean(matchedIdx) || cleanSymbol.startsWith('NIFTY') || cleanSymbol === 'INDIA VIX';
     const receivedAt = new Date().toISOString();
+
     const raw = isIndex
       ? await this.callMcpTool(
           NSE_BHAVCOPY_MCP_URL,
           'get_index_history',
-          { indexName: 'Nifty 50', months, endDate: 'today' },
+          { indexName: normalizedIdxName === 'NIFTY 50' ? 'Nifty 50' : normalizedIdxName, months, endDate: 'today' },
           'nse_bhavcopy'
         )
       : await this.callMcpTool(
@@ -212,18 +238,24 @@ export class NseMcpProvider extends BaseMarketDataProvider {
           'nse_bhavcopy'
         );
 
-    const bars = (raw?.data || [])
-      .map((row) => ({
-        date: row.date,
-        open: Number(row.open),
-        high: Number(row.high),
-        low: Number(row.low),
-        close: Number(row.close),
-        prevClose: row.prevClose !== undefined ? Number(row.prevClose) : null,
-        volume: row.volume !== undefined ? Number(row.volume) : 0,
-      }))
-      .filter((r) => r.date && Number.isFinite(r.close) && r.close > 0)
-      .sort((a, b) => a.date.localeCompare(b.date));
+    const rawRows = [...(raw?.data || [])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    const bars = [];
+    for (let i = 0; i < rawRows.length; i++) {
+      const bar = normalizeOhlcvBar(rawRows[i], {
+        symbol: isIndex ? normalizedIdxName : cleanSymbol,
+        exchange: 'NSE',
+        frequency: '1d',
+        source: 'NSE_BHAVCOPY_MCP',
+        sourceUrl: NSE_MCP_DOCS_URL,
+        ingestedAt: receivedAt,
+        permissionCategory: PERMISSION_CATEGORIES.PRIVATE_DEVELOPMENT,
+        prevCloseFallback: i > 0 ? bars[bars.length - 1]?.close : null,
+        isIndex,
+        sectorIndexGroup: matchedIdx?.group || null,
+        adjustedForCorporateActions: false,
+      });
+      if (bar) bars.push(bar);
+    }
 
     if (bars.length === 0) {
       throw new ProviderUnavailableError(`No Bhavcopy MCP history returned for ${cleanSymbol}.`, {
@@ -232,10 +264,15 @@ export class NseMcpProvider extends BaseMarketDataProvider {
     }
 
     return {
-      symbol: isIndex ? 'NIFTY 50' : cleanSymbol,
+      symbol: isIndex ? normalizedIdxName : cleanSymbol,
+      exchange: 'NSE',
+      frequency: '1d',
+      isIndex,
       source: 'NSE_BHAVCOPY_MCP',
       sourceUrl: NSE_MCP_DOCS_URL,
+      sourceTimestamp: bars[bars.length - 1]?.sourceTimestamp || null,
       receivedAt,
+      ingestedAt: receivedAt,
       adjustedForCorporateActions: false,
       permissionCategory: PERMISSION_CATEGORIES.PRIVATE_DEVELOPMENT,
       isLive: true,
@@ -249,41 +286,68 @@ export class NseMcpProvider extends BaseMarketDataProvider {
     const cleanSymbol = String(symbol || '').trim().toUpperCase();
     const toDate = new Date().toISOString().slice(0, 10);
     const fromDate = new Date(Date.now() - 730 * 86400 * 1000).toISOString().slice(0, 10);
+    const ingestedAt = new Date().toISOString();
     const raw = await this.callMcpTool(
       NSE_BHAVCOPY_MCP_URL,
       'get_corporate_actions',
       { symbol: cleanSymbol, fromDate, toDate },
       'nse_bhavcopy'
     );
-    return {
+    const actions = (raw?.actions || []).map((a) => ({
+      ...a,
+      symbol: cleanSymbol,
+      exchange: 'NSE',
+      frequency: 'event',
       source: 'NSE_BHAVCOPY_MCP',
-      actions: raw?.actions || [],
+      sourceUrl: NSE_MCP_DOCS_URL,
+      sourceTimestamp: a.exDate ? `${String(a.exDate).slice(0, 10)}T10:00:00.000Z` : ingestedAt,
+      ingestedAt,
+      permissionCategory: PERMISSION_CATEGORIES.PRIVATE_DEVELOPMENT,
+    }));
+    return {
+      symbol: cleanSymbol,
+      exchange: 'NSE',
+      frequency: 'event',
+      source: 'NSE_BHAVCOPY_MCP',
+      actions,
       permissionCategory: PERMISSION_CATEGORIES.PRIVATE_DEVELOPMENT,
       isLive: true,
+      ingestedAt,
     };
   }
 
   async getMarketBreadth() {
+    const receivedAt = new Date().toISOString();
     const raw = await this.callMcpTool(
       NSE_BHAVCOPY_MCP_URL,
       'get_market_breadth',
-      { date: new Date().toISOString().slice(0, 10) },
+      { date: receivedAt.slice(0, 10) },
       'nse_bhavcopy'
     );
-    return {
+    return normalizeMarketActivity(raw, {
       source: 'NSE_BHAVCOPY_MCP',
+      sourceUrl: NSE_MCP_DOCS_URL,
+      exchange: 'NSE',
+      frequency: '1d',
+      sourceTimestamp: raw?.date || receivedAt,
+      receivedAt,
       permissionCategory: PERMISSION_CATEGORIES.PRIVATE_DEVELOPMENT,
       isLive: true,
-      ...raw,
-    };
+    });
   }
 
   async getFundamentals(symbol) {
+    const now = new Date().toISOString();
     return {
       symbol: String(symbol || '').trim().toUpperCase(),
+      exchange: 'NSE',
+      frequency: 'quarterly',
       available: false,
       metrics: null,
       source: 'NSE_BHAVCOPY_MCP',
+      sourceTimestamp: null,
+      receivedAt: now,
+      ingestedAt: now,
       permissionCategory: PERMISSION_CATEGORIES.PRIVATE_DEVELOPMENT,
       isLive: true,
       limitation: 'NSE Market Data & Bhavcopy MCP does not expose audited income statements, balance sheets, or valuation multiples.',

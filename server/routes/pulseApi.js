@@ -3,6 +3,7 @@ import express from 'express';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { createId, ensureInstrument } from '../db/database.js';
 import { createSession, ensurePulseSchema, getSessionByToken, hashOtp } from '../db/pulseStore.js';
+import { PERMISSION_CATEGORIES } from '../providers/policy.js';
 import { runPythonScript } from '../services/pythonBridge.js';
 
 const HERO_TICKERS = ['NIFTY 50', 'RELIANCE', 'TCS', 'INFY', 'HDFCBANK'];
@@ -173,19 +174,30 @@ export function createPulseRouter({ marketAdapter }) {
     };
     const change = Number((base.lastPrice - base.previousClose).toFixed(2));
     const changePct = Number(((change / base.previousClose) * 100).toFixed(2));
+    const receivedAt = new Date().toISOString();
     return {
       symbol: clean,
       exchange: 'NSE',
+      frequency: '5m',
       ...base,
+      turnover: null,
       change,
       changePct,
-      source: 'EXCHANGE_REFERENCE_CACHE',
+      dailyReturnPct: changePct,
+      source: 'SYNTHETIC_DEMO_REFERENCE',
       sourceTimestamp: new Date(Date.now() - 3600 * 1000).toISOString(),
-      receivedAt: new Date().toISOString(),
+      receivedAt,
+      ingestedAt: receivedAt,
       delaySeconds: 3600,
       freshness: 'stale',
-      quality: 'degraded',
-      notes: [`Upstream exchange feed unreachable (${upstreamErr || 'network'}); displaying cached session reference.`],
+      quality: 'demo_synthetic',
+      isDemoFixture: true,
+      isSynthetic: true,
+      permissionCategory: PERMISSION_CATEGORIES.PUBLIC_DEMO,
+      isLive: false,
+      notes: [
+        `SYNTHETIC DEMO DATA (${PERMISSION_CATEGORIES.PUBLIC_DEMO}): Live public feed unavailable (${upstreamErr || 'restricted/unreachable'}); displaying clearly labelled synthetic demo reference.`,
+      ],
     };
   }
 
@@ -204,14 +216,16 @@ export function createPulseRouter({ marketAdapter }) {
     });
   });
 
-  // 1. Hero & Intraday Live Quote + Anchored 3D Bars (never fails on cloud IP rate-limits)
+  // 1. Hero & Intraday Live Quote + Anchored 3D Bars (respects public redistribution permissions)
   router.get('/pulse/intraday', async (req, res) => {
     const symbol = String(req.query.symbol || 'NIFTY 50').trim().toUpperCase();
+    const policy = typeof marketAdapter.getPolicy === 'function' ? marketAdapter.getPolicy() : { isPublicDeployment: false };
+    const ctxOpts = policy.isPublicDeployment ? { context: 'public', allowFixture: false } : { allowFixture: false };
     try {
       const quoteRes =
         symbol === 'NIFTY 50' || symbol === 'NIFTY50'
-          ? await marketAdapter.getBenchmarkQuote()
-          : await marketAdapter.getQuote(symbol, { allowFixture: false });
+          ? await marketAdapter.getBenchmarkQuote(ctxOpts)
+          : await marketAdapter.getQuote(symbol, ctxOpts);
 
       const intraday = buildAnchoredIntradayBars(quoteRes.normalized);
       return res.json({

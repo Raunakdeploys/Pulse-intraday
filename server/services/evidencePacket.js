@@ -71,6 +71,7 @@ export function buildFrozenEvidencePacket({
   evidenceItems = [],
   conflicts = [],
   analytics = null,
+  fundamentals = null,
   existingPositions = [],
   frozenAt = new Date().toISOString(),
 }) {
@@ -85,6 +86,7 @@ export function buildFrozenEvidencePacket({
     evidenceItems: normalizedEvidence,
     conflicts,
     analytics,
+    fundamentals,
     existingPositions,
   });
 

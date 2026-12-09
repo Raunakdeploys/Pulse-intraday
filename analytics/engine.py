@@ -79,6 +79,8 @@ def compute_analytics(payload):
         d = b.get("date")
         c = b.get("close")
         if d and isinstance(c, (int, float)) and math.isfinite(c) and c > 0:
+            raw_turn = b.get("turnover")
+            turnover_val = float(raw_turn) if isinstance(raw_turn, (int, float)) and math.isfinite(raw_turn) and raw_turn >= 0 else None
             stock_by_date[d] = {
                 "date": d,
                 "open": float(b.get("open") or c),
@@ -86,6 +88,7 @@ def compute_analytics(payload):
                 "low": float(b.get("low") or c),
                 "close": float(c),
                 "volume": float(b.get("volume") or 0.0),
+                "turnover": turnover_val,
             }
     stock_bars = [stock_by_date[k] for k in sorted(stock_by_date.keys())]
 
@@ -96,6 +99,15 @@ def compute_analytics(payload):
         if d and isinstance(c, (int, float)) and math.isfinite(c) and c > 0:
             bench_by_date[d] = {"date": d, "close": float(c)}
     bench_bars = [bench_by_date[k] for k in sorted(bench_by_date.keys())]
+
+    raw_sector = payload.get("sector_bars") or []
+    sector_index_name = payload.get("sector_index_name") or None
+    sector_by_date = {}
+    for b in raw_sector:
+        d = b.get("date")
+        c = b.get("close")
+        if d and isinstance(c, (int, float)) and math.isfinite(c) and c > 0:
+            sector_by_date[d] = {"date": d, "close": float(c)}
 
     n = len(stock_bars)
     closes = [b["close"] for b in stock_bars]
@@ -316,28 +328,77 @@ def compute_analytics(payload):
                     f"Single-day price move of {round(dr['ret']*100, 1)}% on {dr['date']} coincides with NSE corporate action ({matched.get('purpose', matched.get('actionType'))})."
                 )
 
+    # Benchmark historical performance (1D, 5D, 20D, 60D NIFTY 50 returns)
+    bench_closes = [b["close"] for b in bench_bars]
+    nb = len(bench_closes)
+
+    def bench_period_return(sessions):
+        if nb > sessions:
+            r = _safe_return(bench_closes[-1 - sessions], bench_closes[-1])
+            return _metric(round(r, 4), f"{sessions} trading sessions (NIFTY 50)", sessions + 1, computed_at, True)
+        return _metric(None, f"{sessions} trading sessions (NIFTY 50)", nb, computed_at, False, f"Need {sessions + 1} benchmark bars; only {nb} available.")
+
+    benchmark_returns = {
+        "return1d": bench_period_return(1),
+        "return5d": bench_period_return(5),
+        "return20d": bench_period_return(20),
+        "return60d": bench_period_return(60),
+    }
+
+    # Optional NSE Sector Index relative comparison (20D)
+    sector_aligned = [b["date"] for b in stock_bars if b["date"] in sector_by_date]
+    if len(sector_aligned) >= 21 and sector_index_name:
+        s_ret = _safe_return(stock_by_date[sector_aligned[-21]]["close"], stock_by_date[sector_aligned[-1]]["close"])
+        sec_ret = _safe_return(sector_by_date[sector_aligned[-21]]["close"], sector_by_date[sector_aligned[-1]]["close"])
+        sector_rel_20d = _metric(
+            {
+                "sectorIndex": sector_index_name,
+                "stockReturn20d": round(s_ret, 4),
+                "sectorReturn20d": round(sec_ret, 4),
+                "excessReturnVsSector20d": round(s_ret - sec_ret, 4) if (s_ret is not None and sec_ret is not None) else None,
+            },
+            f"20 aligned trading sessions vs {sector_index_name}",
+            21,
+            computed_at,
+            True,
+        )
+    else:
+        sector_rel_20d = None
+
     # Normalized chart series (indexed to 100 at first aligned date)
     chart_series = []
     if aligned_dates:
         s0 = stock_by_date[aligned_dates[0]]["close"]
         b0 = bench_by_date[aligned_dates[0]]["close"]
-        for d in aligned_dates:
+        for i, d in enumerate(aligned_dates):
             sb = stock_by_date[d]
             bb = bench_by_date[d]
+            prev_c = stock_by_date[aligned_dates[i - 1]]["close"] if i > 0 else None
+            d_chg = round(sb["close"] - prev_c, 2) if prev_c else None
+            d_ret_pct = round(((sb["close"] - prev_c) / prev_c) * 100.0, 4) if prev_c else None
             chart_series.append({
                 "date": d,
                 "close": sb["close"],
                 "volume": int(sb["volume"]),
+                "turnover": sb["turnover"],
+                "dailyChange": d_chg,
+                "dailyReturnPct": d_ret_pct,
                 "benchmarkClose": bb["close"],
                 "stockIndexed": round((sb["close"] / s0) * 100.0, 2),
                 "benchmarkIndexed": round((bb["close"] / b0) * 100.0, 2),
             })
     else:
-        for sb in stock_bars:
+        for i, sb in enumerate(stock_bars):
+            prev_c = stock_bars[i - 1]["close"] if i > 0 else None
+            d_chg = round(sb["close"] - prev_c, 2) if prev_c else None
+            d_ret_pct = round(((sb["close"] - prev_c) / prev_c) * 100.0, 4) if prev_c else None
             chart_series.append({
                 "date": sb["date"],
                 "close": sb["close"],
                 "volume": int(sb["volume"]),
+                "turnover": sb["turnover"],
+                "dailyChange": d_chg,
+                "dailyReturnPct": d_ret_pct,
                 "benchmarkClose": None,
                 "stockIndexed": round((sb["close"] / closes[0]) * 100.0, 2) if closes else 100.0,
                 "benchmarkIndexed": None,
@@ -390,7 +451,10 @@ def compute_analytics(payload):
             "maxDrawdown": max_drawdown,
             "benchmarkRelative20d": benchmark_rel_20d,
             "betaVsNifty50": beta_metric,
+            "sectorRelative20d": sector_rel_20d,
         },
+        "benchmarkReturns": benchmark_returns,
+        "latestTurnover": stock_bars[-1]["turnover"] if stock_bars else None,
         "corporateActionWarnings": ca_warnings,
         "chartSeries": chart_series,
         "plainLanguageSummary": " ".join(summary_parts) if summary_parts else "Insufficient historical observations to compute deterministic analytics.",

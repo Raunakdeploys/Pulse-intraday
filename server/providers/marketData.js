@@ -4,6 +4,8 @@ import {
   ProviderUnavailableError,
   classifyFreshness,
   getStaleThresholdSeconds,
+  normalizeMarketActivity,
+  normalizeOhlcvBar,
   normalizeQuote,
   parseNseTimestampToIso,
 } from './adapters/baseProvider.js';
@@ -16,6 +18,8 @@ import {
   NseMcpProvider,
 } from './adapters/nseMcpProvider.js';
 import { SyntheticDemoProvider } from './adapters/syntheticDemoProvider.js';
+import { classifyDatasetFreshness } from './freshness.js';
+import { getDetailedProviderHealth } from './health.js';
 import {
   PERMISSION_CATEGORIES,
   PUBLIC_APPROVED_CATEGORIES,
@@ -23,9 +27,12 @@ import {
   getMarketDataPolicy,
   isPermissionApprovedForPublic,
 } from './policy.js';
+import { DATASET_CATEGORIES, DataProviderManager } from './providerManager.js';
 import { MarketDataProviderRegistry } from './registry.js';
 
 export {
+  DATASET_CATEGORIES,
+  DataProviderManager,
   HistoricalDatasetProvider,
   LicensedMarketDataProvider,
   MarketDataProviderRegistry,
@@ -39,10 +46,14 @@ export {
   ProviderUnavailableError,
   SyntheticDemoProvider,
   assertPublicDisplayPermitted,
+  classifyDatasetFreshness,
   classifyFreshness,
+  getDetailedProviderHealth,
   getMarketDataPolicy,
   getStaleThresholdSeconds,
   isPermissionApprovedForPublic,
+  normalizeMarketActivity,
+  normalizeOhlcvBar,
   normalizeQuote,
   parseNseTimestampToIso,
 };
@@ -58,9 +69,11 @@ export function buildDemoQuoteFixture(symbol, receivedAt, thresholdSeconds, nseE
   const normalized = normalizeQuote({
     symbol,
     exchange: 'NSE',
+    frequency: 'snapshot',
     lastPrice: null,
     previousClose: null,
     volume: null,
+    turnover: null,
     source: 'DEMO_FIXTURE_ONLY',
     sourceUrl: null,
     sourceTimestamp: fixtureTimestamp,
@@ -87,11 +100,18 @@ export function persistMarketObservation(db, { symbol, observationType = 'quote'
   const inst = ensureInstrument(db, { symbol });
   const id = createId('obs');
   const contentHash = sha256(rawPayload);
+  const ingestedAt = normalized.receivedAt || normalized.ingestedAt || new Date().toISOString();
+  const permissionCategory = normalized.permissionCategory || PERMISSION_CATEGORIES.RESTRICTED_UNKNOWN;
+  const frequency = normalized.frequency || 'snapshot';
+  const exchange = normalized.exchange || 'NSE';
+  const turnover = typeof normalized.turnover === 'number' && Number.isFinite(normalized.turnover) ? normalized.turnover : null;
+
   db.prepare(`
     INSERT INTO market_observations (
       id, instrument_id, symbol, observation_type, source, source_url,
-      source_timestamp, received_at, payload_json, normalized_json, content_hash, freshness
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      source_timestamp, received_at, payload_json, normalized_json, content_hash, freshness,
+      permission_category, frequency, exchange, turnover
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     inst.id,
@@ -100,11 +120,15 @@ export function persistMarketObservation(db, { symbol, observationType = 'quote'
     normalized.source || 'UNKNOWN',
     normalized.sourceUrl || null,
     normalized.sourceTimestamp || null,
-    normalized.receivedAt || new Date().toISOString(),
+    ingestedAt,
     JSON.stringify(rawPayload),
     JSON.stringify(normalized),
     contentHash,
-    normalized.freshness || 'unknown'
+    normalized.freshness || 'unknown',
+    permissionCategory,
+    frequency,
+    exchange,
+    turnover
   );
-  return { id, instrumentId: inst.id, contentHash };
+  return { id, instrumentId: inst.id, contentHash, permissionCategory, frequency, exchange };
 }

@@ -2,6 +2,7 @@ import { PERMISSION_CATEGORIES, evaluateProviderAccess } from '../policy.js';
 import {
   BaseMarketDataProvider,
   getStaleThresholdSeconds,
+  normalizeMarketActivity,
   normalizeQuote,
 } from './baseProvider.js';
 
@@ -30,12 +31,14 @@ export class SyntheticDemoProvider extends BaseMarketDataProvider {
     const normalized = normalizeQuote({
       symbol: cleanSymbol,
       exchange: 'NSE',
+      frequency: explicit?.frequency || 'snapshot',
       lastPrice: explicit?.lastPrice ?? null,
       previousClose: explicit?.previousClose ?? null,
       open: explicit?.open ?? null,
       high: explicit?.high ?? null,
       low: explicit?.low ?? null,
       volume: explicit?.volume ?? null,
+      turnover: explicit?.turnover ?? null,
       source: 'DEMO_FIXTURE_ONLY',
       sourceUrl: null,
       sourceTimestamp: explicit?.sourceTimestamp || fixtureTimestamp,
@@ -68,11 +71,16 @@ export class SyntheticDemoProvider extends BaseMarketDataProvider {
   async getHistory(symbol) {
     const cleanSymbol = String(symbol || '').trim().toUpperCase();
     const explicit = this.syntheticFixtures[cleanSymbol]?.bars || [];
+    const now = new Date().toISOString();
     return {
       symbol: cleanSymbol === 'NIFTY50' ? 'NIFTY 50' : cleanSymbol,
+      exchange: 'NSE',
+      frequency: '1d',
       source: 'SYNTHETIC_DEMO_FIXTURE',
       sourceUrl: null,
-      receivedAt: new Date().toISOString(),
+      sourceTimestamp: explicit[explicit.length - 1]?.date ? `${explicit[explicit.length - 1].date}T10:00:00.000Z` : now,
+      receivedAt: now,
+      ingestedAt: now,
       adjustedForCorporateActions: false,
       isDemoFixture: true,
       isSynthetic: true,
@@ -93,34 +101,53 @@ export class SyntheticDemoProvider extends BaseMarketDataProvider {
   }
 
   async getMarketBreadth() {
-    return {
-      source: 'SYNTHETIC_DEMO_FIXTURE',
-      available: false,
-      isDemoFixture: true,
-      isSynthetic: true,
-      permissionCategory: PERMISSION_CATEGORIES.PUBLIC_DEMO,
-      isLive: false,
-      note: 'Market breadth unavailable in synthetic demo mode; real breadth data is not fabricated.',
-    };
+    const now = new Date().toISOString();
+    return normalizeMarketActivity(
+      {
+        available: false,
+        note: 'Market breadth unavailable in synthetic demo mode; real breadth data is not fabricated.',
+      },
+      {
+        source: 'SYNTHETIC_DEMO_FIXTURE',
+        exchange: 'NSE',
+        frequency: '1d',
+        sourceTimestamp: now,
+        receivedAt: now,
+        permissionCategory: PERMISSION_CATEGORIES.PUBLIC_DEMO,
+        isLive: false,
+        isSynthetic: true,
+      }
+    );
   }
 
-  async getCorporateActions() {
+  async getCorporateActions(symbol) {
+    const now = new Date().toISOString();
     return {
+      symbol: String(symbol || '').trim().toUpperCase(),
+      exchange: 'NSE',
+      frequency: 'event',
       source: 'SYNTHETIC_DEMO_FIXTURE',
       actions: [],
       isDemoFixture: true,
       isSynthetic: true,
       permissionCategory: PERMISSION_CATEGORIES.PUBLIC_DEMO,
       isLive: false,
+      ingestedAt: now,
     };
   }
 
   async getFundamentals(symbol) {
+    const now = new Date().toISOString();
     return {
       symbol: String(symbol || '').trim().toUpperCase(),
+      exchange: 'NSE',
+      frequency: 'quarterly',
       available: false,
       metrics: null,
       source: 'SYNTHETIC_DEMO_FIXTURE',
+      sourceTimestamp: null,
+      receivedAt: now,
+      ingestedAt: now,
       isDemoFixture: true,
       isSynthetic: true,
       permissionCategory: PERMISSION_CATEGORIES.PUBLIC_DEMO,

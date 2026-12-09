@@ -23,6 +23,20 @@ export const SEEDED_INSTRUMENTS = [
   { symbol: 'TATASTEEL', company_name: 'Tata Steel Limited', exchange: 'NSE', sector: 'Materials' },
 ];
 
+export const NSE_INDEX_CATALOG = [
+  { symbol: 'NIFTY 50', company_name: 'NIFTY 50 Benchmark Index', exchange: 'NSE', sector: 'Broad Market Index', group: 'broad' },
+  { symbol: 'NIFTY NEXT 50', company_name: 'NIFTY Next 50 Index', exchange: 'NSE', sector: 'Broad Market Index', group: 'broad' },
+  { symbol: 'NIFTY BANK', company_name: 'NIFTY Bank Sector Index', exchange: 'NSE', sector: 'Financials', group: 'sectoral' },
+  { symbol: 'NIFTY IT', company_name: 'NIFTY IT Sector Index', exchange: 'NSE', sector: 'IT Services', group: 'sectoral' },
+  { symbol: 'NIFTY AUTO', company_name: 'NIFTY Auto Sector Index', exchange: 'NSE', sector: 'Automobiles', group: 'sectoral' },
+  { symbol: 'NIFTY PHARMA', company_name: 'NIFTY Pharma Sector Index', exchange: 'NSE', sector: 'Healthcare', group: 'sectoral' },
+  { symbol: 'NIFTY FMCG', company_name: 'NIFTY FMCG Sector Index', exchange: 'NSE', sector: 'Consumer Staples', group: 'sectoral' },
+  { symbol: 'NIFTY METAL', company_name: 'NIFTY Metal Sector Index', exchange: 'NSE', sector: 'Materials', group: 'sectoral' },
+  { symbol: 'NIFTY ENERGY', company_name: 'NIFTY Energy Sector Index', exchange: 'NSE', sector: 'Energy & Retail', group: 'sectoral' },
+  { symbol: 'NIFTY FIN SERVICE', company_name: 'NIFTY Financial Services Index', exchange: 'NSE', sector: 'Financials', group: 'sectoral' },
+  { symbol: 'INDIA VIX', company_name: 'India Volatility Index', exchange: 'NSE', sector: 'Volatility Index', group: 'broad' },
+];
+
 export function sha256(value) {
   const str = typeof value === 'string' ? value : JSON.stringify(value);
   return crypto.createHash('sha256').update(str).digest('hex');
@@ -273,6 +287,13 @@ export function initDatabase(dbPath = process.env.SQLITE_DB_PATH || DEFAULT_DB_P
   ensureColumn('forecasts', 'resolved_at', 'TEXT');
   ensureColumn('forecasts', 'outcome_notes', 'TEXT');
 
+  // Indian Market Dataset Infrastructure extensions
+  ensureColumn('instruments', 'asset_class', "TEXT NOT NULL DEFAULT 'EQUITY'");
+  ensureColumn('market_observations', 'permission_category', "TEXT NOT NULL DEFAULT 'restricted_unknown'");
+  ensureColumn('market_observations', 'frequency', "TEXT NOT NULL DEFAULT 'snapshot'");
+  ensureColumn('market_observations', 'exchange', "TEXT NOT NULL DEFAULT 'NSE'");
+  ensureColumn('market_observations', 'turnover', 'REAL');
+
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_runs_parent ON analysis_runs(parent_run_id);
     CREATE INDEX IF NOT EXISTS idx_forecasts_status_time ON forecasts(status, committed_at DESC);
@@ -356,12 +377,148 @@ export function initDatabase(dbPath = process.env.SQLITE_DB_PATH || DEFAULT_DB_P
     CREATE INDEX IF NOT EXISTS idx_claim_hash ON claim_ledger(symbol, normalized_claim_hash);
     CREATE INDEX IF NOT EXISTS idx_decisions_run ON user_decisions(run_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_ptj_symbol_status ON paper_trade_journal(symbol, status, opened_at DESC);
+
+    -- Indian Market Dataset Infrastructure tables
+    CREATE TABLE IF NOT EXISTS dataset_metadata (
+      id TEXT PRIMARY KEY,
+      dataset_key TEXT NOT NULL UNIQUE,
+      category TEXT NOT NULL,
+      symbol TEXT,
+      exchange TEXT NOT NULL DEFAULT 'NSE',
+      frequency TEXT NOT NULL DEFAULT '1d',
+      source TEXT NOT NULL,
+      source_url TEXT,
+      permission_category TEXT NOT NULL,
+      public_display_approved INTEGER NOT NULL DEFAULT 0,
+      record_count INTEGER NOT NULL DEFAULT 0,
+      coverage_start TEXT,
+      coverage_end TEXT,
+      last_source_timestamp TEXT,
+      last_ingested_at TEXT NOT NULL,
+      freshness TEXT NOT NULL DEFAULT 'unknown',
+      content_hash TEXT NOT NULL,
+      limitations_json TEXT NOT NULL DEFAULT '[]',
+      schema_version TEXT NOT NULL DEFAULT '1.0'
+    );
+
+    CREATE TABLE IF NOT EXISTS ohlcv_bars (
+      id TEXT PRIMARY KEY,
+      instrument_id TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      exchange TEXT NOT NULL DEFAULT 'NSE',
+      is_index INTEGER NOT NULL DEFAULT 0,
+      sector_index_group TEXT,
+      bar_date TEXT NOT NULL,
+      frequency TEXT NOT NULL DEFAULT '1d',
+      open REAL NOT NULL,
+      high REAL NOT NULL,
+      low REAL NOT NULL,
+      close REAL NOT NULL,
+      prev_close REAL,
+      daily_change REAL,
+      daily_return_pct REAL,
+      volume REAL NOT NULL DEFAULT 0,
+      turnover REAL,
+      adjusted_for_corporate_actions INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL,
+      source_url TEXT,
+      source_timestamp TEXT NOT NULL,
+      ingested_at TEXT NOT NULL,
+      permission_category TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      UNIQUE(symbol, exchange, frequency, bar_date, source, permission_category),
+      FOREIGN KEY (instrument_id) REFERENCES instruments(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS company_fundamentals (
+      id TEXT PRIMARY KEY,
+      instrument_id TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      exchange TEXT NOT NULL DEFAULT 'NSE',
+      frequency TEXT NOT NULL DEFAULT 'quarterly',
+      period_type TEXT NOT NULL DEFAULT 'TTM',
+      fiscal_period TEXT NOT NULL,
+      as_of_date TEXT NOT NULL,
+      revenue REAL,
+      net_profit REAL,
+      eps REAL,
+      pe_ratio REAL,
+      pb_ratio REAL,
+      roe REAL,
+      roce REAL,
+      debt_to_equity REAL,
+      operating_margin_pct REAL,
+      net_margin_pct REAL,
+      operating_cash_flow REAL,
+      free_cash_flow REAL,
+      raw_metrics_json TEXT NOT NULL DEFAULT '{}',
+      source TEXT NOT NULL,
+      source_url TEXT,
+      source_timestamp TEXT NOT NULL,
+      ingested_at TEXT NOT NULL,
+      permission_category TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      UNIQUE(symbol, exchange, fiscal_period, source),
+      FOREIGN KEY (instrument_id) REFERENCES instruments(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS corporate_actions (
+      id TEXT PRIMARY KEY,
+      instrument_id TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      exchange TEXT NOT NULL DEFAULT 'NSE',
+      frequency TEXT NOT NULL DEFAULT 'event',
+      action_type TEXT NOT NULL,
+      ex_date TEXT NOT NULL,
+      record_date TEXT,
+      adjustment_factor REAL NOT NULL DEFAULT 1.0,
+      ratio_text TEXT,
+      dividend_amount REAL,
+      purpose TEXT NOT NULL,
+      source TEXT NOT NULL,
+      source_url TEXT,
+      source_timestamp TEXT NOT NULL,
+      ingested_at TEXT NOT NULL,
+      permission_category TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      UNIQUE(symbol, exchange, action_type, ex_date, content_hash),
+      FOREIGN KEY (instrument_id) REFERENCES instruments(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS market_activity_snapshots (
+      id TEXT PRIMARY KEY,
+      exchange TEXT NOT NULL DEFAULT 'NSE',
+      symbol TEXT NOT NULL DEFAULT 'NSE_MARKET',
+      frequency TEXT NOT NULL DEFAULT '1d',
+      session_date TEXT NOT NULL,
+      advancing INTEGER NOT NULL DEFAULT 0,
+      declining INTEGER NOT NULL DEFAULT 0,
+      unchanged INTEGER NOT NULL DEFAULT 0,
+      trading_volume REAL,
+      relative_volume REAL,
+      advance_decline_ratio REAL,
+      breadth_pct REAL,
+      breadth_regime TEXT,
+      source TEXT NOT NULL,
+      source_url TEXT,
+      source_timestamp TEXT NOT NULL,
+      ingested_at TEXT NOT NULL,
+      permission_category TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      UNIQUE(exchange, symbol, frequency, session_date, source, permission_category)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ds_meta_cat ON dataset_metadata(category, symbol);
+    CREATE INDEX IF NOT EXISTS idx_ohlcv_sym_date ON ohlcv_bars(symbol, frequency, bar_date DESC);
+    CREATE INDEX IF NOT EXISTS idx_fund_sym_date ON company_fundamentals(symbol, as_of_date DESC);
+    CREATE INDEX IF NOT EXISTS idx_ca_sym_date ON corporate_actions(symbol, ex_date DESC);
+    CREATE INDEX IF NOT EXISTS idx_mkt_act_date ON market_activity_snapshots(exchange, session_date DESC);
   `);
 
   const now = new Date().toISOString();
   const upsertInst = db.prepare(`
-    INSERT INTO instruments (id, symbol, company_name, exchange, sector, instrument_key, active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+    INSERT INTO instruments (id, symbol, company_name, exchange, sector, instrument_key, asset_class, active, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
     ON CONFLICT(symbol) DO NOTHING
   `);
 
@@ -373,6 +530,21 @@ export function initDatabase(dbPath = process.env.SQLITE_DB_PATH || DEFAULT_DB_P
       inst.exchange,
       inst.sector,
       `NSE:${inst.symbol}`,
+      'EQUITY',
+      now
+    );
+  }
+
+  for (const idx of NSE_INDEX_CATALOG) {
+    const slug = idx.symbol.toLowerCase().replace(/\s+/g, '_');
+    upsertInst.run(
+      `inst_${slug}`,
+      idx.symbol,
+      idx.company_name,
+      idx.exchange,
+      idx.sector,
+      `NSE:${idx.symbol}`,
+      'INDEX',
       now
     );
   }
@@ -387,8 +559,15 @@ export function getDb() {
   return singletonDb;
 }
 
-export function ensureInstrument(db, { symbol, company_name, exchange = 'NSE', sector = 'Equities' }) {
-  const cleanSymbol = String(symbol || '').trim().toUpperCase().replace(/[^A-Z0-9&-]/g, '');
+export function ensureInstrument(
+  db,
+  { symbol, company_name, exchange = 'NSE', sector = 'Equities', asset_class = 'EQUITY' }
+) {
+  const cleanSymbol = String(symbol || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9&\-\s]/g, '')
+    .replace(/\s+/g, ' ');
   if (!cleanSymbol) {
     throw new Error('Valid NSE symbol is required');
   }
@@ -396,12 +575,23 @@ export function ensureInstrument(db, { symbol, company_name, exchange = 'NSE', s
   if (existing) {
     return existing;
   }
-  const id = `inst_${cleanSymbol.toLowerCase()}`;
+  const slug = cleanSymbol.toLowerCase().replace(/\s+/g, '_');
+  const id = `inst_${slug}`;
+  const isKnownIndex = NSE_INDEX_CATALOG.some((idx) => idx.symbol === cleanSymbol) || asset_class === 'INDEX';
   const now = new Date().toISOString();
   db.prepare(`
-    INSERT INTO instruments (id, symbol, company_name, exchange, sector, instrument_key, active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-  `).run(id, cleanSymbol, company_name || `${cleanSymbol} (NSE)`, exchange, sector, `${exchange}:${cleanSymbol}`, now);
+    INSERT INTO instruments (id, symbol, company_name, exchange, sector, instrument_key, asset_class, active, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+  `).run(
+    id,
+    cleanSymbol,
+    company_name || `${cleanSymbol} (${exchange})`,
+    exchange,
+    sector,
+    `${exchange}:${cleanSymbol}`,
+    isKnownIndex ? 'INDEX' : 'EQUITY',
+    now
+  );
   return db.prepare('SELECT * FROM instruments WHERE id = ?').get(id);
 }
 

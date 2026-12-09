@@ -1,72 +1,19 @@
+import { classifyFreshness, getStaleThresholdSeconds, parseNseTimestampToIso } from '../freshness.js';
 import { PERMISSION_CATEGORIES } from '../policy.js';
 
-export function getStaleThresholdSeconds() {
-  const raw = Number(process.env.STALE_THRESHOLD_SECONDS || 900);
-  return Number.isFinite(raw) && raw > 0 ? raw : 900;
-}
-
-/**
- * Parse NSE IST timestamps like "2026-12-09 16:00:28" or "09-Dec-2026 15:40:00" into ISO-8601 UTC.
- */
-export function parseNseTimestampToIso(ts) {
-  if (!ts || typeof ts !== 'string') return null;
-  const trimmed = ts.trim();
-  if (!trimmed) return null;
-
-  if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
-    const d = new Date(trimmed);
-    return Number.isNaN(d.getTime()) ? null : d.toISOString();
-  }
-
-  const isoSpace = trimmed.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})$/);
-  if (isoSpace) {
-    const d = new Date(`${isoSpace[1]}T${isoSpace[2]}+05:30`);
-    return Number.isNaN(d.getTime()) ? null : d.toISOString();
-  }
-
-  const monthNames = {
-    Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
-    Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12',
-  };
-  const dmy = trimmed.match(/^(\d{2})-([A-Za-z]{3})-(\d{4})\s+(\d{2}:\d{2})(?::(\d{2}))?$/);
-  if (dmy && monthNames[dmy[2]]) {
-    const sec = dmy[5] || '00';
-    const d = new Date(`${dmy[3]}-${monthNames[dmy[2]]}-${dmy[1]}T${dmy[4]}:${sec}+05:30`);
-    return Number.isNaN(d.getTime()) ? null : d.toISOString();
-  }
-
-  const parsed = new Date(trimmed);
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
-}
-
-export function classifyFreshness(sourceTimestampIso, receivedAtIso, thresholdSeconds = getStaleThresholdSeconds()) {
-  if (!sourceTimestampIso) {
-    return { delaySeconds: null, freshness: 'unknown', thresholdSeconds };
-  }
-  const sourceMs = Date.parse(sourceTimestampIso);
-  const receivedMs = Date.parse(receivedAtIso);
-  if (Number.isNaN(sourceMs) || Number.isNaN(receivedMs)) {
-    return { delaySeconds: null, freshness: 'unknown', thresholdSeconds };
-  }
-  const delaySeconds = Math.max(0, Math.round((receivedMs - sourceMs) / 1000));
-  if (delaySeconds <= 180) {
-    return { delaySeconds, freshness: 'fresh', thresholdSeconds };
-  }
-  if (delaySeconds <= thresholdSeconds) {
-    return { delaySeconds, freshness: 'delayed', thresholdSeconds };
-  }
-  return { delaySeconds, freshness: 'stale', thresholdSeconds };
-}
+export { classifyFreshness, getStaleThresholdSeconds, parseNseTimestampToIso };
 
 export function normalizeQuote({
   symbol,
   exchange = 'NSE',
+  frequency = 'intraday_delayed',
   lastPrice = null,
   previousClose = null,
   open = null,
   high = null,
   low = null,
   volume = null,
+  turnover = null,
   source,
   sourceUrl = null,
   sourceTimestamp = null,
@@ -94,18 +41,22 @@ export function normalizeQuote({
   return {
     symbol: String(symbol).toUpperCase(),
     exchange,
+    frequency,
     lastPrice: numericPrice,
     previousClose: numericPrev,
     open: typeof open === 'number' && Number.isFinite(open) ? open : null,
     high: typeof high === 'number' && Number.isFinite(high) ? high : null,
     low: typeof low === 'number' && Number.isFinite(low) ? low : null,
     volume: typeof volume === 'number' && Number.isFinite(volume) ? volume : null,
+    turnover: typeof turnover === 'number' && Number.isFinite(turnover) ? turnover : null,
     change,
     changePct,
+    dailyReturnPct: changePct,
     source,
     sourceUrl,
     sourceTimestamp: isoSourceTs,
     receivedAt,
+    ingestedAt: receivedAt,
     delaySeconds,
     staleThresholdSeconds: thresholdSeconds,
     freshness,
@@ -114,6 +65,150 @@ export function normalizeQuote({
     permissionCategory,
     isLive: Boolean(isLive),
     notes,
+  };
+}
+
+export function normalizeOhlcvBar(bar, {
+  symbol,
+  exchange = 'NSE',
+  frequency = '1d',
+  source,
+  sourceUrl = null,
+  ingestedAt = new Date().toISOString(),
+  permissionCategory = PERMISSION_CATEGORIES.RESTRICTED_UNKNOWN,
+  prevCloseFallback = null,
+  isIndex = false,
+  sectorIndexGroup = null,
+  adjustedForCorporateActions = false,
+} = {}) {
+  const date = String(bar?.date || bar?.bar_date || '').slice(0, 10);
+  const close = Number(bar?.close);
+  if (!date || !Number.isFinite(close) || close <= 0) return null;
+  const open = bar?.open !== undefined && bar?.open !== null ? Number(bar.open) : close;
+  const high = bar?.high !== undefined && bar?.high !== null ? Number(bar.high) : Math.max(open, close);
+  const low = bar?.low !== undefined && bar?.low !== null ? Number(bar.low) : Math.min(open, close);
+  const prevCloseRaw = bar?.prevClose !== undefined && bar?.prevClose !== null
+    ? Number(bar.prevClose)
+    : bar?.previousClose !== undefined && bar?.previousClose !== null
+      ? Number(bar.previousClose)
+      : prevCloseFallback;
+  const prevClose = typeof prevCloseRaw === 'number' && Number.isFinite(prevCloseRaw) && prevCloseRaw > 0 ? prevCloseRaw : null;
+  const dailyChange =
+    bar?.dailyChange !== undefined && Number.isFinite(Number(bar.dailyChange))
+      ? Number(Number(bar.dailyChange).toFixed(2))
+      : prevClose !== null
+        ? Number((close - prevClose).toFixed(2))
+        : null;
+  const dailyReturnPct =
+    bar?.dailyReturnPct !== undefined && Number.isFinite(Number(bar.dailyReturnPct))
+      ? Number(Number(bar.dailyReturnPct).toFixed(4))
+      : prevClose !== null
+        ? Number((((close - prevClose) / prevClose) * 100).toFixed(4))
+        : null;
+  const volume = bar?.volume !== undefined && bar?.volume !== null && Number.isFinite(Number(bar.volume))
+    ? Math.max(0, Number(bar.volume))
+    : 0;
+  const turnover =
+    bar?.turnover !== undefined && bar?.turnover !== null && Number.isFinite(Number(bar.turnover))
+      ? Math.max(0, Number(bar.turnover))
+      : null;
+  const sourceTimestamp = parseNseTimestampToIso(bar?.sourceTimestamp || date) || `${date}T10:00:00.000Z`;
+
+  return {
+    date,
+    symbol: String(symbol || bar?.symbol || '').trim().toUpperCase(),
+    exchange,
+    frequency,
+    isIndex: Boolean(isIndex),
+    sectorIndexGroup: sectorIndexGroup || null,
+    open: Number.isFinite(open) ? open : close,
+    high: Number.isFinite(high) ? Math.max(high, open, close) : close,
+    low: Number.isFinite(low) ? Math.min(low, open, close) : close,
+    close,
+    prevClose,
+    dailyChange,
+    dailyReturnPct,
+    volume,
+    turnover,
+    adjustedForCorporateActions: Boolean(adjustedForCorporateActions),
+    source: bar?.source || source || 'UNKNOWN',
+    sourceUrl: bar?.sourceUrl || sourceUrl || null,
+    sourceTimestamp,
+    ingestedAt,
+    receivedAt: ingestedAt,
+    permissionCategory,
+  };
+}
+
+export function normalizeMarketActivity(raw = {}, {
+  source = 'UNKNOWN',
+  sourceUrl = null,
+  exchange = 'NSE',
+  symbol = 'NSE_MARKET',
+  frequency = '1d',
+  sourceTimestamp = null,
+  receivedAt = new Date().toISOString(),
+  permissionCategory = PERMISSION_CATEGORIES.RESTRICTED_UNKNOWN,
+  isLive = false,
+  isSynthetic = false,
+} = {}) {
+  const advancing = Number(raw.advancing ?? raw.advances ?? 0);
+  const declining = Number(raw.declining ?? raw.declines ?? 0);
+  const unchanged = Number(raw.unchanged ?? 0);
+  const totalCount = Math.max(0, advancing) + Math.max(0, declining) + Math.max(0, unchanged);
+  const tradingVolume =
+    raw.tradingVolume !== undefined && raw.tradingVolume !== null && Number.isFinite(Number(raw.tradingVolume))
+      ? Number(raw.tradingVolume)
+      : raw.totalVolume !== undefined && raw.totalVolume !== null && Number.isFinite(Number(raw.totalVolume))
+        ? Number(raw.totalVolume)
+        : null;
+  const relativeVolume =
+    raw.relativeVolume !== undefined && raw.relativeVolume !== null && Number.isFinite(Number(raw.relativeVolume))
+      ? Number(raw.relativeVolume)
+      : null;
+  const advanceDeclineRatio =
+    declining > 0 ? Number((advancing / declining).toFixed(3)) : advancing > 0 ? advancing : null;
+  const breadthPct = totalCount > 0 ? Number(((advancing / totalCount) * 100).toFixed(2)) : null;
+  const breadthRegime =
+    breadthPct === null
+      ? 'unavailable'
+      : breadthPct >= 60
+        ? 'broad_advance'
+        : breadthPct <= 40
+          ? 'broad_decline'
+          : 'mixed';
+
+  const isoTs = parseNseTimestampToIso(sourceTimestamp || raw.sessionDate || raw.date) || receivedAt;
+
+  return {
+    available: raw.available !== undefined ? Boolean(raw.available) : totalCount > 0,
+    symbol,
+    exchange,
+    frequency,
+    sessionDate: String(raw.sessionDate || raw.date || isoTs.slice(0, 10)).slice(0, 10),
+    advancing: Math.max(0, Math.round(advancing)),
+    declining: Math.max(0, Math.round(declining)),
+    unchanged: Math.max(0, Math.round(unchanged)),
+    advances: Math.max(0, Math.round(advancing)),
+    declines: Math.max(0, Math.round(declining)),
+    tradingVolume,
+    relativeVolume,
+    advanceDeclineRatio,
+    marketBreadth: {
+      advanceDeclineRatio,
+      breadthPct,
+      regime: breadthRegime,
+      totalIssuesTracked: totalCount,
+    },
+    source: raw.source || source,
+    sourceUrl: raw.sourceUrl || sourceUrl,
+    sourceTimestamp: isoTs,
+    receivedAt,
+    ingestedAt: receivedAt,
+    permissionCategory: raw.permissionCategory || permissionCategory,
+    isLive: Boolean(isLive),
+    isSynthetic: Boolean(isSynthetic),
+    note: raw.note || null,
   };
 }
 

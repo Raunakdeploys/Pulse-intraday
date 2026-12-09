@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { NSE_INDEX_CATALOG } from '../../db/database.js';
 import { PERMISSION_CATEGORIES, evaluateProviderAccess } from '../policy.js';
 import {
   BaseMarketDataProvider,
   ProviderUnavailableError,
   getStaleThresholdSeconds,
+  normalizeMarketActivity,
+  normalizeOhlcvBar,
   normalizeQuote,
 } from './baseProvider.js';
 
@@ -39,6 +42,7 @@ function parseCsvOhlcv(csvText) {
   const idxClose = headers.indexOf('close');
   const idxPrevClose = headers.indexOf('prevclose');
   const idxVol = headers.indexOf('volume');
+  const idxTurnover = headers.indexOf('turnover');
 
   if (idxDate === -1 || idxClose === -1) return [];
 
@@ -53,6 +57,7 @@ function parseCsvOhlcv(csvText) {
     const low = idxLow !== -1 ? Number(cols[idxLow]) : close;
     const prevClose = idxPrevClose !== -1 && cols[idxPrevClose] !== '' ? Number(cols[idxPrevClose]) : null;
     const volume = idxVol !== -1 && cols[idxVol] !== '' ? Number(cols[idxVol]) : 0;
+    const turnover = idxTurnover !== -1 && cols[idxTurnover] !== '' ? Number(cols[idxTurnover]) : null;
 
     bars.push({
       date: date.slice(0, 10),
@@ -62,6 +67,7 @@ function parseCsvOhlcv(csvText) {
       close,
       prevClose: Number.isFinite(prevClose) ? prevClose : null,
       volume: Number.isFinite(volume) ? volume : 0,
+      turnover: Number.isFinite(turnover) ? turnover : null,
     });
   }
 
@@ -112,31 +118,44 @@ export class HistoricalDatasetProvider extends BaseMarketDataProvider {
   _loadSymbolRecord(symbol) {
     const cleanSymbol = String(symbol || '').trim().toUpperCase();
     const stem = sanitizeSymbolFileStem(cleanSymbol === 'NIFTY50' ? 'NIFTY_50' : cleanSymbol);
+    const knownIndex = NSE_INDEX_CATALOG.find((idx) => idx.symbol === cleanSymbol);
+    const ingestedAt = new Date().toISOString();
 
     const jsonPath = this._resolveSafePath(stem, 'json');
     if (jsonPath) {
       const raw = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
       const filePermission = raw.permissionCategory || this.permissionCategory;
-      const bars = Array.isArray(raw.bars)
-        ? raw.bars
-            .map((b) => ({
-              date: String(b.date || '').slice(0, 10),
-              open: Number(b.open ?? b.close),
-              high: Number(b.high ?? b.close),
-              low: Number(b.low ?? b.close),
-              close: Number(b.close),
-              prevClose: b.prevClose !== undefined ? Number(b.prevClose) : null,
-              volume: Number(b.volume ?? 0),
-            }))
-            .filter((b) => b.date && Number.isFinite(b.close) && b.close > 0)
-            .sort((a, b) => a.date.localeCompare(b.date))
-        : [];
+      const source = raw.source || 'HISTORICAL_JSON_DATASET';
+      const frequency = raw.frequency || '1d';
+      const exchange = raw.exchange || 'NSE';
+      const rawBars = Array.isArray(raw.bars) ? [...raw.bars].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))) : [];
+      const bars = [];
+      for (let i = 0; i < rawBars.length; i++) {
+        const bar = normalizeOhlcvBar(rawBars[i], {
+          symbol: raw.symbol || cleanSymbol,
+          exchange,
+          frequency,
+          source,
+          sourceUrl: raw.sourceUrl || null,
+          ingestedAt,
+          permissionCategory: filePermission,
+          prevCloseFallback: i > 0 ? bars[bars.length - 1]?.close : null,
+          isIndex: Boolean(raw.isIndex || knownIndex),
+          sectorIndexGroup: raw.sectorIndexGroup || knownIndex?.group || null,
+          adjustedForCorporateActions: Boolean(raw.adjustedForCorporateActions),
+        });
+        if (bar) bars.push(bar);
+      }
+
       return {
         symbol: raw.symbol || cleanSymbol,
-        source: raw.source || 'HISTORICAL_JSON_DATASET',
+        exchange,
+        frequency,
+        source,
         sourceUrl: raw.sourceUrl || null,
         permissionCategory: filePermission,
         adjustedForCorporateActions: Boolean(raw.adjustedForCorporateActions),
+        isIndex: Boolean(raw.isIndex || knownIndex),
         quote: raw.quote || null,
         bars,
         corporateActions: Array.isArray(raw.corporateActions) ? raw.corporateActions : [],
@@ -150,13 +169,31 @@ export class HistoricalDatasetProvider extends BaseMarketDataProvider {
     const csvPath = this._resolveSafePath(stem, 'csv');
     if (csvPath) {
       const csvText = fs.readFileSync(csvPath, 'utf8');
-      const bars = parseCsvOhlcv(csvText);
+      const rawBars = parseCsvOhlcv(csvText);
+      const bars = [];
+      for (let i = 0; i < rawBars.length; i++) {
+        const bar = normalizeOhlcvBar(rawBars[i], {
+          symbol: cleanSymbol,
+          exchange: 'NSE',
+          frequency: '1d',
+          source: 'HISTORICAL_CSV_DATASET',
+          ingestedAt,
+          permissionCategory: this.permissionCategory,
+          prevCloseFallback: i > 0 ? bars[bars.length - 1]?.close : null,
+          isIndex: Boolean(knownIndex),
+          sectorIndexGroup: knownIndex?.group || null,
+        });
+        if (bar) bars.push(bar);
+      }
       return {
         symbol: cleanSymbol,
+        exchange: 'NSE',
+        frequency: '1d',
         source: 'HISTORICAL_CSV_DATASET',
         sourceUrl: null,
         permissionCategory: this.permissionCategory,
         adjustedForCorporateActions: false,
+        isIndex: Boolean(knownIndex),
         quote: null,
         bars,
         corporateActions: [],
@@ -194,16 +231,18 @@ export class HistoricalDatasetProvider extends BaseMarketDataProvider {
       });
     }
 
-    const sourceTs = q.sourceTimestamp || (latestBar?.date ? `${latestBar.date}T10:00:00.000Z` : null);
+    const sourceTs = q.sourceTimestamp || latestBar?.sourceTimestamp || (latestBar?.date ? `${latestBar.date}T10:00:00.000Z` : null);
     const normalized = normalizeQuote({
       symbol: rec.symbol,
-      exchange: 'NSE',
+      exchange: rec.exchange || 'NSE',
+      frequency: rec.frequency || '1d',
       lastPrice,
       previousClose: prevClose,
       open: q.open ?? latestBar?.open ?? null,
       high: q.high ?? latestBar?.high ?? null,
       low: q.low ?? latestBar?.low ?? null,
       volume: q.volume ?? latestBar?.volume ?? null,
+      turnover: q.turnover ?? latestBar?.turnover ?? null,
       source: rec.source,
       sourceUrl: rec.sourceUrl,
       sourceTimestamp: sourceTs,
@@ -234,12 +273,18 @@ export class HistoricalDatasetProvider extends BaseMarketDataProvider {
     }
     const maxBars = Math.max(1, Number(months || 3) * 22);
     const slicedBars = rec.bars.slice(-maxBars);
+    const lastBar = slicedBars[slicedBars.length - 1];
     return {
       symbol: rec.symbol,
+      exchange: rec.exchange || 'NSE',
+      frequency: rec.frequency || '1d',
       source: rec.source,
       sourceUrl: rec.sourceUrl,
+      sourceTimestamp: lastBar?.sourceTimestamp || null,
       receivedAt: new Date().toISOString(),
+      ingestedAt: new Date().toISOString(),
       adjustedForCorporateActions: rec.adjustedForCorporateActions,
+      isIndex: rec.isIndex,
       limitation: rec.limitation,
       permissionCategory: rec.permissionCategory,
       isLive: false,
@@ -256,54 +301,112 @@ export class HistoricalDatasetProvider extends BaseMarketDataProvider {
     if (!this.datasetDir) {
       throw new ProviderUnavailableError('Historical dataset directory not configured.', { providerId: this.id });
     }
+    const receivedAt = new Date().toISOString();
     const breadthPath = this._resolveSafePath('MARKET_BREADTH', 'json');
     if (!breadthPath) {
-      return {
-        source: 'HISTORICAL_DATASET',
-        available: false,
-        permissionCategory: this.permissionCategory,
-        isLive: false,
-        note: 'No market breadth JSON file present in historical dataset directory.',
-      };
+      return normalizeMarketActivity(
+        {
+          available: false,
+          note: 'No market breadth JSON file present in historical dataset directory.',
+        },
+        {
+          source: 'HISTORICAL_DATASET',
+          exchange: 'NSE',
+          frequency: '1d',
+          receivedAt,
+          permissionCategory: this.permissionCategory,
+          isLive: false,
+        }
+      );
     }
     const data = JSON.parse(fs.readFileSync(breadthPath, 'utf8'));
-    return {
-      source: 'HISTORICAL_JSON_DATASET',
-      available: true,
+    return normalizeMarketActivity(data, {
+      source: data.source || 'HISTORICAL_JSON_DATASET',
+      sourceUrl: data.sourceUrl || null,
+      exchange: data.exchange || 'NSE',
+      frequency: data.frequency || '1d',
+      sourceTimestamp: data.sourceTimestamp || data.sessionDate || data.date || receivedAt,
+      receivedAt,
       permissionCategory: data.permissionCategory || this.permissionCategory,
       isLive: false,
-      ...data,
-    };
+    });
   }
 
   async getCorporateActions(symbol) {
     const rec = this._loadSymbolRecord(symbol);
-    return {
+    const ingestedAt = new Date().toISOString();
+    const actions = (rec?.corporateActions || []).map((a) => ({
+      ...a,
+      symbol: rec?.symbol || String(symbol).toUpperCase(),
+      exchange: rec?.exchange || 'NSE',
+      frequency: 'event',
       source: rec?.source || 'HISTORICAL_DATASET',
-      actions: rec?.corporateActions || [],
+      sourceTimestamp: a.sourceTimestamp || (a.exDate ? `${a.exDate}T10:00:00.000Z` : ingestedAt),
+      ingestedAt,
+      permissionCategory: rec?.permissionCategory || this.permissionCategory,
+    }));
+    return {
+      symbol: rec?.symbol || String(symbol).toUpperCase(),
+      exchange: rec?.exchange || 'NSE',
+      frequency: 'event',
+      source: rec?.source || 'HISTORICAL_DATASET',
+      actions,
       permissionCategory: rec?.permissionCategory || this.permissionCategory,
       isLive: false,
+      ingestedAt,
     };
   }
 
   async getFundamentals(symbol) {
     const rec = this._loadSymbolRecord(symbol);
+    const receivedAt = new Date().toISOString();
     if (!rec || !rec.fundamentals) {
       return {
         symbol: String(symbol).toUpperCase(),
+        exchange: 'NSE',
+        frequency: 'quarterly',
         available: false,
         metrics: null,
         source: rec?.source || 'HISTORICAL_DATASET',
+        sourceTimestamp: null,
+        receivedAt,
+        ingestedAt: receivedAt,
         permissionCategory: rec?.permissionCategory || this.permissionCategory,
         isLive: false,
         limitation: 'Historical dataset does not contain verified financial statement fundamentals for this symbol.',
       };
     }
+    const f = rec.fundamentals;
     return {
       symbol: rec.symbol,
+      exchange: rec.exchange || 'NSE',
+      frequency: f.frequency || 'quarterly',
       available: true,
-      metrics: rec.fundamentals,
+      metrics: {
+        revenue: f.revenue ?? null,
+        netProfit: f.netProfit ?? null,
+        eps: f.eps ?? null,
+        peRatio: f.peRatio ?? null,
+        pbRatio: f.pbRatio ?? null,
+        roe: f.roe ?? null,
+        roce: f.roce ?? null,
+        debtToEquity: f.debtToEquity ?? null,
+        profitMargins: f.profitMargins ?? {
+          operatingMarginPct: f.operatingMarginPct ?? null,
+          netMarginPct: f.netMarginPct ?? null,
+        },
+        cashFlow: f.cashFlow ?? {
+          operatingCashFlow: f.operatingCashFlow ?? null,
+          freeCashFlow: f.freeCashFlow ?? null,
+        },
+        fiscalPeriod: f.fiscalPeriod || null,
+        asOfDate: f.asOfDate || null,
+      },
       source: rec.source,
+      sourceUrl: rec.sourceUrl || null,
+      sourceTimestamp: f.asOfDate ? `${f.asOfDate}T10:00:00.000Z` : receivedAt,
+      receivedAt,
+      ingestedAt: receivedAt,
       permissionCategory: rec.permissionCategory,
       isLive: false,
       limitation: rec.limitation,

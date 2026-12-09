@@ -621,6 +621,35 @@ async function executePipeline(
         incrementAttempt: true,
       });
 
+      const fundRow = db
+        .prepare('SELECT * FROM company_fundamentals WHERE symbol = ? ORDER BY as_of_date DESC LIMIT 1')
+        .get(symbol);
+      const fundamentals = fundRow
+        ? {
+            fiscalPeriod: fundRow.fiscal_period,
+            periodType: fundRow.period_type,
+            asOfDate: fundRow.as_of_date,
+            revenue: fundRow.revenue,
+            netProfit: fundRow.net_profit,
+            eps: fundRow.eps,
+            peRatio: fundRow.pe_ratio,
+            pbRatio: fundRow.pb_ratio,
+            roe: fundRow.roe,
+            roce: fundRow.roce,
+            debtToEquity: fundRow.debt_to_equity,
+            profitMargins: {
+              operatingMarginPct: fundRow.operating_margin_pct,
+              netMarginPct: fundRow.net_margin_pct,
+            },
+            cashFlow: {
+              operatingCashFlow: fundRow.operating_cash_flow,
+              freeCashFlow: fundRow.free_cash_flow,
+            },
+            source: fundRow.source,
+            permissionCategory: fundRow.permission_category,
+          }
+        : null;
+
       evidencePacket = buildFrozenEvidencePacket({
         runId,
         instrument: inst,
@@ -631,6 +660,7 @@ async function executePipeline(
         evidenceItems: evidenceResult.items,
         conflicts: evidenceResult.conflicts,
         analytics,
+        fundamentals,
         existingPositions: existingPositionsForSkill,
       });
 

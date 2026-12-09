@@ -1,6 +1,9 @@
 import express from 'express';
-import { createId, ensureInstrument, logAuditEvent } from '../db/database.js';
-import { persistMarketObservation } from '../providers/marketData.js';
+import { NSE_INDEX_CATALOG, createId, ensureInstrument, logAuditEvent } from '../db/database.js';
+import { ingestDatasetByCategory } from '../datasets/ingestion.js';
+import { getDatasetCoverageSummary, listDatasetMetadata } from '../datasets/metadata.js';
+import { DataProviderManager, getDetailedProviderHealth, persistMarketObservation } from '../providers/marketData.js';
+import { isPermissionApprovedForPublic } from '../providers/policy.js';
 import { inspectUserClaim, listClaimLedger, resolveClaimLedgerEntry } from '../services/claimInspector.js';
 import { getDecisionMemory } from '../services/decisionMemory.js';
 import { buildDecisionCard, listPaperTrades, recordDecisionCheckpoint } from '../services/decisionWorkflow.js';
@@ -15,6 +18,7 @@ import { closeAndReviewPaperTrade, monitorPaperTradeThesis } from '../services/t
 
 export function createApiRouter({ db, marketAdapter }) {
   const router = express.Router();
+  const providerManager = new DataProviderManager(marketAdapter);
 
   // Simple sliding-window rate limiter for expensive analysis triggers
   const runHits = new Map();
@@ -729,6 +733,310 @@ export function createApiRouter({ db, marketAdapter }) {
       successMetrics: getPlatformSuccessMetrics(db),
       complianceAndTransparency: getComplianceAndTransparencySummary(db),
     });
+  });
+
+  // --- Indian Stock Market Dataset Infrastructure Endpoints ---
+
+  function resolveReadContext(req) {
+    const reqCtx = req.query.context ? String(req.query.context).trim().toLowerCase() : null;
+    const policy = typeof marketAdapter.getPolicy === 'function' ? marketAdapter.getPolicy() : { isPublicDeployment: false };
+    const enforcePublic = reqCtx === 'public' || (reqCtx !== 'internal' && policy.isPublicDeployment);
+    return {
+      context: enforcePublic ? 'public' : reqCtx || null,
+      enforcePublic,
+      allowFixture: req.query.allowFixture === 'true',
+    };
+  }
+
+  router.get('/providers/health', (req, res) => {
+    res.json({
+      ...getDetailedProviderHealth(marketAdapter, db),
+      capabilities: providerManager.listProviders(),
+      datasetCoverage: getDatasetCoverageSummary(db),
+    });
+  });
+
+  router.get('/datasets/metadata', (req, res) => {
+    const { enforcePublic } = resolveReadContext(req);
+    const category = req.query.category ? String(req.query.category).trim() : null;
+    const symbol = req.query.symbol ? String(req.query.symbol).trim().toUpperCase() : null;
+    const permissionCategory = req.query.permissionCategory ? String(req.query.permissionCategory).trim() : null;
+    const items = listDatasetMetadata(db, {
+      category,
+      symbol,
+      permissionCategory,
+      publicOnly: enforcePublic,
+    });
+    res.json({
+      publicOnlyFiltered: enforcePublic,
+      count: items.length,
+      datasets: items,
+    });
+  });
+
+  router.get('/datasets/indices', async (req, res) => {
+    try {
+      const { context, enforcePublic, allowFixture } = resolveReadContext(req);
+      const requestedSymbol = req.query.symbol ? String(req.query.symbol).trim().toUpperCase() : null;
+      if (requestedSymbol && !/^[A-Z0-9&\-\s]{1,32}$/.test(requestedSymbol)) {
+        return res.status(400).json({ error: 'Invalid NSE index symbol format.' });
+      }
+
+      if (requestedSymbol) {
+        const storedBars = providerManager.filterPublicRows(
+          db.prepare('SELECT * FROM ohlcv_bars WHERE symbol = ? AND is_index = 1 ORDER BY bar_date DESC LIMIT 250').all(requestedSymbol),
+          context
+        );
+        if (storedBars.length > 0) {
+          return res.json({
+            symbol: requestedSymbol,
+            source: storedBars[0].source,
+            exchange: storedBars[0].exchange,
+            frequency: storedBars[0].frequency,
+            permissionCategory: storedBars[0].permission_category,
+            bars: storedBars.reverse(),
+          });
+        }
+        const liveIdx = await marketAdapter.getIndexData(requestedSymbol, { context, allowFixture });
+        return res.json(liveIdx);
+      }
+
+      const storedLatest = providerManager.filterPublicRows(
+        db
+          .prepare(`
+            SELECT o.* FROM ohlcv_bars o
+            INNER JOIN (
+              SELECT symbol, MAX(bar_date) AS max_date FROM ohlcv_bars WHERE is_index = 1 GROUP BY symbol
+            ) m ON o.symbol = m.symbol AND o.bar_date = m.max_date
+            WHERE o.is_index = 1
+          `)
+          .all(),
+        context
+      );
+
+      res.json({
+        publicOnlyFiltered: enforcePublic,
+        catalog: NSE_INDEX_CATALOG,
+        latestStoredSnapshots: storedLatest,
+      });
+    } catch (err) {
+      res.status(err.status || 502).json({ error: err.message });
+    }
+  });
+
+  router.get('/datasets/stocks/:symbol/ohlcv', async (req, res) => {
+    try {
+      const symbol = String(req.params.symbol || '').trim().toUpperCase();
+      if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
+        return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+      }
+      const months = Math.min(36, Math.max(1, Number.parseInt(String(req.query.months || '3'), 10) || 3));
+      const { context, enforcePublic, allowFixture } = resolveReadContext(req);
+
+      const stored = providerManager.filterPublicRows(
+        db
+          .prepare('SELECT * FROM ohlcv_bars WHERE symbol = ? ORDER BY bar_date DESC LIMIT ?')
+          .all(symbol, months * 22),
+        context
+      );
+
+      if (stored.length > 0) {
+        const ordered = stored.reverse();
+        const latest = ordered[ordered.length - 1];
+        return res.json({
+          symbol,
+          exchange: latest.exchange,
+          frequency: latest.frequency,
+          source: latest.source,
+          permissionCategory: latest.permission_category,
+          publicDisplayApproved: isPermissionApprovedForPublic(latest.permission_category),
+          count: ordered.length,
+          bars: ordered.map((b) => ({
+            date: b.bar_date,
+            symbol: b.symbol,
+            exchange: b.exchange,
+            frequency: b.frequency,
+            open: b.open,
+            high: b.high,
+            low: b.low,
+            close: b.close,
+            prevClose: b.prev_close,
+            dailyChange: b.daily_change,
+            dailyReturnPct: b.daily_return_pct,
+            volume: b.volume,
+            turnover: b.turnover,
+            source: b.source,
+            sourceTimestamp: b.source_timestamp,
+            ingestedAt: b.ingested_at,
+            permissionCategory: b.permission_category,
+          })),
+        });
+      }
+
+      const hist = await marketAdapter.getHistory(symbol, months, { context, allowFixture });
+      providerManager.assertPayloadPublicPermitted(hist, context);
+      res.json({
+        ...hist,
+        publicOnlyFiltered: enforcePublic,
+        count: hist.bars?.length || 0,
+      });
+    } catch (err) {
+      res.status(err.status || 502).json({ error: err.message });
+    }
+  });
+
+  router.get('/datasets/stocks/:symbol/fundamentals', async (req, res) => {
+    try {
+      const symbol = String(req.params.symbol || '').trim().toUpperCase();
+      if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
+        return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+      }
+      const { context, allowFixture } = resolveReadContext(req);
+      const rows = providerManager.filterPublicRows(
+        db.prepare('SELECT * FROM company_fundamentals WHERE symbol = ? ORDER BY as_of_date DESC LIMIT 12').all(symbol),
+        context
+      );
+
+      if (rows.length > 0) {
+        const latest = rows[0];
+        return res.json({
+          symbol,
+          available: true,
+          exchange: latest.exchange,
+          frequency: latest.frequency,
+          source: latest.source,
+          sourceTimestamp: latest.source_timestamp,
+          ingestedAt: latest.ingested_at,
+          permissionCategory: latest.permission_category,
+          metrics: {
+            fiscalPeriod: latest.fiscal_period,
+            periodType: latest.period_type,
+            asOfDate: latest.as_of_date,
+            revenue: latest.revenue,
+            netProfit: latest.net_profit,
+            eps: latest.eps,
+            peRatio: latest.pe_ratio,
+            pbRatio: latest.pb_ratio,
+            roe: latest.roe,
+            roce: latest.roce,
+            debtToEquity: latest.debt_to_equity,
+            profitMargins: {
+              operatingMarginPct: latest.operating_margin_pct,
+              netMarginPct: latest.net_margin_pct,
+            },
+            cashFlow: {
+              operatingCashFlow: latest.operating_cash_flow,
+              freeCashFlow: latest.free_cash_flow,
+            },
+          },
+          historyCount: rows.length,
+        });
+      }
+
+      const adapterRes = await marketAdapter.getFundamentals(symbol, { context, allowFixture });
+      providerManager.assertPayloadPublicPermitted(adapterRes, context);
+      res.json(adapterRes);
+    } catch (err) {
+      res.status(err.status || 502).json({ error: err.message });
+    }
+  });
+
+  router.get('/datasets/stocks/:symbol/corporate-actions', async (req, res) => {
+    try {
+      const symbol = String(req.params.symbol || '').trim().toUpperCase();
+      if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
+        return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+      }
+      const { context, allowFixture } = resolveReadContext(req);
+      const rows = providerManager.filterPublicRows(
+        db.prepare('SELECT * FROM corporate_actions WHERE symbol = ? ORDER BY ex_date DESC LIMIT 50').all(symbol),
+        context
+      );
+
+      if (rows.length > 0) {
+        return res.json({
+          symbol,
+          exchange: rows[0].exchange,
+          source: rows[0].source,
+          permissionCategory: rows[0].permission_category,
+          count: rows.length,
+          actions: rows.map((r) => ({
+            id: r.id,
+            symbol: r.symbol,
+            exchange: r.exchange,
+            frequency: r.frequency,
+            actionType: r.action_type,
+            exDate: r.ex_date,
+            recordDate: r.record_date,
+            adjustmentFactor: r.adjustment_factor,
+            ratioText: r.ratio_text,
+            dividendAmount: r.dividend_amount,
+            purpose: r.purpose,
+            source: r.source,
+            sourceTimestamp: r.source_timestamp,
+            ingestedAt: r.ingested_at,
+            permissionCategory: r.permission_category,
+          })),
+        });
+      }
+
+      const adapterRes = await marketAdapter.getCorporateActions(symbol, { context, allowFixture });
+      providerManager.assertPayloadPublicPermitted(adapterRes, context);
+      res.json(adapterRes);
+    } catch (err) {
+      res.status(err.status || 502).json({ error: err.message });
+    }
+  });
+
+  router.get('/datasets/market-activity', async (req, res) => {
+    try {
+      const { context, allowFixture } = resolveReadContext(req);
+      const rows = providerManager.filterPublicRows(
+        db.prepare('SELECT * FROM market_activity_snapshots ORDER BY session_date DESC LIMIT 10').all(),
+        context
+      );
+
+      if (rows.length > 0) {
+        const latest = rows[0];
+        return res.json({
+          available: true,
+          symbol: latest.symbol,
+          exchange: latest.exchange,
+          frequency: latest.frequency,
+          sessionDate: latest.session_date,
+          advancing: latest.advancing,
+          declining: latest.declining,
+          unchanged: latest.unchanged,
+          tradingVolume: latest.trading_volume,
+          relativeVolume: latest.relative_volume,
+          marketBreadth: {
+            advanceDeclineRatio: latest.advance_decline_ratio,
+            breadthPct: latest.breadth_pct,
+            regime: latest.breadth_regime,
+          },
+          source: latest.source,
+          sourceTimestamp: latest.source_timestamp,
+          ingestedAt: latest.ingested_at,
+          permissionCategory: latest.permission_category,
+          historyCount: rows.length,
+        });
+      }
+
+      const adapterRes = await marketAdapter.getMarketBreadth({ context, allowFixture });
+      providerManager.assertPayloadPublicPermitted(adapterRes, context);
+      res.json(adapterRes);
+    } catch (err) {
+      res.status(err.status || 502).json({ error: err.message });
+    }
+  });
+
+  router.post('/datasets/ingest', rateLimitRuns, (req, res) => {
+    try {
+      const result = ingestDatasetByCategory(db, req.body || {});
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
   });
 
   return router;
