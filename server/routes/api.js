@@ -382,22 +382,77 @@ export function createApiRouter({ db, marketAdapter }) {
 
   router.post('/analysis/run', rateLimitRuns, async (req, res) => {
     try {
-      const { symbol, triggerType = 'manual', feedItemId = null, acknowledgeStale = false, sync = false } = req.body || {};
-      const resolution = await resolveSymbolSafe(marketAdapter, db, symbol || '');
+      const {
+        symbol,
+        triggerType = 'manual',
+        feedItemId = null,
+        submittedFeedItem = null,
+        acknowledgeStale = false,
+        sync = false,
+      } = req.body || {};
+      const resolution = await resolveSymbolSafe(marketAdapter, db, symbol || submittedFeedItem?.symbol || '');
       const cleanSymbol = resolution.resolvedSymbol || String(symbol || '').trim().toUpperCase();
       if (!/^[A-Z0-9&-]{1,20}$/.test(cleanSymbol)) {
         return res.status(400).json({ error: 'Valid NSE symbol is required.' });
       }
-      ensureInstrument(db, {
+      const inst = ensureInstrument(db, {
         symbol: cleanSymbol,
         company_name: resolution.companyName || `${cleanSymbol} (NSE Equity)`,
         sector: resolution.sector || 'NSE Listed Equity',
       });
+
+      let activeFeedItemId = feedItemId;
+      let ingestedFeedItem = null;
+      let ingestedEvidence = null;
+      let feedFetchError = null;
+
+      if (submittedFeedItem && String(submittedFeedItem.title || '').trim().length >= 3) {
+        const inlineId = createId('feed');
+        const itemType = submittedFeedItem.itemType || 'evidence';
+        const titleStr = String(submittedFeedItem.title).trim().slice(0, 240);
+        const bodyStr = String(submittedFeedItem.body || '').trim().slice(0, 4000);
+        const sourceUrlStr = submittedFeedItem.sourceUrl ? String(submittedFeedItem.sourceUrl).trim() : null;
+        const now = new Date().toISOString();
+
+        db.prepare(`
+          INSERT INTO user_feed_items (id, item_type, symbol, title, body, source_url, created_at, created_by, status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'judge', 'queued')
+        `).run(inlineId, itemType, inst.symbol, titleStr, bodyStr, sourceUrlStr, now);
+
+        const evRes = await ingestUserSubmittedEvidence(db, {
+          symbol: inst.symbol,
+          title: titleStr,
+          body: bodyStr,
+          url: sourceUrlStr,
+          publisher: 'Judge Live Feed Submission',
+        });
+
+        activeFeedItemId = inlineId;
+        ingestedFeedItem = db.prepare('SELECT * FROM user_feed_items WHERE id = ?').get(inlineId);
+        ingestedEvidence = evRes?.item || null;
+        feedFetchError = evRes?.fetchError || null;
+
+        logAuditEvent(db, {
+          actor: 'judge_feed',
+          eventType: 'FEED_ITEM_ADDED',
+          details: {
+            feedId: inlineId,
+            symbol: inst.symbol,
+            itemType,
+            evidenceId: ingestedEvidence?.id || null,
+            trustStatus: ingestedEvidence?.trust_status || null,
+            manipulationFlags: ingestedEvidence?.manipulation_flags || [],
+            fetchError: feedFetchError,
+            atomicRun: true,
+          },
+        });
+      }
+
       const runSync = Boolean(process.env.VERCEL || sync);
       const started = await startAnalysisRun(db, marketAdapter, {
         symbol: cleanSymbol,
-        triggerType,
-        feedItemId,
+        triggerType: ingestedFeedItem ? 'judge_feed' : triggerType,
+        feedItemId: activeFeedItemId,
         acknowledgeStale: Boolean(acknowledgeStale),
         sync: runSync,
       });
@@ -405,6 +460,9 @@ export function createApiRouter({ db, marketAdapter }) {
       res.status(runSync ? 200 : 202).json({
         ...started,
         resolutionNote: resolution.resolutionNote,
+        feedItem: ingestedFeedItem,
+        ingestedEvidence,
+        feedFetchError,
         hydrated,
       });
     } catch (err) {

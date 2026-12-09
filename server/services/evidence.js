@@ -33,7 +33,7 @@ export function upsertEvidenceItem(
     publisher,
   });
 
-  const normalizedExcerpt = sanitizeUntrustedText(excerpt || scan.safeExcerpt || cleanTitle).slice(0, 500);
+  const normalizedExcerpt = sanitizeUntrustedText(excerpt || scan.safeExcerpt || cleanTitle).slice(0, 800);
   const contentHash = sha256({
     symbol: inst.symbol,
     title: cleanTitle.toLowerCase(),
@@ -80,7 +80,7 @@ export function upsertEvidenceItem(
     canonicalUrl,
     publishedAt || null,
     retrievedAt,
-    scan.injectionDetected ? scan.safeExcerpt.slice(0, 500) : normalizedExcerpt,
+    scan.injectionDetected ? scan.safeExcerpt.slice(0, 800) : normalizedExcerpt,
     rawBody.slice(0, 8000),
     contentHash,
     trustStatus,

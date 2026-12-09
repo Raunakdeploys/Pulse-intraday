@@ -9,6 +9,8 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -557,6 +559,24 @@ export function AiAnalyzerView({ seedTrade }) {
   const [notes, setNotes] = useState(seedTrade?.notes || '');
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState(null);
+  const [lang, setLang] = useState('en');
+  const [speaking, setSpeaking] = useState(false);
+
+  const handleSpeak = (text, locale = 'en-IN') => {
+    if (!window.speechSynthesis || !text) return;
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = locale;
+    utter.rate = 0.98;
+    utter.onend = () => setSpeaking(false);
+    utter.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    window.speechSynthesis.speak(utter);
+  };
 
   const handleAnalyze = async (e) => {
     e?.preventDefault();
@@ -776,7 +796,131 @@ export function AiAnalyzerView({ seedTrade }) {
                   </div>
                 </div>
 
-                <p className="text-sm leading-relaxed text-[#1d1d1f]">{report.analysis?.summary}</p>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex rounded-lg bg-[#f5f5f7] p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setLang('en')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-md font-medium cursor-pointer',
+                          lang === 'en' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73]'
+                        )}
+                      >
+                        EN
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLang('hi')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-md font-medium cursor-pointer',
+                          lang === 'hi' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73]'
+                        )}
+                      >
+                        हिन्दी
+                      </button>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const text =
+                          lang === 'hi' && report.analysis?.plainLanguageHindi
+                            ? report.analysis.plainLanguageHindi
+                            : report.analysis?.summary;
+                        handleSpeak(text, lang === 'hi' ? 'hi-IN' : 'en-IN');
+                      }}
+                    >
+                      {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                      {speaking ? 'Stop Voice' : 'Listen'}
+                    </Button>
+                  </div>
+
+                  <p className="text-sm leading-relaxed text-[#1d1d1f]">
+                    {lang === 'hi'
+                      ? report.analysis?.plainLanguageHindi ||
+                        `${report.symbol}: ${report.analysis?.recommendedAction || 'निगरानी रखें'}। यह केवल शैक्षिक विश्लेषण है, SEBI सलाह नहीं।`
+                      : report.analysis?.summary}
+                  </p>
+
+                  {report.tradeReport && (
+                    <div className="grid grid-cols-2 sm:grid-cols-5 border border-black/[0.06] rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] bg-[#f5f5f7]/60 text-xs tabular-nums overflow-hidden">
+                      <div className="p-3">
+                        <span className="text-[11px] text-[#6e6e73] block">Action Posture</span>
+                        <span
+                          className={cn(
+                            'font-semibold mt-0.5 block',
+                            report.tradeReport.posture?.startsWith('BUY')
+                              ? 'text-[#16a34a]'
+                              : report.tradeReport.posture?.startsWith('AVOID')
+                                ? 'text-[#dc2626]'
+                                : 'text-[#1d1d1f]'
+                          )}
+                        >
+                          {report.tradeReport.posture}
+                        </span>
+                      </div>
+                      <div className="p-3">
+                        <span className="text-[11px] text-[#6e6e73] block">Entry LTP</span>
+                        <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{formatInr(report.tradeReport.entryPrice)}</span>
+                      </div>
+                      <div className="p-3">
+                        <span className="text-[11px] text-[#6e6e73] block">Hard Stop Loss</span>
+                        <span className="font-semibold text-[#dc2626] mt-0.5 block">{formatInr(report.tradeReport.stopLossPrice)}</span>
+                      </div>
+                      <div className="p-3">
+                        <span className="text-[11px] text-[#6e6e73] block">Indicative Target</span>
+                        <span className="font-semibold text-[#16a34a] mt-0.5 block">
+                          {formatInr(report.tradeReport.targetBandLow)} – {formatInr(report.tradeReport.targetBandHigh)}
+                        </span>
+                      </div>
+                      <div className="p-3">
+                        <span className="text-[11px] text-[#6e6e73] block">Paper Size (R:R {report.tradeReport.riskRewardRatio || '—'})</span>
+                        <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
+                          {report.tradeReport.suggestedShares} qty ({report.tradeReport.weightPct || 0}%)
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {report.quantSnapshot?.metrics && (
+                    <div className="grid grid-cols-3 sm:grid-cols-6 border border-black/[0.06] rounded-2xl divide-x divide-black/[0.06] text-xs tabular-nums">
+                      <div className="p-2.5">
+                        <span className="text-[10px] text-[#86868b] block">20D Ret</span>
+                        <span className="font-semibold text-[#1d1d1f]">
+                          {report.quantSnapshot.metrics.returnsPct?.['20d'] !== undefined ? `${report.quantSnapshot.metrics.returnsPct['20d']}%` : '—'}
+                        </span>
+                      </div>
+                      <div className="p-2.5">
+                        <span className="text-[10px] text-[#86868b] block">vs NIFTY</span>
+                        <span className="font-semibold text-[#1d1d1f]">
+                          {report.quantSnapshot.metrics.excessReturnVsNifty20dPct !== undefined ? `${report.quantSnapshot.metrics.excessReturnVsNifty20dPct}%` : '—'}
+                        </span>
+                      </div>
+                      <div className="p-2.5">
+                        <span className="text-[10px] text-[#86868b] block">RSI-14</span>
+                        <span className="font-semibold text-[#1d1d1f]">{report.quantSnapshot.metrics.rsi14 ?? '—'}</span>
+                      </div>
+                      <div className="p-2.5">
+                        <span className="text-[10px] text-[#86868b] block">20D Vol</span>
+                        <span className="font-semibold text-[#1d1d1f]">
+                          {report.quantSnapshot.metrics.annualizedVolatility20dPct !== undefined ? `${report.quantSnapshot.metrics.annualizedVolatility20dPct}%` : '—'}
+                        </span>
+                      </div>
+                      <div className="p-2.5">
+                        <span className="text-[10px] text-[#86868b] block">Max DD</span>
+                        <span className="font-semibold text-[#1d1d1f]">
+                          {report.quantSnapshot.metrics.maxDrawdownPct !== undefined ? `${report.quantSnapshot.metrics.maxDrawdownPct}%` : '—'}
+                        </span>
+                      </div>
+                      <div className="p-2.5">
+                        <span className="text-[10px] text-[#86868b] block">Beta</span>
+                        <span className="font-semibold text-[#1d1d1f]">{report.quantSnapshot.metrics.betaVsNifty50 ?? '—'}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 {report.analysis?.debateSummary && (
                   <div className="rounded-2xl bg-[#f5f5f7] p-4 text-xs space-y-1">

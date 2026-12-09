@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Plus, Scale, ShieldAlert, Trash2 } from 'lucide-react';
+import { AlertTriangle, Plus, Scale, ShieldAlert, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
@@ -163,6 +163,24 @@ export default function StockCompareView() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [result, setResult] = useState(null);
+  const [lang, setLang] = useState('en');
+  const [speaking, setSpeaking] = useState(false);
+
+  const handleSpeak = (text, locale = 'en-IN') => {
+    if (!window.speechSynthesis || !text) return;
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = locale;
+    utter.rate = 0.98;
+    utter.onend = () => setSpeaking(false);
+    utter.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    window.speechSynthesis.speak(utter);
+  };
 
   const handleSymbolChange = (idx, nextVal) => {
     setSymbols((prev) => prev.map((s, i) => (i === idx ? nextVal : s)));
@@ -382,7 +400,53 @@ export default function StockCompareView() {
                     </div>
                   </div>
 
-                  <p className="text-sm leading-relaxed text-[#1d1d1f]">{verdict.plainLanguageSummary}</p>
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex rounded-lg bg-[#f5f5f7] p-0.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setLang('en')}
+                          className={cn(
+                            'px-2.5 py-1 rounded-md font-medium cursor-pointer',
+                            lang === 'en' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73]'
+                          )}
+                        >
+                          EN
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLang('hi')}
+                          className={cn(
+                            'px-2.5 py-1 rounded-md font-medium cursor-pointer',
+                            lang === 'hi' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73]'
+                          )}
+                        >
+                          हिन्दी
+                        </button>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const txt =
+                            lang === 'hi' && verdict.plainLanguageHindi
+                              ? verdict.plainLanguageHindi
+                              : verdict.plainLanguageSummary;
+                          handleSpeak(txt, lang === 'hi' ? 'hi-IN' : 'en-IN');
+                        }}
+                      >
+                        {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                        {speaking ? 'Stop Voice' : 'Listen'}
+                      </Button>
+                    </div>
+                    <p className="text-sm leading-relaxed text-[#1d1d1f]">
+                      {lang === 'hi'
+                        ? verdict.plainLanguageHindi ||
+                          `शीर्ष पसंद: ${verdict.winnerSymbol}। यह तुलना केवल शैक्षिक पेपर पोर्टफोलियो रिसर्च के लिए है, SEBI निवेश सलाह नहीं।`
+                        : verdict.plainLanguageSummary}
+                    </p>
+                  </div>
 
                   {verdict.ranking?.length > 0 && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -471,6 +535,7 @@ export default function StockCompareView() {
                         <tr className="text-[#86868b] border-b border-black/[0.06]">
                           <th className="py-2 pr-3 font-medium">Stock</th>
                           <th className="py-2 pr-3 font-medium">LTP</th>
+                          <th className="py-2 pr-3 font-medium">52W L–H</th>
                           <th className="py-2 pr-3 font-medium">1D</th>
                           <th className="py-2 pr-3 font-medium">20D Ret</th>
                           <th className="py-2 pr-3 font-medium">vs NIFTY</th>
@@ -492,6 +557,11 @@ export default function StockCompareView() {
                                 <span className="text-[11px] text-[#86868b]">{s.sector}</span>
                               </td>
                               <td className="py-2.5 pr-3 font-medium">{formatInr(s.quote?.lastPrice)}</td>
+                              <td className="py-2.5 pr-3 text-[#6e6e73]">
+                                {s.quote?.fiftyTwoWeekHigh
+                                  ? `${formatInr(s.quote.fiftyTwoWeekLow)} – ${formatInr(s.quote.fiftyTwoWeekHigh)}`
+                                  : '—'}
+                              </td>
                               <td className={cn('py-2.5 pr-3', (s.quote?.changePct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
                                 {formatSignedPct(s.quote?.changePct)}
                               </td>

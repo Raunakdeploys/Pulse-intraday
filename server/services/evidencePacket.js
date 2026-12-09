@@ -115,6 +115,11 @@ export function buildFrozenEvidencePacket({
         ? {
             lastPrice: quote.lastPrice ?? null,
             previousClose: quote.previousClose ?? null,
+            open: quote.open ?? null,
+            high: quote.high ?? null,
+            low: quote.low ?? null,
+            fiftyTwoWeekHigh: quote.fiftyTwoWeekHigh ?? null,
+            fiftyTwoWeekLow: quote.fiftyTwoWeekLow ?? null,
             changePct: quote.changePct ?? null,
             volume: quote.volume ?? null,
             source: quote.source ?? null,

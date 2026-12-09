@@ -42,6 +42,10 @@ const COMPARE_JUDGE_SCHEMA = {
       description: 'e.g., Prioritize Top Pick (Capped Size), Split Allocation Across Top Two, or Hold Cash / Stand Aside',
     },
     plainLanguageSummary: { type: Type.STRING },
+    plainLanguageHindi: {
+      type: Type.STRING,
+      description: 'Simple conversational Hindi (Devanagari) 2-3 sentence summary explaining the winner, allocation caps, and key risk.',
+    },
     debateClashSummary: { type: Type.STRING },
     ranking: {
       type: Type.ARRAY,
@@ -540,7 +544,7 @@ export async function runStockComparison(
   }
 
   const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
-  const deadlineAt = process.env.VERCEL ? Date.now() + 45000 : null;
+  const deadlineAt = process.env.VERCEL ? Date.now() + 50000 : null;
 
   const compactStocksForPrompt = stockSnapshots.map((s) => ({
     symbol: s.symbol,
@@ -703,6 +707,7 @@ Produce an objective ranking, a conservative allocationPlan obeying <=20% per st
         winnerSymbol,
         recommendedAction: String(rawJudge.recommendedAction || 'Hold Cash / Stand Aside'),
         plainLanguageSummary: String(rawJudge.plainLanguageSummary || ''),
+        plainLanguageHindi: String(rawJudge.plainLanguageHindi || ''),
         debateClashSummary: String(rawJudge.debateClashSummary || ''),
         ranking: Array.isArray(rawJudge.ranking) ? rawJudge.ranking : [],
         allocationPlan: enforcedCaps.positions,

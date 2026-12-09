@@ -54,7 +54,44 @@ export function validateAndAnnotateAgentReport(rawReport, agentName, evidenceMap
           return ev && (ev.trust_status === 'quarantined_injection' || ev.trust_status === 'unverified_rumour');
         });
 
+        const rawPassage = typeof c?.citedPassage === 'string' ? c.citedPassage.trim().slice(0, 320) : '';
+        let verifiedPassage = rawPassage;
+        let passageVerified = false;
         const limitations = Array.isArray(c?.limitations) ? c.limitations.map(String) : [];
+
+        if (rawPassage && validIds.length > 0 && evidenceMap) {
+          const passageWords = rawPassage
+            .toLowerCase()
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .split(/\s+/)
+            .filter((w) => w.length >= 3);
+          const corpusText = validIds
+            .map((id) => {
+              const ev = evidenceMap.get(id);
+              return ev ? `${ev.title || ''} ${ev.excerpt || ''}`.toLowerCase() : '';
+            })
+            .join(' ');
+          if (corpusText.includes(rawPassage.toLowerCase())) {
+            passageVerified = true;
+          } else if (passageWords.length >= 2) {
+            const matched = passageWords.filter((w) => corpusText.includes(w)).length;
+            passageVerified = matched / passageWords.length >= 0.45;
+          } else if (passageWords.length === 1 && corpusText.includes(passageWords[0])) {
+            passageVerified = true;
+          }
+          if (!passageVerified && corpusText.trim().length > 0) {
+            limitations.push('Cited passage could not be verified verbatim against frozen document excerpt.');
+            const fallbackEv = evidenceMap.get(validIds[0]);
+            verifiedPassage = fallbackEv?.excerpt ? String(fallbackEv.excerpt).slice(0, 220) : '';
+          }
+        } else if (!verifiedPassage && validIds.length > 0 && evidenceMap) {
+          const primaryEv = evidenceMap.get(validIds[0]);
+          if (primaryEv?.excerpt) {
+            verifiedPassage = String(primaryEv.excerpt).slice(0, 220);
+            passageVerified = true;
+          }
+        }
+
         let unsupported = false;
 
         if (claimType === 'fact') {
@@ -92,6 +129,8 @@ export function validateAndAnnotateAgentReport(rawReport, agentName, evidenceMap
         return {
           claim: String(c?.claim || ''),
           evidenceIds: Array.from(new Set(validIds)),
+          citedPassage: verifiedPassage || null,
+          passageVerified,
           inputMetrics: validMetrics,
           claimType,
           isOpinion: claimType === 'opinion',

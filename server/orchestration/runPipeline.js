@@ -401,7 +401,7 @@ async function executePipeline(
 
   try {
     const symbol = inst.symbol;
-    const deadlineAt = process.env.VERCEL ? Date.now() + 47000 : null;
+    const deadlineAt = process.env.VERCEL ? Date.now() + 52000 : null;
     const { primaryModel, promptVersion } = getModelConfig();
     const state = loadRunStages(db, runId);
     const stages = state.stages;
@@ -981,6 +981,7 @@ async function executePipeline(
       invalidationConditions: judgeStageRes.judge.invalidation_conditions,
       judgeReasoning: {
         stance: judgeStageRes.judge.stance,
+        plain_language_hindi: judgeStageRes.judge.plain_language_hindi || '',
         evidence_strength: judgeStageRes.judge.evidence_strength,
         accepted_arguments: judgeStageRes.judge.accepted_arguments,
         rejected_arguments: judgeStageRes.judge.rejected_arguments,

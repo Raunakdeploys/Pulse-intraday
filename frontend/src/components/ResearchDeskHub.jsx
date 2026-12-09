@@ -119,6 +119,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const [selectedEvidence, setSelectedEvidence] = useState(null);
   const [auditModalOpen, setAuditModalOpen] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [summaryLang, setSummaryLang] = useState('en');
 
   // Live Feed & Market Shock state
   const [feedTitle, setFeedTitle] = useState('');
@@ -317,7 +318,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     }, 1500);
   };
 
-  const handleRunPipeline = async (overrideSymbol = symbol, feedItemId = null) => {
+  const handleRunPipeline = async (overrideSymbol = symbol, feedItemId = null, submittedFeedItem = null) => {
     setRunStatus({
       stage: 'data_fetch',
       status: 'running',
@@ -326,10 +327,14 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     try {
       const res = await pulseApi.startResearchRun({
         symbol: overrideSymbol,
-        triggerType: feedItemId ? 'judge_feed' : 'manual',
+        triggerType: submittedFeedItem || feedItemId ? 'judge_feed' : 'manual',
         feedItemId,
+        submittedFeedItem,
         acknowledgeStale,
       });
+      if (res.feedItem) {
+        setFeedItems((prev) => [res.feedItem, ...prev.filter((item) => item.id !== res.feedItem.id)]);
+      }
       const activeSym = res.symbol || overrideSymbol;
       if (res.status === 'completed') {
         setActiveRunId(res.runId);
@@ -397,22 +402,18 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       toast.error('Enter a headline or event title to add to the live feed.');
       return;
     }
-    try {
-      const res = await pulseApi.addFeedItem({
-        itemType: 'evidence',
-        symbol,
-        title: feedTitle.trim(),
-        sourceUrl: feedUrl.trim() || null,
-        body: feedBody.trim(),
-      });
-      toast.success(`Added to live feed (${res.evidence?.trust_status || 'ingested'}). Running pipeline…`);
-      setFeedTitle('');
-      setFeedUrl('');
-      setFeedBody('');
-      await handleRunPipeline(res.instrument?.symbol || symbol, res.feedItem?.id || null);
-    } catch (err) {
-      toast.error(err.message);
-    }
+    const payload = {
+      itemType: 'evidence',
+      symbol,
+      title: feedTitle.trim(),
+      sourceUrl: feedUrl.trim() || null,
+      body: feedBody.trim(),
+    };
+    setFeedTitle('');
+    setFeedUrl('');
+    setFeedBody('');
+    toast.info('Ingesting live feed submission & running multi-agent debate…');
+    await handleRunPipeline(symbol, null, payload);
   };
 
   const handleRunShockTest = async (shockId) => {
@@ -464,7 +465,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     }
   };
 
-  const handleSpeakSummary = (text) => {
+  const handleSpeakSummary = (text, lang = 'en-IN') => {
     if (!window.speechSynthesis || !text) return;
     if (speaking) {
       window.speechSynthesis.cancel();
@@ -472,7 +473,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       return;
     }
     const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = 1.0;
+    utter.lang = lang;
+    utter.rate = 0.98;
     utter.onend = () => setSpeaking(false);
     utter.onerror = () => setSpeaking(false);
     setSpeaking(true);
@@ -604,6 +606,67 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           </div>
         </div>
 
+        {/* Screener-Style Key Ratios Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 border border-black/[0.06] rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] bg-white text-xs tabular-nums overflow-hidden">
+          <div className="p-3">
+            <span className="text-[11px] text-[#6e6e73] block">Day High / Low</span>
+            <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
+              {quote?.high ? `${formatInr(quote.high)} / ${formatInr(quote.low)}` : '—'}
+            </span>
+          </div>
+          <div className="p-3">
+            <span className="text-[11px] text-[#6e6e73] block">52W High / Low</span>
+            <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
+              {quote?.fiftyTwoWeekHigh ? `${formatInr(quote.fiftyTwoWeekHigh)} / ${formatInr(quote.fiftyTwoWeekLow)}` : '—'}
+            </span>
+          </div>
+          <div className="p-3">
+            <span className="text-[11px] text-[#6e6e73] block">20D Return</span>
+            <span className={cn('font-semibold mt-0.5 block', Number(analytics?.metrics?.return20dPct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
+              {quantDisplay.ret20}
+            </span>
+          </div>
+          <div className="p-3">
+            <span className="text-[11px] text-[#6e6e73] block">vs NIFTY 50</span>
+            <span className={cn('font-semibold mt-0.5 block', Number(analytics?.metrics?.relativeReturn20dPct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
+              {typeof analytics?.metrics?.relativeReturn20dPct === 'number' ? `${analytics.metrics.relativeReturn20dPct >= 0 ? '+' : ''}${analytics.metrics.relativeReturn20dPct.toFixed(2)}%` : '—'}
+            </span>
+          </div>
+          <div className="p-3">
+            <span className="text-[11px] text-[#6e6e73] block">RSI-14</span>
+            <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.rsi14}</span>
+          </div>
+          <div className="p-3">
+            <span className="text-[11px] text-[#6e6e73] block">20D Volatility</span>
+            <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.vol20}</span>
+          </div>
+          <div className="p-3">
+            <span className="text-[11px] text-[#6e6e73] block">Beta / Max DD</span>
+            <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
+              {analytics?.metrics?.betaVsNifty ?? '—'} · {typeof analytics?.metrics?.maxDrawdownPct === 'number' ? `${analytics.metrics.maxDrawdownPct.toFixed(1)}%` : '—'}
+            </span>
+          </div>
+          <div className="p-3">
+            <span className="text-[11px] text-[#6e6e73] block">Paper Action</span>
+            <span
+              className={cn(
+                'font-semibold mt-0.5 block',
+                decisionCard?.riskPlan?.suggestedPosition?.quantity > 0
+                  ? 'text-[#16a34a]'
+                  : forecast?.judge_reasoning?.stance === 'bearish'
+                    ? 'text-[#dc2626]'
+                    : 'text-[#1d1d1f]'
+              )}
+            >
+              {decisionCard?.riskPlan?.suggestedPosition?.quantity > 0
+                ? `BUY ${decisionCard.riskPlan.suggestedPosition.quantity} qty`
+                : forecast?.judge_reasoning?.stance === 'bearish'
+                  ? 'AVOID'
+                  : 'HOLD / WAIT'}
+            </span>
+          </div>
+        </div>
+
         {/* Live 11-Stage Pipeline Progress Bar */}
         {runStatus && (
           <div className="rounded-2xl border border-black/[0.06] p-4 space-y-2.5">
@@ -689,21 +752,56 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           {forecast ? (
             <>
               <div className="rounded-2xl bg-[#f5f5f7] p-5 space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-semibold text-[#1d1d1f] uppercase tracking-wide">
                     Plain-Language Investor Explanation
                   </h3>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleSpeakSummary(forecast.plain_language_summary || forecast.thesis)}
-                  >
-                    {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                    {speaking ? 'Stop Voice' : 'Listen'}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex rounded-lg bg-white p-0.5 border border-black/[0.06] text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setSummaryLang('en')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors',
+                          summaryLang === 'en' ? 'bg-[#1d1d1f] text-white' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                        )}
+                      >
+                        EN
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSummaryLang('hi')}
+                        className={cn(
+                          'px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors',
+                          summaryLang === 'hi' ? 'bg-[#1d1d1f] text-white' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                        )}
+                      >
+                        हिन्दी
+                      </button>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const textToRead =
+                          summaryLang === 'hi' && forecast.judge_reasoning?.plain_language_hindi
+                            ? forecast.judge_reasoning.plain_language_hindi
+                            : forecast.plain_language_summary || forecast.thesis;
+                        handleSpeakSummary(textToRead, summaryLang === 'hi' ? 'hi-IN' : 'en-IN');
+                      }}
+                    >
+                      {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                      {speaking ? 'Stop Voice' : 'Listen'}
+                    </Button>
+                  </div>
                 </div>
-                <p className="text-sm leading-relaxed text-[#1d1d1f]">{forecast.plain_language_summary || forecast.thesis}</p>
+                <p className="text-sm leading-relaxed text-[#1d1d1f]">
+                  {summaryLang === 'hi'
+                    ? forecast.judge_reasoning?.plain_language_hindi ||
+                      `${symbol} (${forecast.judge_reasoning?.stance || 'neutral'}): संभावित आउटपरफॉर्मेंस ${forecast.probability_outperform !== null ? `${(forecast.probability_outperform * 100).toFixed(1)}%` : 'रोका गया'} है। यह केवल शैक्षिक पेपर रिसर्च है, SEBI निवेश सलाह नहीं।`
+                    : forecast.plain_language_summary || forecast.thesis}
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -1019,6 +1117,14 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                         ))}
                       </div>
                       <p className="text-[#1d1d1f] leading-relaxed">{c.claim}</p>
+                      {c.citedPassage && (
+                        <p className="text-[11px] text-[#6e6e73] bg-white rounded-xl px-2.5 py-1.5 border border-black/[0.04]">
+                          <strong className="text-[#1d1d1f]">
+                            Passage{c.evidenceIds?.[0] && evidenceById.get(c.evidenceIds[0]) ? ` (${evidenceById.get(c.evidenceIds[0]).publisher})` : ''}:
+                          </strong>{' '}
+                          “{c.citedPassage}”
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>

@@ -163,6 +163,10 @@ const ANALYZER_SCHEMA = {
     sizingGuidance: { type: Type.STRING, description: 'Plain-language position sizing rationale tied to stop distance, volatility, and risk limits' },
     headline: { type: Type.STRING },
     summary: { type: Type.STRING },
+    plainLanguageHindi: {
+      type: Type.STRING,
+      description: 'Simple conversational Hindi (Devanagari) 3-sentence summary for first-time Indian investors.',
+    },
     bullCase: { type: Type.STRING, description: 'Strongest grounded bullish case from the Bull model supported by cited numbers/news' },
     bearCase: { type: Type.STRING, description: 'Strongest grounded bearish counter-case from the Bear model supported by cited numbers/news' },
     debateSummary: { type: Type.STRING, description: 'How the two models disagreed, what evidence decided the tie, and what remains unresolved' },
@@ -797,6 +801,25 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         },
       });
 
+      const round2 = (n) => (Number.isFinite(n) ? Number(n.toFixed(2)) : null);
+      const priceNow = Number(quote.lastPrice);
+      const dailyVol = Number(analytics?.dailyVol20d) || 0.02;
+      const stopPct = Math.min(0.08, Math.max(0.03, 2 * dailyVol));
+      const upsidePct = Math.min(0.14, Math.max(0.04, 2.2 * stopPct));
+      const stopPrice =
+        mode === 'trade_review' && Number(stopLoss) > 0 && Number(stopLoss) < priceNow * 1.15
+          ? round2(Number(stopLoss))
+          : round2(priceNow * (1 - stopPct));
+      const targetLow = round2(priceNow * (1 + upsidePct * 0.65));
+      const targetHigh = round2(priceNow * (1 + upsidePct));
+      const allocDecision = suggestedRiskPlan?.allocationDecision || {};
+      const postureLabel =
+        String(obj.bias || '').toLowerCase() === 'bullish' && (allocDecision.allocatedQuantity || 0) > 0
+          ? 'BUY (PAPER LONG)'
+          : String(obj.bias || '').toLowerCase() === 'bearish'
+            ? 'AVOID / EXIT'
+            : 'HOLD / WAIT';
+
       const riskChecks = Array.isArray(obj.riskChecks) ? obj.riskChecks.map(String) : [];
       if (injectionDetected) {
         riskChecks.unshift(
@@ -809,9 +832,10 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         conviction: String(obj.conviction || 'Moderate'),
         recommendedAction: String(obj.recommendedAction || 'Wait for Confirmation'),
         estimatedOutperformanceProb: estProb,
-        sizingGuidance: String(obj.sizingGuidance || suggestedRiskPlan.allocationDecision?.reasons?.[0] || ''),
+        sizingGuidance: String(obj.sizingGuidance || allocDecision?.reasons?.[0] || ''),
         headline: String(obj.headline || `${cleanSymbol} Multi-Model Audit`),
         summary: String(obj.summary || ''),
+        plainLanguageHindi: String(obj.plainLanguageHindi || ''),
         bullCase: String(obj.bullCase || bullDebateRes.data?.thesis || ''),
         bearCase: String(obj.bearCase || bearDebateRes.data?.thesis || ''),
         debateSummary: String(obj.debateSummary || ''),
@@ -825,6 +849,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         mode,
         symbol: cleanSymbol,
         companyName: inst.company_name,
+        sector: inst.sector,
         resolutionNote: resolution.resolutionNote,
         insufficientData: false,
         educationalDisclaimer: EDUCATIONAL_DISCLAIMER,
@@ -837,6 +862,33 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         debateTranscript: {
           bull: bullDebateRes.data,
           bear: bearDebateRes.data,
+        },
+        tradeReport: {
+          posture: postureLabel,
+          entryPrice: round2(priceNow),
+          stopLossPrice: stopPrice,
+          targetBandLow: targetLow,
+          targetBandHigh: targetHigh,
+          suggestedShares: allocDecision.allocatedQuantity || 0,
+          suggestedCapitalInr: allocDecision.allocatedValue || 0,
+          weightPct: round2((allocDecision.allocatedWeight || 0) * 100),
+          riskRewardRatio: deterministicRR || round2(upsidePct / stopPct),
+        },
+        quantSnapshot: {
+          observationCount: analytics.observationCount,
+          metrics: analytics.metrics || {},
+          fundamentals: fundRow
+            ? {
+                fiscalPeriod: fundRow.fiscal_period,
+                peRatio: fundRow.pe_ratio,
+                pbRatio: fundRow.pb_ratio,
+                roe: fundRow.roe,
+                roce: fundRow.roce,
+                debtToEquity: fundRow.debt_to_equity,
+                operatingMarginPct: fundRow.operating_margin_pct,
+                netMarginPct: fundRow.net_margin_pct,
+              }
+            : null,
         },
         suggestedRiskPlan,
         securityAudit: {
