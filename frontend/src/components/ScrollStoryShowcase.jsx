@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { cn, formatIndex, formatSignedPct } from '@/lib/utils';
 import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
 import { LaserCollection } from '@/shaders/laser/LaserCollection';
+import { PortalFieldCollection } from '@/shaders/neuform-isolated/NeuformBatchEffects';
 
 const BEAT_CHAPTERS = [
   {
@@ -84,9 +85,11 @@ export default function ScrollStoryShowcase({
   onEnterWorkspace,
   onLaunchAnalyzer,
   launchingAnalyzer,
+  afterStoryContent,
 }) {
   const walkthroughRef = useRef(null);
   const heroStageRef = useRef(null);
+  const lightBandRef = useRef(null);
   const chapterRefs = useRef([]);
   const driftRef = useRef(null);
   const timelineRef = useRef(null);
@@ -185,6 +188,27 @@ export default function ScrollStoryShowcase({
     const host = heroStageRef.current?.querySelector('.laser-variant');
     if (!host || event.target === host) return;
     host.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
+  };
+
+  const forwardLightPointer = (event) => {
+    const iframe = lightBandRef.current?.querySelector('iframe[title="Flow Field"]');
+    const frameWindow = iframe?.contentWindow;
+    if (!iframe || !frameWindow) return;
+    const rect = iframe.getBoundingClientRect();
+    frameWindow.postMessage(
+      {
+        type: 'threeui-pointer',
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+        active: true,
+      },
+      '*'
+    );
+  };
+
+  const resetLightPointer = () => {
+    const iframe = lightBandRef.current?.querySelector('iframe[title="Flow Field"]');
+    iframe?.contentWindow?.postMessage({ type: 'threeui-pointer', x: -9999, y: -9999, active: false }, '*');
   };
 
   return (
@@ -400,8 +424,35 @@ export default function ScrollStoryShowcase({
         </div>
       </section>
 
-      {/* SECTION 2: SCATTERED -> GATHERED DRIFT SHOWCASE (#f5f5f7) */}
-      <section id="drift" ref={driftRef} className="bg-[#f5f5f7] py-20 sm:py-28">
+      {/* LIGHT SHOWCASE BAND: MONOCHROME INK FLOW FIELD BACKDROP */}
+      <div
+        ref={lightBandRef}
+        onPointerMove={forwardLightPointer}
+        onPointerLeave={resetLightPointer}
+        className="relative bg-white overflow-x-clip"
+      >
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+          <div className="sticky top-0 h-screen w-full">
+            <div className="shader-frame">
+              <PortalFieldCollection
+                variant="flow-field"
+                mode="light"
+                speed={reducedMotion ? 0.15 : 1.00}
+                size={1.00}
+                length={1.00}
+                density={1.00}
+                opacity={1.00}
+                hue={0}
+                saturation={1.00}
+                brightness={1.00}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10">
+      {/* SECTION 2: SCATTERED -> GATHERED DRIFT SHOWCASE */}
+      <section id="drift" ref={driftRef} className="bg-transparent py-20 sm:py-28">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
             <div className="lg:col-span-5">
@@ -436,7 +487,7 @@ export default function ScrollStoryShowcase({
                         transform: `translate3d(${spread}px, ${reducedMotion ? 0 : (1 - driftProgress) * (idx - 1) * 10}px, 0)`,
                         opacity,
                       }}
-                      className="rounded-2xl bg-white p-5 shadow-[0_2px_14px_rgba(0,0,0,0.04)] transition-transform duration-300"
+                      className="rounded-2xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-5 shadow-[0_2px_14px_rgba(0,0,0,0.04)] transition-transform duration-300"
                     >
                       <div className="flex items-center justify-between gap-2 mb-1.5">
                         <span className="text-[11px] font-semibold tracking-wide text-[#86868b] uppercase">
@@ -491,9 +542,9 @@ export default function ScrollStoryShowcase({
       </section>
 
       {/* SECTION 3: SCROLL-FILLING CONTINUOUS TIMELINE CARD */}
-      <section id="timeline" ref={timelineRef} className="bg-[#f5f5f7] pb-20 sm:pb-24">
+      <section id="timeline" ref={timelineRef} className="bg-transparent pb-20 sm:pb-24">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
+          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
             <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
               <div>
                 <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-2">
@@ -541,9 +592,9 @@ export default function ScrollStoryShowcase({
       </section>
 
       {/* SECTION 4: AI ANALYZER GLASS PORTAL */}
-      <section id="ai-portal" className="bg-[#f5f5f7] pb-16 sm:pb-20">
+      <section id="ai-portal" className="bg-transparent pb-16 sm:pb-20">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white p-7 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5 space-y-3.5">
               <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
                 Gemini AI Research & Debate
@@ -575,9 +626,9 @@ export default function ScrollStoryShowcase({
       </section>
 
       {/* SECTION 5: PRIVACY & CONTROL STRIP */}
-      <section id="privacy" className="bg-[#f5f5f7] pb-16 sm:pb-20">
+      <section id="privacy" className="bg-transparent pb-16 sm:pb-20">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white p-7 sm:p-9 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-9 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col md:flex-row md:items-center md:justify-between gap-6">
             <div className="flex items-start gap-4">
               <div className="h-11 w-11 rounded-2xl bg-[#f5f5f7] flex items-center justify-center shrink-0 text-[#1d1d1f]">
                 <Lock className="w-5 h-5" />
@@ -603,6 +654,10 @@ export default function ScrollStoryShowcase({
           </div>
         </div>
       </section>
+
+      {afterStoryContent}
+        </div>
+      </div>
     </div>
   );
 }

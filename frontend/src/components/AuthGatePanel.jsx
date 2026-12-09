@@ -329,9 +329,9 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
 
 export function InlineWorkspaceGate({ onAuthenticated }) {
   return (
-    <section id="workspace-gate" className="bg-[#f5f5f7] pb-24">
+    <section id="workspace-gate" className="bg-transparent pb-24">
       <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-        <div className="rounded-3xl bg-white p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-4">
             <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
               Authenticated Journal Workspace

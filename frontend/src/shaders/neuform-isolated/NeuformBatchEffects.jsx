@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import "../threeui.css";
 import matrixFieldSource from "./sources/matrix-field.html?raw";
+import flowFieldSource from "./sources/flow-field.html?raw";
 
 export const NEUFORM_BATCH_DEFAULTS = {
   mode: "dark",
@@ -15,8 +17,24 @@ export const NEUFORM_BATCH_DEFAULTS = {
   brightness: 1,
 };
 
+const LIGHT_PAPER = "#ffffff";
+
+const LIGHT_INK_PALETTE = `[
+    { r: 9, g: 9, b: 11 },
+    { r: 24, g: 24, b: 27 },
+    { r: 29, g: 29, b: 31 },
+    { r: 39, g: 39, b: 42 },
+    { r: 63, g: 63, b: 70 },
+    { r: 82, g: 82, b: 91 },
+    { r: 113, g: 113, b: 122 }
+  ];`;
+
 function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
+}
+
+function scaleCount(base, density, minimum = 1) {
+  return Math.max(minimum, Math.round(base * density));
 }
 
 function glslFloat(value, digits = 3) {
@@ -74,6 +92,45 @@ const EFFECTS = {
         "float intensity = 0.006;",
         `float intensity = ${glslFloat(0.006 * size * length, 5)};`,
       );
+    },
+  },
+  flowField: {
+    title: "Flow Field",
+    source: flowFieldSource,
+    supportsMode: true,
+    background: (mode) => (mode === "light" ? LIGHT_PAPER : "#0a0a0a"),
+    targets: [{ selector: "#canvas", role: "background" }],
+    patch(source, { size, length, density, mode }) {
+      let next = source
+        .replace(/<script defer src="https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js[^>]*><\/script>/, "")
+        .replace("const PARTICLE_COUNT = 2500;", `const PARTICLE_COUNT = ${scaleCount(2500, density, 300)};`)
+        .replace("let NOISE_SCALE = 0.0025;", `let NOISE_SCALE = ${Number((0.0025 / length).toFixed(6))};`)
+        .replace("time += 0.0008;", "time += 0.0008 * ((window.__SF_CONTROLS&&window.__SF_CONTROLS.speed)||0);")
+        .replace(
+          "let vx = Math.cos(angle) * p.speed * SPEED;",
+          "let vx = Math.cos(angle) * p.speed * SPEED * ((window.__SF_CONTROLS&&window.__SF_CONTROLS.speed)||0);",
+        )
+        .replace(
+          "let vy = Math.sin(angle) * p.speed * SPEED;",
+          "let vy = Math.sin(angle) * p.speed * SPEED * ((window.__SF_CONTROLS&&window.__SF_CONTROLS.speed)||0);",
+        )
+        .replace("ctx.lineWidth = p.size;", `ctx.lineWidth = p.size * ${Number(size.toFixed(3))};`)
+        .replace(
+          "if (e.data && e.data.type === 'param') {",
+          "if (e.data && e.data.type === 'threeui-pointer') { mouse.x = e.data.x; mouse.y = e.data.y; mouse.active = !!e.data.active; } else if (e.data && e.data.type === 'param') {",
+        );
+
+      if (mode === "light") {
+        next = next
+          .replace("background: #0a0a0a;", `background: ${LIGHT_PAPER};`)
+          .replace("rgba(200, 149, 108, 0.5)", "rgba(29, 29, 31, 0.35)")
+          .replaceAll("ctx.fillStyle = '#0a0a0a';", `ctx.fillStyle = '${LIGHT_PAPER}';`)
+          .replace("ctx.fillStyle = 'rgba(10, 10, 10, 0.03)';", "ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';")
+          .replace(/const palette = \[[\s\S]*?\];/, `const palette = ${LIGHT_INK_PALETTE}`)
+          .replace("alpha: 0.15 + Math.random() * 0.55,", "alpha: 0.07 + Math.random() * 0.21,");
+      }
+
+      return next;
     },
   },
 };
@@ -168,7 +225,7 @@ function NeuformBatchEffect({
     [definition, resolvedMode, safeDensity, safeGap, safeLength, safeSize, safeStrokeWidth, variant],
   );
 
-  useEffect(() => {
+  const syncControls = () => {
     const frame = iframeRef.current?.contentWindow;
     if (!frame) return;
     frame.postMessage(
@@ -187,6 +244,10 @@ function NeuformBatchEffect({
       },
       "*",
     );
+  };
+
+  useEffect(() => {
+    syncControls();
   }, [resolvedMode, safeDensity, safeGap, safeLength, safeOpacity, safeSize, safeSpeed, safeStrokeWidth, source]);
 
   const filter =
@@ -202,6 +263,7 @@ function NeuformBatchEffect({
       srcDoc={source}
       sandbox="allow-scripts"
       loading="eager"
+      onLoad={syncControls}
       style={{
         display: "block",
         width: "100%",
@@ -222,3 +284,14 @@ function createEffectComponent(definition) {
 }
 
 export const MatrixField = createEffectComponent(EFFECTS.matrixField);
+export const FlowField = createEffectComponent(EFFECTS.flowField);
+
+const PORTAL_FIELD_VARIANTS = {
+  "flow-field": EFFECTS.flowField,
+  "matrix-field": EFFECTS.matrixField,
+};
+
+export function PortalFieldCollection({ variant = "flow-field", ...props }) {
+  const definition = PORTAL_FIELD_VARIANTS[variant] ?? EFFECTS.flowField;
+  return <NeuformBatchEffect {...props} variant={variant} definition={definition} />;
+}
