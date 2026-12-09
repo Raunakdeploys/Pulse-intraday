@@ -630,19 +630,22 @@ ${
       let modelUsed = null;
 
       for (const modelName of candidateModels) {
-        const supportsThinking = modelName.includes('gemini-4') || modelName.includes('2.5') || modelName.includes('3.');
+        const supportsThinking = modelName.startsWith('gemini-4');
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            const response = await ai.models.generateContent({
-              model: modelName,
-              contents: prompt,
-              config: {
-                systemInstruction: sysPrompt,
-                responseMimeType: 'application/json',
-                responseSchema: ANALYZER_SCHEMA,
-                ...(supportsThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
-              },
-            });
+            const response = await Promise.race([
+              ai.models.generateContent({
+                model: modelName,
+                contents: prompt,
+                config: {
+                  systemInstruction: sysPrompt,
+                  responseMimeType: 'application/json',
+                  responseSchema: ANALYZER_SCHEMA,
+                  ...(supportsThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+                },
+              }),
+              new Promise((_, reject) => setTimeout(() => reject(new Error(`Gemini timeout on ${modelName}`)), 12000)),
+            ]);
             parsed = safeParseAnalysisJson(response.text);
             modelUsed = modelName;
             break;

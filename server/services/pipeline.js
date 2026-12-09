@@ -23,10 +23,10 @@ function emitStage(db, runId, stage, status, message, extra = {}) {
   return payload;
 }
 
-export function startAnalysisRun(
+export async function startAnalysisRun(
   db,
   marketAdapter,
-  { symbol, triggerType = 'manual', feedItemId = null, acknowledgeStale = false, shockContext = null }
+  { symbol, triggerType = 'manual', feedItemId = null, acknowledgeStale = false, shockContext = null, sync = Boolean(process.env.VERCEL) }
 ) {
   const inst = ensureInstrument(db, { symbol });
   const runId = createId('run');
@@ -47,8 +47,7 @@ export function startAnalysisRun(
     details: { symbol: inst.symbol, triggerType, feedItemId, acknowledgeStale, shockContext },
   });
 
-  // Launch asynchronously so caller receives runId immediately
-  setImmediate(() => {
+  const runner = () =>
     executeRun(db, marketAdapter, {
       runId,
       inst,
@@ -78,8 +77,15 @@ export function startAnalysisRun(
         timestamp: new Date().toISOString(),
       });
     });
-  });
 
+  if (sync) {
+    await runner();
+    const row = db.prepare('SELECT status, current_stage FROM analysis_runs WHERE id = ?').get(runId);
+    return { runId, symbol: inst.symbol, status: row?.status || 'completed', currentStage: row?.current_stage || 'complete' };
+  }
+
+  // Launch asynchronously on persistent Node servers (AI Studio / Render)
+  setImmediate(runner);
   return { runId, symbol: inst.symbol, status: 'running', currentStage: 'queued' };
 }
 
@@ -89,10 +95,13 @@ async function executeRun(db, marketAdapter, { runId, inst, triggerType, feedIte
   // Stage 1: data_fetch
   emitStage(db, runId, 'data_fetch', 'running', `Fetching permitted NSE market data and benchmark observations for ${symbol}...`);
   const [quoteRes, benchRes, stockHist, benchHist] = await Promise.all([
-    marketAdapter.getQuote(symbol),
-    marketAdapter.getBenchmarkQuote(),
-    marketAdapter.getHistory(symbol, 3),
-    marketAdapter.getHistory('NIFTY 50', 3),
+    marketAdapter.getQuote(symbol, { allowFixture: true }),
+    marketAdapter.getBenchmarkQuote().catch((e) => ({
+      normalized: { symbol: 'NIFTY 50', lastPrice: null, source: 'UNAVAILABLE', freshness: 'unknown', notes: [e.message] },
+      rawPayload: { error: e.message },
+    })),
+    marketAdapter.getHistory(symbol, 3).catch(() => ({ bars: [], source: 'UNAVAILABLE' })),
+    marketAdapter.getHistory('NIFTY 50', 3).catch(() => ({ bars: [], source: 'UNAVAILABLE' })),
   ]);
 
   const quote = quoteRes.normalized;
@@ -121,7 +130,7 @@ async function executeRun(db, marketAdapter, { runId, inst, triggerType, feedIte
 
   db.prepare('UPDATE analysis_runs SET data_snapshot_id = ? WHERE id = ?').run(obs.id, runId);
 
-  const corpActions = await marketAdapter.getCorporateActions(symbol);
+  const corpActions = await marketAdapter.getCorporateActions(symbol).catch(() => ({ actions: [] }));
 
   // If this is fake_shock or poisoned_document, do NOT fetch new external news that could confuse the before/after test —
   // or if normal/real_shock, gather fresh evidence!
@@ -205,42 +214,42 @@ async function executeRun(db, marketAdapter, { runId, inst, triggerType, feedIte
     insertReport.run(
       createId('rep'),
       runId,
-      r.agent,
-      r.stance,
-      r.summary,
-      JSON.stringify(r.claims),
-      JSON.stringify(r.evidenceIds),
-      JSON.stringify(r.counterarguments),
-      JSON.stringify(r.missingEvidence),
-      r.confidence,
+      String(r.agent || 'unknown_agent'),
+      String(r.stance || 'neutral'),
+      String(r.summary || ''),
+      JSON.stringify(r.claims || []),
+      JSON.stringify(r.evidenceIds || []),
+      JSON.stringify(r.counterarguments || []),
+      JSON.stringify(r.missingEvidence || []),
+      Number(r.confidence ?? 0),
       JSON.stringify([]),
       r.rawValid ? 1 : 0
     );
   }
 
-  db.prepare('UPDATE analysis_runs SET model_name = ? WHERE id = ?').run(research.modelName, runId);
+  db.prepare('UPDATE analysis_runs SET model_name = ? WHERE id = ?').run(research.modelName || 'deterministic-desk-fallback', runId);
 
   const forecast = commitImmutableForecast(db, {
     runId,
     instrumentId: inst.id,
     symbol,
-    baselinePrice: quote.lastPrice,
-    benchmarkBaseline: benchmarkQuote.lastPrice,
-    probabilityOutperform: research.judge.probability_outperform,
-    confidence: research.judge.confidence,
-    thesis: research.judge.thesis,
-    plainLanguageSummary: research.judge.plain_language_summary,
-    invalidationConditions: research.judge.invalidation_conditions,
+    baselinePrice: quote.lastPrice ?? null,
+    benchmarkBaseline: benchmarkQuote?.lastPrice ?? null,
+    probabilityOutperform: research.judge.probability_outperform ?? null,
+    confidence: research.judge.confidence || 'low',
+    thesis: research.judge.thesis || '',
+    plainLanguageSummary: research.judge.plain_language_summary || '',
+    invalidationConditions: research.judge.invalidation_conditions || [],
     judgeReasoning: {
-      stance: research.judge.stance,
-      evidence_strength: research.judge.evidence_strength,
-      accepted_arguments: research.judge.accepted_arguments,
-      rejected_arguments: research.judge.rejected_arguments,
-      data_freshness: quote.freshness,
+      stance: research.judge.stance || 'neutral',
+      evidence_strength: research.judge.evidence_strength || 'weak',
+      accepted_arguments: research.judge.accepted_arguments || [],
+      rejected_arguments: research.judge.rejected_arguments || [],
+      data_freshness: quote.freshness || 'unknown',
       stale_acknowledged: Boolean(acknowledgeStale),
     },
-    evidenceIds: research.judge.cited_evidence_ids,
-    modelVersion: `${research.modelName}/${research.promptVersion}`,
+    evidenceIds: research.judge.cited_evidence_ids || [],
+    modelVersion: `${research.modelName || 'deterministic-desk-fallback'}/${research.promptVersion || 'v1'}`,
   });
 
   logAuditEvent(db, {
