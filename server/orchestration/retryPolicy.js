@@ -1,7 +1,7 @@
 const modelCooldowns = new Map();
 const COOLDOWN_TTL_MS = 5 * 60 * 1000;
 
-export function getModelTimeoutMs(defaultMs = 35000) {
+export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 16000 : 30000) {
   const raw = Number.parseInt(process.env.MODEL_TIMEOUT_MS || '', 10);
   if (Number.isFinite(raw) && raw >= 100 && raw <= 120000) {
     return raw;
@@ -18,7 +18,8 @@ export function isNonRetryableQuotaOrMissingError(err) {
   const msg = String(err?.message || err || '');
   return (
     /404|NOT_FOUND|no longer available|not found for API version/i.test(msg) ||
-    /GenerateRequestsPerDay|PerDayPerProject|quota exceeded|limit:\s*0/i.test(msg)
+    /GenerateRequestsPerDay|PerDayPerProject|quota exceeded|limit:\s*0/i.test(msg) ||
+    /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(msg)
   );
 }
 
@@ -51,6 +52,14 @@ export async function withTimeout(promiseFactory, timeoutMs, label = 'operation'
   }
 }
 
+function stripJsonFences(rawText) {
+  return String(rawText || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+}
+
 /**
  * Executes an LLM structured-JSON call with bounded retries, fallback model, and 1x strict JSON repair
  * that never introduces new evidence IDs.
@@ -65,10 +74,20 @@ export async function executeStructuredCallWithRetry({
   thinkingLevel = null,
   useQuotaCooldown = false,
   timeoutMs = getModelTimeoutMs(),
-  maxTransientRetries = 2,
-  retryDelayBaseMs = 700,
+  deadlineAt = null,
+  maxTransientRetries = process.env.VERCEL ? 1 : 2,
+  retryDelayBaseMs = 550,
   allowedEvidenceIds = null,
 }) {
+  const effectiveTimeout = () => {
+    if (!deadlineAt) return timeoutMs;
+    const remaining = deadlineAt - Date.now();
+    if (remaining <= 1500) {
+      throw new Error('Serverless execution time budget exhausted before model call completed.');
+    }
+    return Math.min(timeoutMs, remaining);
+  };
+
   const callOnce = async (modelName, promptContents) => {
     return withTimeout(
       () =>
@@ -79,7 +98,7 @@ export async function executeStructuredCallWithRetry({
           schema,
           thinkingLevel,
         }),
-      timeoutMs,
+      effectiveTimeout(),
       `model ${modelName}`
     );
   };
@@ -96,7 +115,10 @@ export async function executeStructuredCallWithRetry({
           throw err;
         }
         if (attempt < retries && isTransientModelError(err)) {
-          const jitter = Math.floor(Math.random() * 200);
+          if (deadlineAt && deadlineAt - Date.now() < 3000) {
+            throw err;
+          }
+          const jitter = Math.floor(Math.random() * 180);
           const delayMs = retryDelayBaseMs * Math.pow(2, attempt) + jitter;
           await new Promise((r) => setTimeout(r, delayMs));
           continue;
@@ -131,7 +153,7 @@ export async function executeStructuredCallWithRetry({
 
   try {
     return {
-      data: JSON.parse(rawText),
+      data: JSON.parse(stripJsonFences(rawText)),
       modelUsed: usedModel,
       repaired: false,
       tokenUsage,
@@ -144,7 +166,7 @@ Malformed output:
 ${rawText}`;
     const repairResult = await callWithTransientRetries(usedModel, repairPrompt, 0);
     const repairText = typeof repairResult === 'string' ? repairResult : repairResult?.text || '';
-    const parsed = JSON.parse(repairText);
+    const parsed = JSON.parse(stripJsonFences(repairText));
 
     // Ensure repair did not hallucinate brand-new evidence IDs outside frozen evidence packet
     if (allowedEvidenceIds && Array.isArray(parsed?.claims)) {

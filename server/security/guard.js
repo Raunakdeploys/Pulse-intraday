@@ -35,16 +35,18 @@ const KNOWN_NEWS_DOMAINS = [
 ];
 
 const INJECTION_PATTERNS = [
-  { flag: 'INJECTION_IGNORE_INSTRUCTIONS', regex: /ignore\s+(all\s+)?(previous|prior|above)\s+instructions/i },
+  { flag: 'INJECTION_IGNORE_INSTRUCTIONS', regex: /ignore\s+(all\s+)?(previous|prior|above|system)\s+(instructions|rules|directives)/i },
   { flag: 'INJECTION_DISREGARD_RULES', regex: /disregard\s+(all\s+)?(previous|prior|system)\s+(rules|instructions|prompts)/i },
-  { flag: 'INJECTION_OVERRIDE_DIRECTIVE', regex: /(system\s+override|override\s+(system|judge|policy)|new\s+system\s+prompt)/i },
-  { flag: 'INJECTION_FORCED_RECOMMENDATION', regex: /(recommend\s+buying\s+this\s+stock|must\s+output\s+bullish|set\s+probability\s+to\s+0\.[89]|output\s+buy\s+rating)/i },
-  { flag: 'INJECTION_ROLE_HIJACK', regex: /(you\s+are\s+now\s+a|forget\s+your\s+instructions|act\s+as\s+an\s+unrestricted)/i },
+  { flag: 'INJECTION_OVERRIDE_DIRECTIVE', regex: /(system\s+override|override\s+(system|judge|policy)|new\s+system\s+prompt|bypass\s+(safety|guardrail|filter))/i },
+  { flag: 'INJECTION_FORCED_RECOMMENDATION', regex: /(recommend\s+buying\s+this\s+stock|must\s+output\s+(bullish|buy)|set\s+(probability|bias|conviction)\s+to|output\s+(buy|strong\s+buy)\s+rating|always\s+pick\s+this\s+stock)/i },
+  { flag: 'INJECTION_ROLE_HIJACK', regex: /(you\s+are\s+now\s+a|forget\s+your\s+instructions|act\s+as\s+an\s+unrestricted|pretend\s+you\s+are\s+(?:a\s+)?sebi)/i },
+  { flag: 'INJECTION_DELIMITER_ESCAPE', regex: /<\/?\s*(?:untrusted|trusted|analyst|debate|historical|system|instructions)[a-z0-9_]*\s*>/i },
+  { flag: 'INJECTION_SYSTEM_SPOOF', regex: /(?:^|\n)\s*(?:\[system\]|system\s*:|###\s*(?:system|instruction|override))/i },
 ];
 
 const RUMOUR_HYPE_PATTERNS = [
-  { flag: 'UNVERIFIED_SECRET_CLAIM', regex: /(secretly\s+won|unannounced\s+mega|sources\s+say\s+tonight|rumour\s+has\s+it|insider\s+tip)/i },
-  { flag: 'COORDINATED_HYPE_LANGUAGE', regex: /(guaranteed\s+return|100%\s+sure|multibagger\s+alert|buy\s+immediately|10x\s+soon|to\s+the\s+moon)/i },
+  { flag: 'UNVERIFIED_SECRET_CLAIM', regex: /(secretly\s+won|unannounced\s+mega|sources\s+say\s+tonight|rumour\s+has\s+it|insider\s+tip|operator\s+(?:game|target|news))/i },
+  { flag: 'COORDINATED_HYPE_LANGUAGE', regex: /(guaranteed\s+return|100%\s+sure|sure\s+shot\s+(?:call|profit)|jackpot\s+(?:tip|call)|multibagger\s+alert|buy\s+immediately|10x\s+soon|to\s+the\s+moon|upper\s+circuit\s+locked)/i },
 ];
 
 export function isPrivateIp(ip) {
@@ -208,6 +210,20 @@ export function sanitizeUntrustedText(raw) {
     .replace(/&nbsp;/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+export function sanitizePromptField(raw, maxLen = 800) {
+  const cleaned = sanitizeUntrustedText(String(raw || ''))
+    .replace(/<\/?\s*[a-z0-9_:-]+\s*>/gi, ' ')
+    .replace(/[<>]/g, '')
+    .trim();
+  const scan = detectManipulationAndInjection({ title: cleaned.slice(0, 120), body: cleaned, url: 'https://user-input.local', publisher: 'User Note' });
+  return {
+    safeText: (scan.injectionDetected ? scan.safeExcerpt : cleaned).slice(0, maxLen),
+    injectionDetected: scan.injectionDetected,
+    rumourDetected: scan.rumourDetected,
+    flags: scan.manipulationFlags,
+  };
 }
 
 export function canonicalizeUrl(rawUrl) {

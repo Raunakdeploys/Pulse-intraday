@@ -145,9 +145,32 @@ export async function gatherSymbolEvidence(db, { symbol, companyName, marketAdap
   const retrievedAt = new Date().toISOString();
   const errors = [];
 
-  // 1. Official NSE Corporate Actions as primary exchange evidence
-  try {
-    const caRes = await marketAdapter.getCorporateActions(cleanSymbol);
+  // 1 & 2. Fetch Official NSE Corporate Actions and Google News RSS concurrently
+  const newsTimeoutMs = process.env.VERCEL ? 2800 : 4000;
+  const [caOutcome, rssOutcome] = await Promise.allSettled([
+    marketAdapter.getCorporateActions(cleanSymbol),
+    (async () => {
+      const query = encodeURIComponent(`${cleanSymbol} ${companyName || ''} NSE stock`);
+      const rssUrl = `https://news.google.com/rss/search?q=${query}&hl=en-IN&gl=IN&ceid=IN:en`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), newsTimeoutMs);
+      try {
+        const res = await fetchImpl(rssUrl, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'SIGNAL-DESK-Research-Verifier/1.0' },
+        });
+        if (!res.ok) {
+          throw new Error(`News RSS returned HTTP ${res.status}`);
+        }
+        return await res.text();
+      } finally {
+        clearTimeout(timer);
+      }
+    })(),
+  ]);
+
+  if (caOutcome.status === 'fulfilled') {
+    const caRes = caOutcome.value;
     if (caRes.actions && caRes.actions.length > 0) {
       const latestActions = caRes.actions.slice(-5).reverse();
       const summaryLines = latestActions
@@ -167,42 +190,27 @@ export async function gatherSymbolEvidence(db, { symbol, companyName, marketAdap
     } else if (caRes.error) {
       errors.push(`NSE corporate actions unavailable: ${caRes.error}`);
     }
-  } catch (err) {
-    errors.push(`NSE corporate actions fetch error: ${err.message}`);
+  } else {
+    errors.push(`NSE corporate actions fetch error: ${caOutcome.reason?.message || String(caOutcome.reason)}`);
   }
 
-  // 2. Real cited news headlines via Google News RSS (India edition)
-  try {
-    const query = encodeURIComponent(`${cleanSymbol} ${companyName || ''} NSE stock`);
-    const rssUrl = `https://news.google.com/rss/search?q=${query}&hl=en-IN&gl=IN&ceid=IN:en`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetchImpl(rssUrl, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'SIGNAL-DESK-Research-Verifier/1.0' },
-    });
-    clearTimeout(timer);
-    if (res.ok) {
-      const xml = await res.text();
-      const newsItems = parseGoogleNewsRss(xml, 5);
-      for (const n of newsItems) {
-        upsertEvidenceItem(db, {
-          symbol: cleanSymbol,
-          evidenceType: 'news',
-          title: n.title,
-          publisher: n.publisher,
-          url: n.url,
-          publishedAt: n.publishedAt,
-          retrievedAt,
-          excerpt: n.excerpt,
-          fullTextOrReference: n.excerpt,
-        });
-      }
-    } else {
-      errors.push(`News RSS returned HTTP ${res.status}`);
+  if (rssOutcome.status === 'fulfilled') {
+    const newsItems = parseGoogleNewsRss(rssOutcome.value, 5);
+    for (const n of newsItems) {
+      upsertEvidenceItem(db, {
+        symbol: cleanSymbol,
+        evidenceType: 'news',
+        title: n.title,
+        publisher: n.publisher,
+        url: n.url,
+        publishedAt: n.publishedAt,
+        retrievedAt,
+        excerpt: n.excerpt,
+        fullTextOrReference: n.excerpt,
+      });
     }
-  } catch (err) {
-    errors.push(`News feed fetch failed: ${err.message}`);
+  } else {
+    errors.push(`News feed fetch failed: ${rssOutcome.reason?.message || String(rssOutcome.reason)}`);
   }
 
   const allItems = db

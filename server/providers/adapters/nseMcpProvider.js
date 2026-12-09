@@ -22,7 +22,7 @@ export const NSE_MCP_DOCS_URL = 'https://www.nse.in/nse-mcp';
 export class NseMcpProvider extends BaseMarketDataProvider {
   constructor({
     fetchImpl = globalThis.fetch,
-    timeoutMs = 6000,
+    timeoutMs = process.env.VERCEL ? 2500 : 4000,
     staleThresholdSeconds = getStaleThresholdSeconds(),
   } = {}) {
     super({
@@ -35,13 +35,14 @@ export class NseMcpProvider extends BaseMarketDataProvider {
     this.fetch = fetchImpl;
     this.timeoutMs = timeoutMs;
     this.staleThresholdSeconds = staleThresholdSeconds;
+    const threshold = process.env.VERCEL ? 2 : 3;
     this.breakers = {
-      nse_cmmkt: new ProviderCircuitBreaker('NSE_CM_MCP'),
-      nse_bhavcopy: new ProviderCircuitBreaker('NSE_BHAVCOPY_MCP'),
+      nse_cmmkt: new ProviderCircuitBreaker('NSE_CM_MCP', threshold, 120000),
+      nse_bhavcopy: new ProviderCircuitBreaker('NSE_BHAVCOPY_MCP', threshold, 120000),
     };
   }
 
-  async _fetchWithTimeoutAndRetry(url, options = {}, retries = 1) {
+  async _fetchWithTimeoutAndRetry(url, options = {}, retries = process.env.VERCEL ? 0 : 1) {
     let lastErr;
     for (let attempt = 0; attempt <= retries; attempt++) {
       const controller = new AbortController();
@@ -57,7 +58,7 @@ export class NseMcpProvider extends BaseMarketDataProvider {
         clearTimeout(timer);
         lastErr = err;
         if (attempt < retries) {
-          await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+          await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
         }
       }
     }

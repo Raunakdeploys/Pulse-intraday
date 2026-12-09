@@ -113,6 +113,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const [forecastData, setForecastData] = useState(null);
   const [evaluationData, setEvaluationData] = useState(null);
   const [riskData, setRiskData] = useState(null);
+  const [decisionCard, setDecisionCard] = useState(null);
   const [auditEvents, setAuditEvents] = useState([]);
 
   const [selectedEvidence, setSelectedEvidence] = useState(null);
@@ -142,9 +143,21 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     }
   };
 
+  const hydrateFromBundle = (bundle) => {
+    if (!bundle) return;
+    if (bundle.run) setRunDetail(bundle.run);
+    if (bundle.evidence?.items) setEvidence(bundle.evidence.items);
+    if (bundle.debate) setDebatePayload(bundle.debate);
+    if (bundle.forecast) setForecastData(bundle.forecast);
+    if (bundle.risk) setRiskData(bundle.risk);
+    if (bundle.audit?.events) setAuditEvents(bundle.audit.events);
+    if (bundle.evaluation) setEvaluationData(bundle.evaluation);
+    if (bundle.decisionCard) setDecisionCard(bundle.decisionCard);
+  };
+
   const loadRunArtifacts = async (runId) => {
     try {
-      const [runRes, evRes, debRes, fcRes, riskRes, audRes, evalRes] = await Promise.all([
+      const [runRes, evRes, debRes, fcRes, riskRes, audRes, evalRes, cardRes] = await Promise.all([
         pulseApi.getRun(runId),
         pulseApi.getRunEvidence(runId),
         pulseApi.getRunDebate(runId),
@@ -152,6 +165,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         pulseApi.getRunRisk(runId).catch(() => null),
         pulseApi.getAudit(runId).catch(() => ({ events: [] })),
         pulseApi.getForecastEvaluation().catch(() => null),
+        pulseApi.getRunDecisionCard(runId).catch(() => null),
       ]);
       setRunDetail(runRes);
       setEvidence(evRes.items || []);
@@ -160,6 +174,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       if (riskRes) setRiskData(riskRes);
       setAuditEvents(audRes.events || []);
       if (evalRes) setEvaluationData(evalRes);
+      if (cardRes) setDecisionCard(cardRes);
     } catch (err) {
       toast.error(err.message);
     }
@@ -303,6 +318,11 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   };
 
   const handleRunPipeline = async (overrideSymbol = symbol, feedItemId = null) => {
+    setRunStatus({
+      stage: 'data_fetch',
+      status: 'running',
+      message: `Running 6 analysts & cross-model debate for ${overrideSymbol}…`,
+    });
     try {
       const res = await pulseApi.startResearchRun({
         symbol: overrideSymbol,
@@ -314,36 +334,59 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       if (res.status === 'completed') {
         setActiveRunId(res.runId);
         setRunStatus({ stage: 'complete', status: 'completed', message: 'Completed 11-stage research & debate pipeline.' });
-        await loadRunArtifacts(res.runId);
-        const paper = await pulseApi.getPaperPortfolio();
-        setRiskData(paper);
+        if (res.hydrated) {
+          hydrateFromBundle(res.hydrated);
+        } else {
+          await loadRunArtifacts(res.runId);
+          const paper = await pulseApi.getPaperPortfolio().catch(() => null);
+          if (paper) setRiskData(paper);
+        }
         toast.success(`Multi-agent debate & forecast completed for ${activeSym}.`);
       } else if (res.status === 'failed') {
         setActiveRunId(res.runId);
-        await loadRunArtifacts(res.runId);
-        toast.error('Pipeline failed partway. Check diagnostics and resume.');
+        if (res.hydrated) {
+          hydrateFromBundle(res.hydrated);
+        } else {
+          await loadRunArtifacts(res.runId);
+        }
+        const failErr = res.hydrated?.run?.error || res.error || 'Pipeline failed partway. Check diagnostics and resume.';
+        setRunStatus({ stage: res.currentStage || 'failed', status: 'failed', message: failErr, error: failErr });
+        toast.error(failErr);
       } else {
         watchRunCompletion(res.runId, activeSym);
       }
     } catch (err) {
+      setRunStatus({ stage: 'failed', status: 'failed', message: err.message, error: err.message });
       toast.error(err.message);
     }
   };
 
   const handleResumeRun = async () => {
     if (!activeRunId) return;
+    setRunStatus({ stage: runDetail?.current_stage || 'queued', status: 'running', message: 'Resuming pipeline from checkpoint…' });
     try {
       const res = await pulseApi.resumeRun(activeRunId, { acknowledgeStale });
       const targetId = res.runId || activeRunId;
       if (res.status === 'completed') {
         setActiveRunId(targetId);
         setRunStatus({ stage: 'complete', status: 'completed', message: 'Resumed and completed from checkpoint.' });
-        await loadRunArtifacts(targetId);
+        if (res.hydrated) {
+          hydrateFromBundle(res.hydrated);
+        } else {
+          await loadRunArtifacts(targetId);
+        }
         toast.success('Pipeline resumed cleanly from checkpoint.');
+      } else if (res.status === 'failed') {
+        if (res.hydrated) hydrateFromBundle(res.hydrated);
+        else await loadRunArtifacts(targetId);
+        const failErr = res.hydrated?.run?.error || res.error || 'Resume failed.';
+        setRunStatus({ stage: res.currentStage || 'failed', status: 'failed', message: failErr, error: failErr });
+        toast.error(failErr);
       } else {
         watchRunCompletion(targetId, res.symbol || symbol);
       }
     } catch (err) {
+      setRunStatus({ stage: 'failed', status: 'failed', message: err.message, error: err.message });
       toast.error(err.message);
     }
   };
@@ -379,22 +422,38 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       if (res.status === 'completed') {
         setActiveRunId(res.runId);
         setRunStatus({ stage: 'complete', status: 'completed', message: `Shock ${res.scenario.label} completed.` });
-        await loadRunArtifacts(res.runId);
-        const [fc, shocks, paper] = await Promise.all([
-          pulseApi.getRunForecast(res.runId),
-          pulseApi.getShocks(),
-          pulseApi.getPaperPortfolio(),
-        ]);
-        setShocksData(shocks);
-        setRiskData(paper);
-        setLastShockDelta({
-          scenario: res.scenario,
-          priorProb: res.priorForecast?.probability_outperform ?? null,
-          afterProb: fc?.forecast?.probability_outperform ?? null,
-          thesis: fc?.forecast?.thesis || '',
-          rejected: fc?.forecast?.judge_reasoning?.rejected_arguments || [],
-        });
+        if (res.hydrated) {
+          hydrateFromBundle(res.hydrated);
+          setLastShockDelta({
+            scenario: res.scenario,
+            priorProb: res.priorForecast?.probability_outperform ?? null,
+            afterProb: res.hydrated.forecast?.forecast?.probability_outperform ?? null,
+            thesis: res.hydrated.forecast?.forecast?.thesis || '',
+            rejected: res.hydrated.forecast?.forecast?.judge_reasoning?.rejected_arguments || [],
+          });
+        } else {
+          await loadRunArtifacts(res.runId);
+          const [fc, shocks, paper] = await Promise.all([
+            pulseApi.getRunForecast(res.runId),
+            pulseApi.getShocks(),
+            pulseApi.getPaperPortfolio(),
+          ]);
+          setShocksData(shocks);
+          setRiskData(paper);
+          setLastShockDelta({
+            scenario: res.scenario,
+            priorProb: res.priorForecast?.probability_outperform ?? null,
+            afterProb: fc?.forecast?.probability_outperform ?? null,
+            thesis: fc?.forecast?.thesis || '',
+            rejected: fc?.forecast?.judge_reasoning?.rejected_arguments || [],
+          });
+        }
         toast.success(`${res.scenario.label} processed.`);
+      } else if (res.status === 'failed') {
+        if (res.hydrated) hydrateFromBundle(res.hydrated);
+        const failErr = res.hydrated?.run?.error || res.error || 'Shock test failed partway.';
+        setRunStatus({ stage: res.currentStage || 'failed', status: 'failed', message: failErr, error: failErr });
+        toast.error(failErr);
       } else {
         watchRunCompletion(res.runId, symbol, res.priorForecast, res.scenario);
       }
@@ -776,6 +835,42 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                   ))}
                 </div>
               )}
+
+              {decisionCard && (
+                <div className="rounded-2xl border border-black/[0.08] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#1d1d1f]">Decision Plan & Guardrails</span>
+                    <span className="text-[11px] text-[#6e6e73]">
+                      {decisionCard.riskPlan?.suggestedPosition
+                        ? `Suggested ${decisionCard.riskPlan.suggestedPosition.quantity} qty`
+                        : 'Hold / Wait'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="rounded-xl bg-[#16a34a]/[0.06] px-2.5 py-2">
+                      <span className="text-[#16a34a] font-semibold block">Upside Band</span>
+                      <span className="text-[#1d1d1f] tabular-nums">
+                        {decisionCard.upsideScenario?.indicativeTargetPrice
+                          ? `${formatInr(decisionCard.upsideScenario.indicativeTargetPrice)} (+${decisionCard.upsideScenario.illustrativeHorizonBandPct}%)`
+                          : '—'}
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-[#dc2626]/[0.06] px-2.5 py-2">
+                      <span className="text-[#dc2626] font-semibold block">Volatility Stop</span>
+                      <span className="text-[#1d1d1f] tabular-nums">
+                        {decisionCard.downsideScenario?.indicativeStopPrice
+                          ? `${formatInr(decisionCard.downsideScenario.indicativeStopPrice)} (-${decisionCard.downsideScenario.volatilityStopPct}%)`
+                          : '—'}
+                      </span>
+                    </div>
+                  </div>
+                  {decisionCard.humanReviewEscalation?.requiresHumanReview && (
+                    <p className="text-[11px] text-[#92400e] bg-[#d97706]/12 rounded-xl px-2.5 py-1.5">
+                      Human Review Required: {decisionCard.humanReviewEscalation.reasons?.[0] || 'Material risk/conflict detected.'}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -786,7 +881,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-semibold text-[#0071e3] uppercase">2-Round Adversarial Debate & Moderator Audit</p>
+              <p className="text-xs font-semibold text-[#0071e3] uppercase">2-Round Cross-Model Adversarial Debate & Moderator Audit</p>
               <h2 className="text-lg font-semibold tracking-[-0.02em] text-[#1d1d1f] mt-0.5">
                 Bull vs Bear Theses, Rebuttals & Moderator Consensus
               </h2>
@@ -799,8 +894,11 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {bullReport && (
               <div className="rounded-2xl border border-[#16a34a]/20 bg-[#16a34a]/[0.03] p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-[#16a34a]">Bull Researcher (Round 1)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-sm font-semibold text-[#16a34a] block">Bull Researcher (Round 1)</span>
+                    <span className="text-[11px] text-[#6e6e73]">{bullReport.model_name || debateRecord?.bullModel || 'primary model'}</span>
+                  </div>
                   <span className="text-xs text-[#6e6e73] tabular-nums">Conf: {(Number(bullReport.confidence || 0) * 100).toFixed(0)}%</span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#1d1d1f]">{bullReport.summary}</p>
@@ -815,8 +913,11 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
 
             {bearReport && (
               <div className="rounded-2xl border border-[#dc2626]/20 bg-[#dc2626]/[0.03] p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-[#dc2626]">Bear Researcher (Round 1)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-sm font-semibold text-[#dc2626] block">Bear Researcher (Round 1)</span>
+                    <span className="text-[11px] text-[#6e6e73]">{bearReport.model_name || debateRecord?.bearModel || 'challenger model'}</span>
+                  </div>
                   <span className="text-xs text-[#6e6e73] tabular-nums">Conf: {(Number(bearReport.confidence || 0) * 100).toFixed(0)}%</span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#1d1d1f]">{bearReport.summary}</p>

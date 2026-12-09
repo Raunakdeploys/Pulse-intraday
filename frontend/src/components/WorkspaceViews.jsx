@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import ResearchDeskHub from '@/components/ResearchDeskHub';
+import StockCompareView from '@/components/StockCompareView';
 import { pulseApi, getStoredToken } from '@/lib/api';
 import { cn, formatIndex, formatInr, formatSignedPct } from '@/lib/utils';
 
@@ -587,7 +588,7 @@ export function AiAnalyzerView({ seedTrade }) {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
-        <p className="text-xs font-medium text-[#6e6e73]">SIGNAL//DESK v2.0 · Multi-Agent Debate & Gemini Equities Hub</p>
+        <p className="text-xs font-medium text-[#6e6e73]">Signal Desk · Multi-Model AI Debate & Live NSE Comparison</p>
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
           AI Research & Analyzer Hub
         </h1>
@@ -604,6 +605,16 @@ export function AiAnalyzerView({ seedTrade }) {
           )}
         >
           6-Analyst Research & Debate Desk
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode('compare')}
+          className={cn(
+            'h-9 px-5 rounded-full text-xs font-medium transition-all cursor-pointer',
+            mode === 'compare' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+          )}
+        >
+          Compare Stocks
         </button>
         <button
           type="button"
@@ -629,6 +640,8 @@ export function AiAnalyzerView({ seedTrade }) {
 
       {mode === 'multi_agent_desk' ? (
         <ResearchDeskHub initialSymbol={symbol} />
+      ) : mode === 'compare' ? (
+        <StockCompareView />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
@@ -723,6 +736,15 @@ export function AiAnalyzerView({ seedTrade }) {
                   </div>
                 )}
 
+                {report.securityAudit?.inputQuarantined && (
+                  <div className="rounded-2xl bg-[#dc2626]/10 border border-[#dc2626]/20 px-4 py-3 text-xs text-[#991b1b] flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0 mt-0.5" />
+                    <div>
+                      <strong>Input Guardrail Active:</strong> Suspicious prompt-override instructions inside notes/setup were quarantined before the multi-model debate.
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-black/[0.06]">
                   <div>
                     <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
@@ -737,6 +759,11 @@ export function AiAnalyzerView({ seedTrade }) {
                     <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.025em] text-[#1d1d1f]">
                       {report.analysis?.headline}
                     </h2>
+                    {report.analysis?.recommendedAction && (
+                      <p className="mt-1 text-xs font-medium text-[#0071e3]">
+                        Action Posture: {report.analysis.recommendedAction}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 tabular-nums">
@@ -751,16 +778,46 @@ export function AiAnalyzerView({ seedTrade }) {
 
                 <p className="text-sm leading-relaxed text-[#1d1d1f]">{report.analysis?.summary}</p>
 
+                {report.analysis?.debateSummary && (
+                  <div className="rounded-2xl bg-[#f5f5f7] p-4 text-xs space-y-1">
+                    <strong className="text-[#1d1d1f] block">
+                      Cross-Model Debate Resolution ({report.debateModels?.bullModel} vs {report.debateModels?.bearModel})
+                    </strong>
+                    <p className="text-[#6e6e73] leading-relaxed">{report.analysis.debateSummary}</p>
+                  </div>
+                )}
+
                 {(report.analysis?.bullCase || report.analysis?.bearCase) && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                     <div className="rounded-2xl bg-[#16a34a]/[0.05] p-4 space-y-1">
-                      <strong className="text-[#16a34a] block">Bull Case</strong>
+                      <strong className="text-[#16a34a] block">
+                        Bull Case ({report.debateModels?.bullModel || 'Bull Model'})
+                      </strong>
                       <p className="text-[#1d1d1f] leading-relaxed">{report.analysis.bullCase}</p>
                     </div>
                     <div className="rounded-2xl bg-[#dc2626]/[0.05] p-4 space-y-1">
-                      <strong className="text-[#dc2626] block">Bear Case</strong>
+                      <strong className="text-[#dc2626] block">
+                        Bear Case ({report.debateModels?.bearModel || 'Bear Challenger'})
+                      </strong>
                       <p className="text-[#1d1d1f] leading-relaxed">{report.analysis.bearCase}</p>
                     </div>
+                  </div>
+                )}
+
+                {(report.analysis?.sizingGuidance || report.suggestedRiskPlan?.allocationDecision) && (
+                  <div className="rounded-2xl border border-black/[0.06] p-4 text-xs space-y-1.5 tabular-nums">
+                    <strong className="text-[#1d1d1f] block">Position Sizing & Paper Risk Limits</strong>
+                    {report.analysis?.sizingGuidance && (
+                      <p className="text-[#6e6e73] leading-relaxed">{report.analysis.sizingGuidance}</p>
+                    )}
+                    {report.suggestedRiskPlan?.allocationDecision && (
+                      <p className="text-[#1d1d1f] font-medium">
+                        Paper Allocation ({report.suggestedRiskPlan.allocationDecision.status?.toUpperCase()}):{' '}
+                        {report.suggestedRiskPlan.allocationDecision.allocatedQuantity > 0
+                          ? `${report.suggestedRiskPlan.allocationDecision.allocatedQuantity} qty (${formatInr(report.suggestedRiskPlan.allocationDecision.allocatedValue)}, ${(report.suggestedRiskPlan.allocationDecision.allocatedWeight * 100).toFixed(1)}% weight)`
+                          : report.suggestedRiskPlan.allocationDecision.reasons?.[0] || '0 qty (held in cash)'}
+                      </p>
+                    )}
                   </div>
                 )}
 

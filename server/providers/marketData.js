@@ -251,13 +251,15 @@ export class MarketDataAdapter extends MarketDataProviderRegistry {
     super(options);
     if (!options.policy && !options.providers) {
       this.fetch = options.fetchImpl || globalThis.fetch;
-      this.timeoutMs = options.timeoutMs || 6000;
+      this.timeoutMs = options.timeoutMs || (process.env.VERCEL ? 2500 : 4000);
+      this.mcpTimeoutMs = options.timeoutMs || (process.env.VERCEL ? 2000 : 3200);
       this.staleThresholdSeconds = options.staleThresholdSeconds || getStaleThresholdSeconds();
       this.cache = new Map();
+      const mcpThreshold = process.env.VERCEL ? 2 : 3;
       this.breakers = {
-        nse_cmmkt: new ProviderCircuitBreaker('NSE_CM_MCP'),
-        nse_bhavcopy: new ProviderCircuitBreaker('NSE_BHAVCOPY_MCP'),
-        yahoo_fallback: new ProviderCircuitBreaker('YAHOO_FINANCE_FALLBACK'),
+        nse_cmmkt: new ProviderCircuitBreaker('NSE_CM_MCP', mcpThreshold, 120000),
+        nse_bhavcopy: new ProviderCircuitBreaker('NSE_BHAVCOPY_MCP', mcpThreshold, 120000),
+        yahoo_fallback: new ProviderCircuitBreaker('YAHOO_FINANCE_FALLBACK', 4, 45000),
       };
     }
   }
@@ -269,11 +271,12 @@ export class MarketDataAdapter extends MarketDataProviderRegistry {
     return Object.values(this.breakers).map((b) => b.status());
   }
 
-  async _fetchWithTimeoutAndRetry(url, options = {}, retries = 1) {
+  async _fetchWithTimeoutAndRetry(url, options = {}, retries = 1, customTimeoutMs = null) {
     let lastErr;
+    const effectiveTimeout = customTimeoutMs ?? this.timeoutMs;
     for (let attempt = 0; attempt <= retries; attempt++) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), effectiveTimeout);
       try {
         const res = await this.fetch(url, { ...options, signal: controller.signal });
         clearTimeout(timer);
@@ -285,7 +288,7 @@ export class MarketDataAdapter extends MarketDataProviderRegistry {
         clearTimeout(timer);
         lastErr = err;
         if (attempt < retries) {
-          await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+          await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
         }
       }
     }
@@ -298,19 +301,25 @@ export class MarketDataAdapter extends MarketDataProviderRegistry {
       throw new Error(`${breaker.name} circuit breaker is open until ${new Date(breaker.openUntil).toISOString()}`);
     }
     try {
-      const res = await this._fetchWithTimeoutAndRetry(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/event-stream',
+      // Fail-fast on MCP endpoints (0 retries) so blocked/offline datacenter IPs fall back to Yahoo in <=2s
+      const res = await this._fetchWithTimeoutAndRetry(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: Date.now(),
+            method: 'tools/call',
+            params: { name: toolName, arguments: args },
+          }),
         },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: Date.now(),
-          method: 'tools/call',
-          params: { name: toolName, arguments: args },
-        }),
-      });
+        0,
+        this.mcpTimeoutMs
+      );
       const rpc = await res.json();
       if (rpc?.error) {
         throw new Error(`MCP error: ${rpc.error.message || JSON.stringify(rpc.error)}`);

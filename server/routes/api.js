@@ -48,6 +48,138 @@ export function createApiRouter({ db, marketAdapter }) {
     next();
   }
 
+  function buildHydratedRunBundle(dbConn, runId) {
+    const run = dbConn.prepare('SELECT * FROM analysis_runs WHERE id = ?').get(runId);
+    if (!run) return null;
+
+    let analytics = null;
+    try {
+      analytics = run.analytics_json ? JSON.parse(run.analytics_json) : null;
+    } catch {
+      analytics = null;
+    }
+    const stageState = loadRunStages(dbConn, run.id);
+    const forecastRow = dbConn.prepare('SELECT * FROM forecasts WHERE run_id = ?').get(run.id);
+    const { evidence_packet_json: _omitPacket, stages_json: _omitStages, debate_json: _omitDebate, ...safeRun } = run;
+
+    const runPayload = {
+      ...safeRun,
+      isPartial: Boolean(run.is_partial),
+      partialFailures: stageState?.partialFailures || [],
+      stages: stageState?.orderedStages || [],
+      recoverable: Boolean(stageState?.recoverable),
+      analytics,
+      forecastId: forecastRow?.id || null,
+    };
+
+    const evidenceItems = dbConn
+      .prepare('SELECT * FROM evidence_items WHERE symbol = ? AND retrieved_at <= ? ORDER BY retrieved_at DESC LIMIT 35')
+      .all(run.symbol, run.completed_at || new Date().toISOString())
+      .map(formatEvidenceRow);
+
+    const reportRows = dbConn.prepare('SELECT * FROM agent_reports WHERE run_id = ?').all(run.id);
+    const reports = reportRows.map((r) => ({
+      ...r,
+      role_group: r.role_group || 'analyst',
+      claims: JSON.parse(r.claims_json || '[]'),
+      evidence_ids: JSON.parse(r.evidence_ids_json || '[]'),
+      supporting_arguments: JSON.parse(r.supporting_arguments_json || '[]'),
+      counterarguments: JSON.parse(r.counterarguments_json || '[]'),
+      missing_evidence: JSON.parse(r.missing_evidence_json || '[]'),
+      assumptions: JSON.parse(r.assumptions_json || '[]'),
+      invalidation_conditions: JSON.parse(r.invalidation_conditions_json || '[]'),
+      limitations: JSON.parse(r.limitations_json || '[]'),
+      raw_valid: Boolean(r.raw_valid),
+    }));
+
+    let debate = null;
+    try {
+      debate = run.debate_json ? JSON.parse(run.debate_json) : null;
+    } catch {
+      debate = null;
+    }
+
+    let partialFailures = [];
+    try {
+      partialFailures = run.partial_failures_json ? JSON.parse(run.partial_failures_json) : [];
+    } catch {
+      partialFailures = [];
+    }
+
+    let judgeReasoning = null;
+    try {
+      judgeReasoning = forecastRow?.judge_reasoning_json ? JSON.parse(forecastRow.judge_reasoning_json) : null;
+    } catch {
+      judgeReasoning = null;
+    }
+
+    const debatePayload = {
+      runId: run.id,
+      symbol: run.symbol,
+      evidencePacketHash: run.evidence_packet_hash || null,
+      isPartial: Boolean(run.is_partial),
+      partialFailures,
+      reports,
+      analystReports: reports.filter((r) => r.role_group === 'analyst'),
+      bullReport: reports.find((r) => r.agent_name === 'bull_researcher') || null,
+      bearReport: reports.find((r) => r.agent_name === 'bear_researcher') || null,
+      debate,
+      judgeReasoning,
+    };
+
+    const ledger = getForecastHistoryForSymbol(dbConn, run.symbol);
+    const currentFc = ledger.forecasts.find((f) => f.run_id === run.id) || null;
+    const currentIdx = currentFc ? ledger.forecasts.findIndex((f) => f.id === currentFc.id) : -1;
+    const previousFc = currentIdx >= 0 && currentIdx + 1 < ledger.forecasts.length ? ledger.forecasts[currentIdx + 1] : null;
+    const forecastPayload = {
+      runId: run.id,
+      symbol: run.symbol,
+      forecast: currentFc,
+      previousForecast: previousFc,
+      history: ledger.forecasts,
+      calibration: ledger.calibration,
+    };
+
+    const snap = dbConn.prepare('SELECT * FROM portfolio_snapshots WHERE run_id = ? ORDER BY created_at DESC LIMIT 1').get(run.id);
+    const riskPayload = snap
+      ? {
+          ...snap,
+          policy: JSON.parse(snap.policy_json || '{}'),
+          decision_log: JSON.parse(snap.decision_log_json || '{}'),
+          positions: dbConn
+            .prepare('SELECT * FROM paper_positions WHERE snapshot_id = ?')
+            .all(snap.id)
+            .map((p) => ({
+              ...p,
+              risk_flags: JSON.parse(p.risk_flags_json || '[]'),
+            })),
+        }
+      : null;
+
+    const auditEvents = dbConn
+      .prepare('SELECT * FROM audit_events WHERE run_id = ? ORDER BY created_at ASC')
+      .all(run.id)
+      .map((row) => ({ ...row, details: JSON.parse(row.details_json || '{}') }));
+
+    let decisionCard = null;
+    try {
+      decisionCard = buildDecisionCard(dbConn, run.id);
+    } catch {
+      decisionCard = null;
+    }
+
+    return {
+      run: runPayload,
+      evidence: { runId: run.id, symbol: run.symbol, items: evidenceItems },
+      debate: debatePayload,
+      forecast: forecastPayload,
+      risk: riskPayload,
+      audit: { runId: run.id, events: auditEvents },
+      evaluation: getAggregateForecastEvaluation(dbConn),
+      decisionCard,
+    };
+  }
+
   router.get('/health', async (req, res) => {
     const providers = marketAdapter.getHealthStatus();
     const dbCheck = db.prepare('SELECT COUNT(*) AS count FROM instruments').get();
@@ -269,7 +401,12 @@ export function createApiRouter({ db, marketAdapter }) {
         acknowledgeStale: Boolean(acknowledgeStale),
         sync: runSync,
       });
-      res.status(runSync ? 200 : 202).json({ ...started, resolutionNote: resolution.resolutionNote });
+      const hydrated = runSync && started.runId ? buildHydratedRunBundle(db, started.runId) : null;
+      res.status(runSync ? 200 : 202).json({
+        ...started,
+        resolutionNote: resolution.resolutionNote,
+        hydrated,
+      });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -328,8 +465,9 @@ export function createApiRouter({ db, marketAdapter }) {
         acknowledgeStale: Boolean(acknowledgeStale),
         sync: runSync,
       });
+      const hydrated = runSync && result.runId ? buildHydratedRunBundle(db, result.runId) : null;
       const statusCode = result.alreadyRunning ? 409 : runSync ? 200 : 202;
-      res.status(statusCode).json(result);
+      res.status(statusCode).json({ ...result, hydrated });
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });
     }
@@ -576,6 +714,7 @@ export function createApiRouter({ db, marketAdapter }) {
         shockContext: prepared.scenario,
         sync: runSync,
       });
+      const hydrated = runSync && started.runId ? buildHydratedRunBundle(db, started.runId) : null;
 
       res.status(runSync ? 200 : 202).json({
         ...started,
@@ -588,6 +727,7 @@ export function createApiRouter({ db, marketAdapter }) {
               committed_at: priorForecast.committed_at,
             }
           : null,
+        hydrated,
       });
     } catch (err) {
       res.status(400).json({ error: err.message });

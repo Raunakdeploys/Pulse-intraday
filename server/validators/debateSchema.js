@@ -76,6 +76,9 @@ export function validateDebateRecord(rawDebate, { bullReport, bearReport, bullRe
   return {
     bullReportId: bullReport?.id || null,
     bearReportId: bearReport?.id || null,
+    bullModel: rawDebate?.bullModel || bullReport?.modelName || null,
+    bearModel: rawDebate?.bearModel || bearReport?.modelName || null,
+    moderatorModel: rawDebate?.moderatorModel || null,
     roundsCompleted: 2,
     maxRoundsEnforced: 2,
     sharedConclusions: Array.isArray(rawDebate?.sharedConclusions)

@@ -69,6 +69,8 @@ export const pulseApi = {
     request(`/api/alerts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   analyze: (payload) =>
     request('/api/analyze', { method: 'POST', body: JSON.stringify(payload) }),
+  compareStocks: (payload) =>
+    request('/api/compare', { method: 'POST', body: JSON.stringify(payload) }),
   searchInstruments: (q) => request(`/api/instruments/search?q=${encodeURIComponent(q || '')}`),
 
   // Multi-Agent v2 Research & Debate Desk APIs
@@ -89,6 +91,7 @@ export const pulseApi = {
   getRunDebate: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/debate`),
   getRunForecast: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/forecast`),
   getRunRisk: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/risk`),
+  getRunDecisionCard: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/decision-card`),
   getForecastEvaluation: () => request('/api/forecasts/evaluation'),
   getPaperPortfolio: () => request('/api/portfolio/paper'),
   getShocks: () => request('/api/shocks'),

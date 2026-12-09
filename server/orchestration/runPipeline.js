@@ -401,6 +401,7 @@ async function executePipeline(
 
   try {
     const symbol = inst.symbol;
+    const deadlineAt = process.env.VERCEL ? Date.now() + 47000 : null;
     const { primaryModel, promptVersion } = getModelConfig();
     const state = loadRunStages(db, runId);
     const stages = state.stages;
@@ -733,7 +734,7 @@ async function executePipeline(
         runId,
         'independent_analysts',
         'running',
-        'Running 6 independent analysts concurrently (Fundamental, Quant, Skeptic, Sentinel, Sentiment, Macro/Sector)...'
+        'Running 6 independent analysts concurrently across models (Fundamental, Quant, Skeptic, Sentinel, Sentiment, Macro/Sector)...'
       );
       recordStageTransition(db, stages, {
         runId,
@@ -747,6 +748,7 @@ async function executePipeline(
         evidencePacket,
         invokeModelFn,
         aiClient,
+        deadlineAt,
       });
 
       analystReports = persistAgentReports(db, runId, analystRes.reports);
@@ -786,7 +788,7 @@ async function executePipeline(
     }
 
     if (!bullReport || !bearReport) {
-      emitStageEvent(db, runId, 'bull_bear_research', 'running', 'Running Bull & Bear Researchers concurrently on the frozen evidence packet...');
+      emitStageEvent(db, runId, 'bull_bear_research', 'running', 'Running adversarial Bull & Bear Researchers across models...');
       recordStageTransition(db, stages, {
         runId,
         stage: 'bull_bear_research',
@@ -800,6 +802,7 @@ async function executePipeline(
         analystReports,
         invokeModelFn,
         aiClient,
+        deadlineAt,
       });
 
       const savedBB = persistAgentReports(db, runId, bbRes.reports);
@@ -831,7 +834,7 @@ async function executePipeline(
     if (isResume && stages.debate.status === 'completed' && stages.debate.inputHash === debateInputHash && debateRecord) {
       emitStageEvent(db, runId, 'debate', 'running', 'Checkpoint hit: reusing moderated debate record.');
     } else {
-      emitStageEvent(db, runId, 'debate', 'running', 'Running 1-rebuttal debate round and Debate Moderator synthesis...');
+      emitStageEvent(db, runId, 'debate', 'running', 'Running Round 2 cross-model rebuttals and Debate Moderator audit...');
       recordStageTransition(db, stages, {
         runId,
         stage: 'debate',
@@ -847,6 +850,7 @@ async function executePipeline(
         bearReport,
         invokeModelFn,
         aiClient,
+        deadlineAt,
       });
 
       debateRecord = debateRes.debateRecord;
@@ -879,7 +883,7 @@ async function executePipeline(
       memoryCount: decisionMemory.count,
     });
 
-    emitStageEvent(db, runId, 'research_judge', 'running', 'Research Judge synthesizing analyst reports, 2-round debate, and historical context...');
+    emitStageEvent(db, runId, 'research_judge', 'running', 'Research Judge synthesizing analyst reports, cross-model debate, and historical context...');
     recordStageTransition(db, stages, {
       runId,
       stage: 'research_judge',
@@ -899,6 +903,7 @@ async function executePipeline(
       hasNewVerifiedEvidenceSincePrior,
       invokeModelFn,
       aiClient,
+      deadlineAt,
     });
 
     const isPartial = partialFailures.length > 0 ? 1 : 0;

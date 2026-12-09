@@ -188,8 +188,8 @@ export function getComplianceAndTransparencySummary(db) {
       'Returns, forecast accuracy, and future market performance are never guaranteed.',
     aiDisclosure: {
       geminiConfigured,
-      primaryModel: process.env.MODEL_PRIMARY || 'gemini-2.5-flash',
-      fallbackModel: process.env.MODEL_FALLBACK || 'gemini-2.5-flash-lite',
+      primaryModel: process.env.MODEL_PRIMARY || 'gemini-4-hydrogen',
+      fallbackModel: process.env.MODEL_FALLBACK || 'gemini-3.1-flash-lite',
       deterministicServices: [
         'analytics/engine.py (returns, volatility, RSI, beta, corporate action warnings)',
         'analytics/risk.py (volatility position sizing, single-stock/sector/total caps, min cash buffer, max daily loss)',

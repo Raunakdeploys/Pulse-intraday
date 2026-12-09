@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { computeQuantAnalyticsFallback, computeRiskFallback } from './quantFallback.js';
 
+let pythonUnavailable = false;
+
 export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10000) {
   const isEngine = scriptRelativePath.endsWith('analytics/engine.py');
   const isRisk = scriptRelativePath.endsWith('analytics/risk.py');
@@ -13,6 +15,11 @@ export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10
     reject(err);
     return undefined;
   };
+
+  if (process.env.VERCEL || pythonUnavailable) {
+    if (isEngine) return Promise.resolve(computeQuantAnalyticsFallback(inputPayload));
+    if (isRisk) return Promise.resolve(computeRiskFallback(inputPayload));
+  }
 
   return new Promise((resolve, reject) => {
     const scriptPath = path.resolve(process.cwd(), scriptRelativePath);
@@ -48,6 +55,9 @@ export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10
     });
     child.on('error', (err) => {
       clearTimeout(timer);
+      if (err?.code === 'ENOENT') {
+        pythonUnavailable = true;
+      }
       if (!settled) {
         settled = true;
         const out = resolveFallback(reject, err);
