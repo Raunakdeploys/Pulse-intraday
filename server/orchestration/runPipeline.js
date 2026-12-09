@@ -401,7 +401,7 @@ async function executePipeline(
 
   try {
     const symbol = inst.symbol;
-    const deadlineAt = process.env.VERCEL ? Date.now() + 52000 : null;
+    const deadlineAt = process.env.VERCEL ? Date.now() + 55000 : null;
     const { primaryModel, promptVersion } = getModelConfig();
     const state = loadRunStages(db, runId);
     const stages = state.stages;
@@ -722,6 +722,11 @@ async function executePipeline(
     ) {
       analystReports = loadSavedReportsForRun(db, runId, 'analyst');
       if (analystReports.length > 0) {
+        partialFailures.push(
+          ...analystReports
+            .filter((r) => r.failed)
+            .map((r) => ({ agent: r.agent, required: false, error: r.error || r.summary }))
+        );
         emitStageEvent(db, runId, 'independent_analysts', 'running', 'Checkpoint hit: reusing validated analyst reports.');
       } else {
         analystReports = null;
@@ -783,6 +788,11 @@ async function executePipeline(
       bullReport = savedRes.find((r) => r.agent === 'bull_researcher') || null;
       bearReport = savedRes.find((r) => r.agent === 'bear_researcher') || null;
       if (bullReport && bearReport) {
+        for (const rep of [bullReport, bearReport]) {
+          if (rep.failed) {
+            partialFailures.push({ agent: rep.agent, error: rep.error || rep.summary });
+          }
+        }
         emitStageEvent(db, runId, 'bull_bear_research', 'running', 'Checkpoint hit: reusing Bull & Bear researcher theses.');
       }
     }

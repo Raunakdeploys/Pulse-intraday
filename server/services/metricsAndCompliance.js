@@ -1,3 +1,5 @@
+import { getModelConfig } from '../agents/researchDesk.js';
+
 function safeJsonParse(s, fallback) {
   if (!s) return fallback;
   try {
@@ -179,6 +181,8 @@ export function getComplianceAndTransparencySummary(db) {
     .get();
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
 
+  const { primaryModel, fallbackModel } = getModelConfig();
+
   return {
     productScope: 'Educational stock research & risk-managed paper trading simulation only',
     realMoneyTradingEnabled: false,
@@ -188,8 +192,8 @@ export function getComplianceAndTransparencySummary(db) {
       'Returns, forecast accuracy, and future market performance are never guaranteed.',
     aiDisclosure: {
       geminiConfigured,
-      primaryModel: process.env.MODEL_PRIMARY || 'gemini-4-hydrogen',
-      fallbackModel: process.env.MODEL_FALLBACK || 'gemini-3.1-flash-lite',
+      primaryModel,
+      fallbackModel,
       deterministicServices: [
         'analytics/engine.py (returns, volatility, RSI, beta, corporate action warnings)',
         'analytics/risk.py (volatility position sizing, single-stock/sector/total caps, min cash buffer, max daily loss)',

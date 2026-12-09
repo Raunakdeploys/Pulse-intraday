@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { getModelConfig } from '../server/agents/researchDesk.js';
 import { initDatabase } from '../server/db/database.js';
 import { createSession, ensurePulseSchema, getSessionByToken } from '../server/db/pulseStore.js';
+import {
+  clearModelCooldowns,
+  executeStructuredCallWithRetry,
+  isModelOnCooldown,
+  isNonRetryableQuotaOrMissingError,
+} from '../server/orchestration/retryPolicy.js';
 import { computeQuantAnalyticsFallback } from '../server/services/quantFallback.js';
 
 test('computeQuantAnalyticsFallback produces RSI, SMA-20, volatility, and NIFTY 50 beta deterministically', () => {
@@ -44,4 +51,73 @@ test('HMAC-signed session tokens re-hydrate seamlessly on fresh serverless SQLit
   assert.ok(hydrated);
   assert.equal(hydrated.email, 'serverless@pulseintraday.in');
   assert.equal(hydrated.displayName, 'Serverless Trader');
+});
+
+test('getModelConfig defaults to valid Gemini 4 & 3.5 models and upgrades legacy gemini-3.1-flash-lite', () => {
+  const prevAlt = process.env.MODEL_DEBATE_ALT;
+  const prevFb = process.env.MODEL_FALLBACK;
+  try {
+    process.env.MODEL_FALLBACK = 'gemini-3.1-flash-lite';
+    process.env.MODEL_DEBATE_ALT = 'gemini-3.1-flash-lite';
+    const cfg = getModelConfig();
+    assert.equal(cfg.primaryModel, 'gemini-4-hydrogen');
+    assert.equal(cfg.fallbackModel, 'gemini-3.5-flash-lite');
+    assert.equal(cfg.challengerModel, 'gemini-3.5-flash-lite');
+  } finally {
+    if (prevAlt === undefined) delete process.env.MODEL_DEBATE_ALT;
+    else process.env.MODEL_DEBATE_ALT = prevAlt;
+    if (prevFb === undefined) delete process.env.MODEL_FALLBACK;
+    else process.env.MODEL_FALLBACK = prevFb;
+  }
+});
+
+test('retryPolicy retries transient 429 RPM quota bursts without false cooldown and fails over 404 models', async () => {
+  clearModelCooldowns();
+  assert.equal(
+    isNonRetryableQuotaOrMissingError(
+      new Error('429 RESOURCE_EXHAUSTED: Quota exceeded for metric generate_content_free_tier_requests. Please retry in 0.2s')
+    ),
+    false
+  );
+  assert.equal(isNonRetryableQuotaOrMissingError(new Error('404 NOT_FOUND: model not found')), true);
+
+  let transientCalls = 0;
+  const recovered = await executeStructuredCallWithRetry({
+    primaryModel: 'gemini-4-hydrogen',
+    fallbackModel: 'gemini-3.5-flash-lite',
+    contents: 'test',
+    systemInstruction: 'test',
+    schema: {},
+    useQuotaCooldown: true,
+    retryDelayBaseMs: 25,
+    invokeModelFn: async ({ modelName }) => {
+      transientCalls += 1;
+      if (transientCalls === 1) {
+        throw new Error('429 RESOURCE_EXHAUSTED: Quota exceeded for per-minute requests');
+      }
+      return { text: JSON.stringify({ ok: true, modelName }) };
+    },
+  });
+  assert.equal(recovered.data.ok, true);
+  assert.equal(recovered.modelUsed, 'gemini-4-hydrogen');
+  assert.equal(isModelOnCooldown('gemini-4-hydrogen'), false);
+
+  const failover = await executeStructuredCallWithRetry({
+    primaryModel: 'gemini-nonexistent-test',
+    fallbackModel: 'gemini-3.5-flash-lite',
+    contents: 'test',
+    systemInstruction: 'test',
+    schema: {},
+    useQuotaCooldown: true,
+    retryDelayBaseMs: 10,
+    invokeModelFn: async ({ modelName }) => {
+      if (modelName === 'gemini-nonexistent-test') {
+        throw new Error('404 NOT_FOUND: models/gemini-nonexistent-test is not found');
+      }
+      return { text: JSON.stringify({ ok: true, modelName }) };
+    },
+  });
+  assert.equal(failover.modelUsed, 'gemini-3.5-flash-lite');
+  assert.equal(isModelOnCooldown('gemini-nonexistent-test'), true);
+  clearModelCooldowns();
 });

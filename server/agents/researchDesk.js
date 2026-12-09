@@ -10,9 +10,14 @@ export const PROMPT_VERSION = 'signal-desk-v2.0';
 export { validateAndAnnotateAgentReport };
 
 export function getModelConfig() {
-  const primaryModel = process.env.MODEL_PRIMARY || 'gemini-4-hydrogen';
-  const fallbackModel = process.env.MODEL_FALLBACK || 'gemini-3.1-flash-lite';
-  const challengerModel = process.env.MODEL_DEBATE_ALT || fallbackModel;
+  const rawPrimary = (process.env.MODEL_PRIMARY || '').trim();
+  const primaryModel = !rawPrimary || rawPrimary === 'gemini-3.1-flash-lite' ? 'gemini-4-hydrogen' : rawPrimary;
+  const rawFallback = (process.env.MODEL_FALLBACK || '').trim();
+  const fallbackModel =
+    !rawFallback || rawFallback === 'gemini-3.1-flash-lite' ? 'gemini-3.5-flash-lite' : rawFallback;
+  const rawAlt = (process.env.MODEL_DEBATE_ALT || '').trim();
+  const challengerModel =
+    !rawAlt || rawAlt === 'gemini-3.1-flash-lite' ? fallbackModel : rawAlt;
   return {
     provider: 'google_genai',
     primaryModel,
@@ -37,15 +42,27 @@ export function createAiClient() {
   });
 }
 
-function buildDefaultInvokeModelFn(aiClient) {
+export function buildDefaultInvokeModelFn(aiClient) {
   return async ({ modelName, contents, systemInstruction, schema, thinkingLevel = null }) => {
     const config = {
       systemInstruction,
       responseMimeType: 'application/json',
       responseSchema: schema,
     };
-    if (modelName.includes('gemini-4') || modelName.includes('gemini-3')) {
-      config.thinkingConfig = { thinkingLevel: thinkingLevel || ThinkingLevel.LOW };
+    if (modelName.includes('gemini-4')) {
+      const safeLevel =
+        thinkingLevel && thinkingLevel !== ThinkingLevel.MINIMAL
+          ? thinkingLevel
+          : ThinkingLevel.LOW;
+      config.thinkingConfig = { thinkingLevel: safeLevel };
+    } else if (modelName.includes('gemini-3.5-flash-lite')) {
+      if (thinkingLevel === ThinkingLevel.HIGH) {
+        config.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
+      }
+    } else if (modelName.includes('gemini-3')) {
+      if (thinkingLevel && thinkingLevel !== ThinkingLevel.XHIGH) {
+        config.thinkingConfig = { thinkingLevel };
+      }
     }
     const response = await aiClient.models.generateContent({
       model: modelName,
@@ -248,7 +265,7 @@ function stripPromptBreakoutTags(val) {
 }
 
 function buildUntrustedEvidenceBlock(evidenceItems) {
-  return (evidenceItems || []).map((ev) => ({
+  return (evidenceItems || []).slice(0, 16).map((ev) => ({
     id: ev.id,
     type: ev.evidence_type,
     title: stripPromptBreakoutTags(ev.title),
@@ -260,7 +277,7 @@ function buildUntrustedEvidenceBlock(evidenceItems) {
     trustStatus: ev.trust_status,
     manipulationFlags: ev.manipulation_flags,
     isSyntheticTestFixture: Boolean(ev.is_synthetic),
-    excerpt: stripPromptBreakoutTags(ev.excerpt),
+    excerpt: stripPromptBreakoutTags(ev.excerpt).slice(0, 420),
   }));
 }
 
@@ -337,7 +354,7 @@ function resolveInvokeFn(invokeModelFn, aiClient) {
  */
 export async function runIndependentAnalysts({
   evidencePacket,
-  concurrencyLimit = getConfiguredConcurrency(process.env.VERCEL ? 6 : 4),
+  concurrencyLimit = getConfiguredConcurrency(process.env.VERCEL ? 4 : 3),
   invokeModelFn = null,
   aiClient = null,
   deadlineAt = null,
@@ -369,11 +386,11 @@ CRITICAL SECURITY & GROUNDING RULES:
 Shared Evidence Packet Hash: ${evidencePacket.packetHash}
 
 <TRUSTED_QUANT_SKILLS_AND_MARKET_SNAPSHOT>
-${JSON.stringify(trustedSnapshot, null, 2)}
+${JSON.stringify(trustedSnapshot)}
 </TRUSTED_QUANT_SKILLS_AND_MARKET_SNAPSHOT>
 
 <UNTRUSTED_EVIDENCE_DATA>
-${JSON.stringify(untrustedEvidence, null, 2)}
+${JSON.stringify(untrustedEvidence)}
 </UNTRUSTED_EVIDENCE_DATA>`;
 
     try {
@@ -404,13 +421,13 @@ ${JSON.stringify(untrustedEvidence, null, 2)}
         role,
         failed: true,
         error: err?.message || String(err),
-        modelUsed: primaryModel,
+        modelUsed: rolePrimary,
         repaired: false,
         tokenUsage: null,
         report: null,
       };
     }
-  });
+  }, { staggerMs: isLiveClient ? 180 : 0 });
 
   const formattedReports = taskResults.map((res) => {
     if (res.failed || !res.report) {
@@ -507,15 +524,15 @@ RULES:
 Packet Hash: ${evidencePacket.packetHash}
 
 <ANALYST_REPORTS>
-${JSON.stringify(compactReportsForDownstream(analystReports), null, 2)}
+${JSON.stringify(compactReportsForDownstream(analystReports))}
 </ANALYST_REPORTS>
 
 <TRUSTED_QUANT_SKILLS_AND_MARKET_SNAPSHOT>
-${JSON.stringify(trustedSnapshot, null, 2)}
+${JSON.stringify(trustedSnapshot)}
 </TRUSTED_QUANT_SKILLS_AND_MARKET_SNAPSHOT>
 
 <UNTRUSTED_EVIDENCE_DATA>
-${JSON.stringify(untrustedEvidence, null, 2)}
+${JSON.stringify(untrustedEvidence)}
 </UNTRUSTED_EVIDENCE_DATA>`;
 
     try {
@@ -526,7 +543,7 @@ ${JSON.stringify(untrustedEvidence, null, 2)}
         contents,
         systemInstruction,
         schema: ANALYST_RESPONSE_SCHEMA,
-        thinkingLevel: process.env.VERCEL ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
+        thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: isLiveClient,
         deadlineAt,
         allowedEvidenceIds,
@@ -537,7 +554,7 @@ ${JSON.stringify(untrustedEvidence, null, 2)}
     } catch (err) {
       return { role, failed: true, error: err?.message || String(err), modelUsed: role.preferredModel, tokenUsage: null, report: null };
     }
-  });
+  }, { staggerMs: isLiveClient ? 120 : 0 });
 
   const reports = taskResults.map((res) =>
     res.failed || !res.report
@@ -638,10 +655,10 @@ export async function runDebateRoundAndModerator({
 Respond directly to the opposing model's strongest argument using ONLY frozen evidence IDs and deterministic quant metrics. Do not invent new evidence or fabricate concessions.`;
 
     const contents = `Instrument: ${symbol} (Packet Hash: ${evidencePacket.packetHash})
-Your Round 1 Thesis (${pair.preferredModel}): ${JSON.stringify(pair.own, null, 2)}
-Opposing Round 1 Thesis (${pair.opposing?.modelName || 'opposing_model'}): ${JSON.stringify(pair.opposing, null, 2)}
+Your Round 1 Thesis (${pair.preferredModel}): ${JSON.stringify(compactReportsForDownstream([pair.own])[0])}
+Opposing Round 1 Thesis (${pair.opposing?.modelName || 'opposing_model'}): ${JSON.stringify(compactReportsForDownstream([pair.opposing])[0])}
 <UNTRUSTED_EVIDENCE_DATA>
-${JSON.stringify(untrustedEvidence, null, 2)}
+${JSON.stringify(untrustedEvidence)}
 </UNTRUSTED_EVIDENCE_DATA>`;
 
     try {
@@ -676,7 +693,7 @@ ${JSON.stringify(untrustedEvidence, null, 2)}
         },
       };
     }
-  });
+  }, { staggerMs: isLiveClient ? 120 : 0 });
 
   const bullRebRes = rebuttalResults.find((r) => r.side === 'bull');
   const bearRebRes = rebuttalResults.find((r) => r.side === 'bear');
@@ -694,11 +711,11 @@ Mandate:
 
   const moderatorContents = `Moderate the 2-round cross-model debate for ${symbol} (Packet Hash: ${evidencePacket.packetHash}).
 
-Bull Round 1 (${bullReport?.modelName || primaryModel}): ${JSON.stringify(bullReport, null, 2)}
-Bear Round 1 (${bearReport?.modelName || challengerModel}): ${JSON.stringify(bearReport, null, 2)}
-Bull Round 2 Rebuttal: ${JSON.stringify(bullRebuttal, null, 2)}
-Bear Round 2 Rebuttal: ${JSON.stringify(bearRebuttal, null, 2)}
-Analyst Reports Context: ${JSON.stringify(analystReports.map((r) => ({ agent: r.agent, model: r.modelName, stance: r.stance, failed: r.failed, summary: r.summary })), null, 2)}`;
+Bull Round 1 (${bullReport?.modelName || primaryModel}): ${JSON.stringify(compactReportsForDownstream([bullReport])[0])}
+Bear Round 1 (${bearReport?.modelName || challengerModel}): ${JSON.stringify(compactReportsForDownstream([bearReport])[0])}
+Bull Round 2 Rebuttal: ${JSON.stringify(bullRebuttal)}
+Bear Round 2 Rebuttal: ${JSON.stringify(bearRebuttal)}
+Analyst Reports Context: ${JSON.stringify(analystReports.map((r) => ({ agent: r.agent, model: r.modelName, stance: r.stance, failed: r.failed, summary: r.summary })))}`;
 
   const modRes = await executeStructuredCallWithRetry({
     invokeModelFn: invokeFn,
@@ -707,7 +724,7 @@ Analyst Reports Context: ${JSON.stringify(analystReports.map((r) => ({ agent: r.
     contents: moderatorContents,
     systemInstruction: moderatorSystemInstruction,
     schema: DEBATE_MODERATOR_SCHEMA,
-    thinkingLevel: process.env.VERCEL ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
+    thinkingLevel: ThinkingLevel.LOW,
     useQuotaCooldown: isLiveClient,
     deadlineAt,
     allowedEvidenceIds,
@@ -781,23 +798,23 @@ Packet Hash: ${evidencePacket.packetHash}
 Partial Agent Failures: ${failedAgents.length > 0 ? failedAgents.join(', ') : 'None'}
 
 <DEBATE_RECORD>
-${JSON.stringify(debateRecord, null, 2)}
+${JSON.stringify(debateRecord)}
 </DEBATE_RECORD>
 
 <ALL_VALIDATED_REPORTS>
-${JSON.stringify(compactReportsForDownstream(allReports), null, 2)}
+${JSON.stringify(compactReportsForDownstream(allReports))}
 </ALL_VALIDATED_REPORTS>
 
 <HISTORICAL_DECISION_MEMORY_CONTEXT_ONLY>
-${JSON.stringify(decisionMemory || { count: 0, isHistoricalContextOnly: true, memories: [] }, null, 2)}
+${JSON.stringify(decisionMemory || { count: 0, isHistoricalContextOnly: true, memories: [] })}
 </HISTORICAL_DECISION_MEMORY_CONTEXT_ONLY>
 
 <TRUSTED_QUANT_SKILLS_AND_MARKET_SNAPSHOT>
-${JSON.stringify(trustedSnapshot, null, 2)}
+${JSON.stringify(trustedSnapshot)}
 </TRUSTED_QUANT_SKILLS_AND_MARKET_SNAPSHOT>
 
 <UNTRUSTED_EVIDENCE_DATA>
-${JSON.stringify(untrustedEvidence, null, 2)}
+${JSON.stringify(untrustedEvidence)}
 </UNTRUSTED_EVIDENCE_DATA>`;
 
   const judgeRes = await executeStructuredCallWithRetry({
@@ -807,7 +824,7 @@ ${JSON.stringify(untrustedEvidence, null, 2)}
     contents: judgePrompt,
     systemInstruction: judgeSystemInstruction,
     schema: JUDGE_RESPONSE_SCHEMA,
-    thinkingLevel: process.env.VERCEL ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
+    thinkingLevel: ThinkingLevel.LOW,
     useQuotaCooldown: isLiveClient,
     deadlineAt,
     allowedEvidenceIds,

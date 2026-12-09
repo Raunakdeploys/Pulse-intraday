@@ -1,5 +1,5 @@
 import { ThinkingLevel, Type } from '@google/genai';
-import { createAiClient, getModelConfig } from '../agents/researchDesk.js';
+import { buildDefaultInvokeModelFn, createAiClient, getModelConfig } from '../agents/researchDesk.js';
 import { ensureInstrument } from '../db/database.js';
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
 import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
@@ -528,19 +528,7 @@ export async function runStockComparison(
 
   let invokeFn = invokeModelFn;
   if (!invokeFn) {
-    const ai = createAiClient();
-    invokeFn = async ({ modelName, contents, systemInstruction, schema, thinkingLevel = null }) => {
-      const config = {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: schema,
-      };
-      if (modelName.includes('gemini-4') || modelName.includes('gemini-3')) {
-        config.thinkingConfig = { thinkingLevel: thinkingLevel || ThinkingLevel.LOW };
-      }
-      const response = await ai.models.generateContent({ model: modelName, contents, config });
-      return { text: response.text, usageMetadata: response.usageMetadata || null };
-    };
+    invokeFn = buildDefaultInvokeModelFn(createAiClient());
   }
 
   const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
@@ -587,7 +575,7 @@ Benchmark NIFTY 50: ${JSON.stringify(benchQuoteRes.normalized)}
 Pairwise Return Correlation Matrix: ${JSON.stringify(correlations)}
 Hard Risk Caps: maxSingleStock=20%, maxSector=35%, maxTotalInvested=80% (minimum 20% cash reserve)
 Stocks Under Review:
-${JSON.stringify(compactStocksForPrompt, null, 2)}
+${JSON.stringify(compactStocksForPrompt)}
 </TRUSTED_COMPARISON_SNAPSHOT>
 
 <UNTRUSTED_USER_GOAL_INPUT>
@@ -640,17 +628,17 @@ Challenge optimistic momentum picks: highlight valuation/fundamental gaps, drawd
       contents: `${sharedContext}
 
 <MODEL_A_STRATEGIST model="${strategistRes.modelUsed}">
-${JSON.stringify(strategistRes.data, null, 2)}
+${JSON.stringify(strategistRes.data)}
 </MODEL_A_STRATEGIST>
 
 <MODEL_B_CONTRARIAN_AUDITOR model="${contrarianRes.modelUsed}">
-${JSON.stringify(contrarianRes.data, null, 2)}
+${JSON.stringify(contrarianRes.data)}
 </MODEL_B_CONTRARIAN_AUDITOR>`,
       systemInstruction: `You are the Senior Portfolio Judge synthesizing a head-to-head debate between ${strategistRes.modelUsed} and ${contrarianRes.modelUsed}.
 ${securityRules}
 Produce an objective ranking, a conservative allocationPlan obeying <=20% per stock, <=35% per sector, <=80% invested, explicit stopLossPrice levels strictly below current lastPrice, clear invalidationConditions, and plainLanguageSummary for a real investor.`,
       schema: COMPARE_JUDGE_SCHEMA,
-      thinkingLevel: process.env.VERCEL ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
+      thinkingLevel: ThinkingLevel.LOW,
       useQuotaCooldown: !invokeModelFn,
       deadlineAt,
     });

@@ -9,7 +9,7 @@ export function getConfiguredConcurrency(defaultLimit = 3) {
 /**
  * Executes async tasks concurrently with a bounded ceiling while recording actual start/end timestamps.
  */
-export async function runWithConcurrency(items, concurrencyLimit, workerFn) {
+export async function runWithConcurrency(items, concurrencyLimit, workerFn, { staggerMs = 0 } = {}) {
   const list = Array.isArray(items) ? items : [];
   if (list.length === 0) return [];
   const limit = Math.max(1, Math.min(list.length, concurrencyLimit || getConfiguredConcurrency()));
@@ -17,7 +17,10 @@ export async function runWithConcurrency(items, concurrencyLimit, workerFn) {
   const results = new Array(list.length);
   let nextIndex = 0;
 
-  async function worker() {
+  async function worker(workerIdx) {
+    if (staggerMs > 0 && workerIdx > 0) {
+      await new Promise((r) => setTimeout(r, staggerMs * workerIdx));
+    }
     while (true) {
       const currentIndex = nextIndex;
       nextIndex += 1;
@@ -40,7 +43,7 @@ export async function runWithConcurrency(items, concurrencyLimit, workerFn) {
     }
   }
 
-  const workers = Array.from({ length: limit }, () => worker());
+  const workers = Array.from({ length: limit }, (_, idx) => worker(idx));
   await Promise.all(workers);
   return results;
 }

@@ -1,7 +1,8 @@
 const modelCooldowns = new Map();
 const COOLDOWN_TTL_MS = 5 * 60 * 1000;
+const LIVE_BACKUP_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
 
-export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 16000 : 30000) {
+export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 18000 : 35000) {
   const raw = Number.parseInt(process.env.MODEL_TIMEOUT_MS || '', 10);
   if (Number.isFinite(raw) && raw >= 100 && raw <= 120000) {
     return raw;
@@ -11,16 +12,34 @@ export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 16000 : 30000
 
 export function isTransientModelError(err) {
   const msg = String(err?.message || err || '');
-  return /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|timeout|ECONNRESET|ETIMEDOUT/i.test(msg);
+  return /503|500|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|timeout|ECONNRESET|ETIMEDOUT|fetch failed/i.test(msg);
 }
 
 export function isNonRetryableQuotaOrMissingError(err) {
   const msg = String(err?.message || err || '');
-  return (
-    /404|NOT_FOUND|no longer available|not found for API version/i.test(msg) ||
-    /GenerateRequestsPerDay|PerDayPerProject|quota exceeded|limit:\s*0/i.test(msg) ||
-    /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(msg)
-  );
+  if (/404|NOT_FOUND|no longer available|not found for API version|is not found|does not exist/i.test(msg)) {
+    return true;
+  }
+  if (/API_KEY_INVALID|API key not valid|PERMISSION_DENIED|UNAUTHENTICATED/i.test(msg)) {
+    return true;
+  }
+  // Treat true daily exhaustion or tier limit=0 as non-retryable, NOT transient 429 RPM rate limits
+  if (/GenerateRequestsPerDay|PerDayPerProject|RequestsPerDay|daily limit|limit:\s*0\b/i.test(msg)) {
+    return true;
+  }
+  return false;
+}
+
+function extractRetryDelayMs(err) {
+  const msg = String(err?.message || err || '');
+  const secMatch = msg.match(/(?:retry\s+in|retryDelay["':\s]+)(\d+(?:\.\d+)?)s/i);
+  if (secMatch) {
+    const ms = Math.ceil(Number(secMatch[1]) * 1000) + 250;
+    if (Number.isFinite(ms) && ms > 0) {
+      return Math.min(6500, Math.max(700, ms));
+    }
+  }
+  return null;
 }
 
 export function isModelOnCooldown(modelName) {
@@ -35,6 +54,10 @@ export function isModelOnCooldown(modelName) {
 
 export function markModelCooldown(modelName, ttlMs = COOLDOWN_TTL_MS) {
   modelCooldowns.set(modelName, Date.now() + ttlMs);
+}
+
+export function clearModelCooldowns() {
+  modelCooldowns.clear();
 }
 
 export async function withTimeout(promiseFactory, timeoutMs, label = 'operation') {
@@ -75,8 +98,8 @@ export async function executeStructuredCallWithRetry({
   useQuotaCooldown = false,
   timeoutMs = getModelTimeoutMs(),
   deadlineAt = null,
-  maxTransientRetries = process.env.VERCEL ? 1 : 2,
-  retryDelayBaseMs = 550,
+  maxTransientRetries = 2,
+  retryDelayBaseMs = 850,
   allowedEvidenceIds = null,
 }) {
   const effectiveTimeout = () => {
@@ -115,11 +138,15 @@ export async function executeStructuredCallWithRetry({
           throw err;
         }
         if (attempt < retries && isTransientModelError(err)) {
-          if (deadlineAt && deadlineAt - Date.now() < 3000) {
-            throw err;
+          const hintedMs = extractRetryDelayMs(err);
+          const jitter = Math.floor(Math.random() * 250);
+          const delayMs = hintedMs ?? retryDelayBaseMs * Math.pow(2, attempt) + jitter;
+          if (deadlineAt) {
+            const remaining = deadlineAt - Date.now();
+            if (remaining < delayMs + 2500) {
+              throw err;
+            }
           }
-          const jitter = Math.floor(Math.random() * 180);
-          const delayMs = retryDelayBaseMs * Math.pow(2, attempt) + jitter;
           await new Promise((r) => setTimeout(r, delayMs));
           continue;
         }
@@ -129,23 +156,39 @@ export async function executeStructuredCallWithRetry({
     throw lastErr;
   };
 
-  let usedModel = primaryModel;
-  let result;
+  const baseCandidates = [primaryModel, fallbackModel].filter(Boolean);
+  const rawCandidates = useQuotaCooldown
+    ? [...baseCandidates, ...LIVE_BACKUP_MODELS]
+    : baseCandidates;
+  const uniqueCandidates = Array.from(new Set(rawCandidates));
 
-  if (useQuotaCooldown && fallbackModel && fallbackModel !== primaryModel && isModelOnCooldown(primaryModel)) {
-    usedModel = fallbackModel;
-    result = await callWithTransientRetries(fallbackModel, contents, Math.min(1, maxTransientRetries));
-  } else {
+  const activeCandidates = useQuotaCooldown
+    ? uniqueCandidates.filter((m) => !isModelOnCooldown(m))
+    : uniqueCandidates;
+  const candidatesToTry = activeCandidates.length > 0 ? activeCandidates : baseCandidates;
+
+  let usedModel = candidatesToTry[0];
+  let result;
+  let lastAttemptErr = null;
+
+  for (let i = 0; i < candidatesToTry.length; i++) {
+    const candidate = candidatesToTry[i];
+    const retriesForCandidate = i === 0 ? maxTransientRetries : Math.min(1, maxTransientRetries);
     try {
-      result = await callWithTransientRetries(primaryModel, contents, maxTransientRetries);
-    } catch (primaryErr) {
-      if (fallbackModel && fallbackModel !== primaryModel) {
-        usedModel = fallbackModel;
-        result = await callWithTransientRetries(fallbackModel, contents, Math.min(1, maxTransientRetries));
-      } else {
-        throw primaryErr;
+      usedModel = candidate;
+      result = await callWithTransientRetries(candidate, contents, retriesForCandidate);
+      lastAttemptErr = null;
+      break;
+    } catch (err) {
+      lastAttemptErr = err;
+      if (deadlineAt && deadlineAt - Date.now() <= 2000) {
+        break;
       }
     }
+  }
+
+  if (lastAttemptErr) {
+    throw lastAttemptErr;
   }
 
   const rawText = typeof result === 'string' ? result : result?.text || '';

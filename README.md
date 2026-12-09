@@ -26,7 +26,7 @@
      4. `manipulation_sentinel`
      5. `sentiment_analyst`
      6. `macro_sector_analyst`
-   - **2-Round Cross-Model Debate**: `Bull Researcher` (`gemini-4-hydrogen`) vs `Bear Researcher` (`gemini-3.1-flash-lite`), followed by 1 rebuttal round each, a **Debate Moderator**, and the **Research Judge**.
+   - **2-Round Cross-Model Debate**: `Bull Researcher` (`gemini-4-hydrogen`) vs `Bear Researcher` (`gemini-3.5-flash-lite`), followed by 1 rebuttal round each, a **Debate Moderator**, and the **Research Judge**.
    - **Claim & Passage Citation Verification**: Server validates structured JSON, retries once on malformed schema, verifies `citedPassage` against frozen document excerpts (`passageVerified`), rejects unknown evidence IDs, marks uncited factual claims `UNSUPPORTED`, and clamps manipulated or insufficient-evidence forecasts.
 5. **Screener-Style Stock Report, Quick Audit & Multi-Stock Comparison (`server/routes/pulseApi.js`, `server/services/stockCompare.js`)**
    - **Full Research Desk Hub (`/api/analysis/run`)**: Screener-style 8-cell Key Ratios strip (Day H/L, 52W H/L, 20D Return, vs NIFTY 50, RSI-14, 20D Volatility, Beta / Max DD, Paper Action), 6-analyst cited passages, 2-round cross-model debate, immutable forecast ledger, and stress-tested paper portfolio plan.
@@ -42,7 +42,7 @@
 - **Frontend**: React 19 (JavaScript `.jsx` only — no TypeScript), Tailwind CSS v4, custom SVG charts & Three.js WebGL stage.
 - **Backend**: Node.js 22 + Express (JavaScript `.js` only — no TypeScript), built-in `node:sqlite`, Vercel serverless entry (`api/index.js`, `vercel.json`).
 - **Deterministic Analytics & Risk**: Python 3.11 (`analytics/engine.py`, `analytics/risk.py`) with verified JS serverless fallback (`server/services/quantFallback.js`).
-- **AI Provider & Models**: Server-side `@google/genai` SDK using `gemini-4-hydrogen` (primary / Bull advocate / Judge) and `gemini-3.1-flash-lite` (challenger / Bear advocate / fallback). Fails cleanly (`503 GEMINI_KEY_MISSING`) rather than faking AI responses when `GEMINI_API_KEY` is absent.
+- **AI Provider & Models**: Server-side `@google/genai` SDK using `gemini-4-hydrogen` (primary / Bull advocate / Judge) and `gemini-3.5-flash-lite` (challenger / Bear advocate / fallback). Fails cleanly (`503 GEMINI_KEY_MISSING`) rather than faking AI responses when `GEMINI_API_KEY` is absent.
 - **AI Coding Assistant Disclosure**: Built and audited with assistance from the Google AI Studio Build coding agent.
 
 ---

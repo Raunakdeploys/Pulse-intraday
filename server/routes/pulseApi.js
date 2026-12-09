@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { ThinkingLevel, Type } from '@google/genai';
-import { createAiClient, getModelConfig } from '../agents/researchDesk.js';
+import { buildDefaultInvokeModelFn, createAiClient, getModelConfig } from '../agents/researchDesk.js';
 import { createId, ensureInstrument } from '../db/database.js';
 import { createSession, ensurePulseSchema, getSessionByToken, hashOtp } from '../db/pulseStore.js';
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
@@ -658,19 +658,7 @@ export function createPulseRouter({ marketAdapter, db: injectedDb = null, invoke
 
       let invokeFn = injectedInvokeModelFn;
       if (!invokeFn) {
-        const ai = createAiClient();
-        invokeFn = async ({ modelName, contents, systemInstruction, schema, thinkingLevel = null }) => {
-          const config = {
-            systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema: schema,
-          };
-          if (modelName.includes('gemini-4') || modelName.includes('gemini-3')) {
-            config.thinkingConfig = { thinkingLevel: thinkingLevel || ThinkingLevel.LOW };
-          }
-          const response = await ai.models.generateContent({ model: modelName, contents, config });
-          return { text: response.text, usageMetadata: response.usageMetadata || null };
-        };
+        invokeFn = buildDefaultInvokeModelFn(createAiClient());
       }
 
       const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
@@ -759,17 +747,17 @@ Actively try to break the trade or thesis: expose valuation/data gaps, volatilit
         contents: `${sharedContext}
 
 <MODEL_A_BULL_ADVOCATE model="${bullDebateRes.modelUsed}">
-${JSON.stringify(bullDebateRes.data, null, 2)}
+${JSON.stringify(bullDebateRes.data)}
 </MODEL_A_BULL_ADVOCATE>
 
 <MODEL_B_BEAR_CHALLENGER model="${bearDebateRes.modelUsed}">
-${JSON.stringify(bearDebateRes.data, null, 2)}
+${JSON.stringify(bearDebateRes.data)}
 </MODEL_B_BEAR_CHALLENGER>`,
         systemInstruction: `You are the Senior Research Judge & Risk Officer synthesizing a cross-model debate between ${bullDebateRes.modelUsed} and ${bearDebateRes.modelUsed}.
 ${securityRules}
 Decide which model had stronger verified evidence, explain their exact clash in debateSummary, state clear recommendedAction and conservative sizingGuidance, and specify objective invalidation levels.`,
         schema: ANALYZER_SCHEMA,
-        thinkingLevel: process.env.VERCEL ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM,
+        thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: !injectedInvokeModelFn,
         deadlineAt,
       });
