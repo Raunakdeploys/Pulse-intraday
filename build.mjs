@@ -40,6 +40,22 @@ export async function buildFrontend() {
       '.ttf': 'file',
       '.svg': 'file',
     },
+    external: ['./fonts/fragment-mono.woff2'],
+    plugins: [
+      {
+        name: 'raw-query',
+        setup(build) {
+          build.onResolve({ filter: /\?raw$/ }, (args) => {
+            const cleanPath = args.path.replace(/\?raw$/, '');
+            return { path: path.resolve(args.resolveDir, cleanPath), namespace: 'raw-file' };
+          });
+          build.onLoad({ filter: /.*/, namespace: 'raw-file' }, (args) => ({
+            contents: fs.readFileSync(args.path, 'utf8'),
+            loader: 'text',
+          }));
+        },
+      },
+    ],
     define: {
       'process.env.NODE_ENV': JSON.stringify(IS_PROD ? 'production' : 'development'),
     },

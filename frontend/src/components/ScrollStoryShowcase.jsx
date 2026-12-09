@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, Lock, TrendingDown, TrendingUp } from 'lucide-re
 import IntradayThreeStage from '@/components/IntradayThreeStage';
 import { Button } from '@/components/ui/button';
 import { cn, formatIndex, formatSignedPct } from '@/lib/utils';
+import { LaserCollection } from '@/shaders/laser/LaserCollection';
 
 const BEAT_CHAPTERS = [
   {
@@ -82,6 +83,7 @@ export default function ScrollStoryShowcase({
   onEnterWorkspace,
 }) {
   const walkthroughRef = useRef(null);
+  const heroStageRef = useRef(null);
   const chapterRefs = useRef([]);
   const driftRef = useRef(null);
   const timelineRef = useRef(null);
@@ -164,12 +166,61 @@ export default function ScrollStoryShowcase({
     }
   };
 
+  const forwardHeroPointer = (event) => {
+    const host = heroStageRef.current?.querySelector('.laser-variant');
+    if (!host || event.target === host) return;
+    host.dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: event.clientX,
+        clientY: event.clientY,
+        bubbles: false,
+      })
+    );
+  };
+
+  const resetHeroPointer = (event) => {
+    const host = heroStageRef.current?.querySelector('.laser-variant');
+    if (!host || event.target === host) return;
+    host.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
+  };
+
   return (
     <div>
       {/* SECTION 1: FULL-BLEED CINEMA DARK HERO + SCROLL-SCRUBBED 3D INTRADAY WALKTHROUGH */}
       <section id="story" className="bg-[#09090b] text-white">
-        {/* Top Hero Banner */}
-        <div className="mx-auto max-w-[1280px] px-6 pt-14 pb-12 sm:pt-20 sm:pb-16 lg:px-10">
+        {/* Top Hero Banner with Vanishing Array WebGL Backdrop */}
+        <div
+          ref={heroStageRef}
+          onPointerMove={forwardHeroPointer}
+          onPointerLeave={resetHeroPointer}
+          className="relative overflow-hidden bg-[#020305]"
+        >
+          <div className="absolute inset-0 z-0">
+            <div className="shader-frame">
+              <LaserCollection
+                variant="vanishing-array"
+                speed={1.00}
+                size={1.00}
+                length={1.00}
+                density={1.00}
+                opacity={1.00}
+                hue={0}
+                saturation={1.00}
+                brightness={1.00}
+              />
+            </div>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-[#09090b]/55 via-[#09090b]/20 to-[#09090b]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(ellipse_at_left_center,rgba(9,9,11,0.58)_0%,transparent_65%)]"
+          />
+
+          <div className="relative z-10 mx-auto max-w-[1280px] px-6 pt-16 pb-16 sm:pt-24 sm:pb-20 lg:px-10">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
             <p className="text-xs font-medium text-[#8e8e93] tabular-nums">
               {freshnessCopy}
@@ -247,6 +298,7 @@ export default function ScrollStoryShowcase({
               Walk the 09:15–15:30 session
               <ArrowDown className="w-4 h-4" />
             </button>
+          </div>
           </div>
         </div>
 
