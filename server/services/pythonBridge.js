@@ -1,15 +1,24 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { computeQuantAnalyticsFallback } from './quantFallback.js';
+import { computeQuantAnalyticsFallback, computeRiskFallback } from './quantFallback.js';
 
 export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10000) {
   const isEngine = scriptRelativePath.endsWith('analytics/engine.py');
+  const isRisk = scriptRelativePath.endsWith('analytics/risk.py');
+
+  const resolveFallback = (reject, err) => {
+    if (isEngine) return computeQuantAnalyticsFallback(inputPayload);
+    if (isRisk) return computeRiskFallback(inputPayload);
+    reject(err);
+    return undefined;
+  };
 
   return new Promise((resolve, reject) => {
     const scriptPath = path.resolve(process.cwd(), scriptRelativePath);
     if (!fs.existsSync(scriptPath)) {
       if (isEngine) return resolve(computeQuantAnalyticsFallback(inputPayload));
+      if (isRisk) return resolve(computeRiskFallback(inputPayload));
       return reject(new Error(`Script not found: ${scriptRelativePath}`));
     }
 
@@ -26,11 +35,8 @@ export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10
       if (!settled) {
         settled = true;
         child.kill('SIGKILL');
-        if (isEngine) {
-          resolve(computeQuantAnalyticsFallback(inputPayload));
-        } else {
-          reject(new Error(`Python script ${scriptRelativePath} timed out after ${timeoutMs}ms`));
-        }
+        const out = resolveFallback(reject, new Error(`Python script ${scriptRelativePath} timed out after ${timeoutMs}ms`));
+        if (out !== undefined) resolve(out);
       }
     }, timeoutMs);
 
@@ -44,11 +50,8 @@ export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10
       clearTimeout(timer);
       if (!settled) {
         settled = true;
-        if (isEngine) {
-          resolve(computeQuantAnalyticsFallback(inputPayload));
-        } else {
-          reject(err);
-        }
+        const out = resolveFallback(reject, err);
+        if (out !== undefined) resolve(out);
       }
     });
     child.on('close', (code) => {
@@ -56,21 +59,15 @@ export function runPythonScript(scriptRelativePath, inputPayload, timeoutMs = 10
       if (settled) return;
       settled = true;
       if (code !== 0) {
-        if (isEngine) {
-          resolve(computeQuantAnalyticsFallback(inputPayload));
-          return;
-        }
-        reject(new Error(`Python ${scriptRelativePath} exited ${code}: ${stderr || stdout}`));
+        const out = resolveFallback(reject, new Error(`Python ${scriptRelativePath} exited ${code}: ${stderr || stdout}`));
+        if (out !== undefined) resolve(out);
         return;
       }
       try {
         resolve(JSON.parse(stdout));
       } catch (err) {
-        if (isEngine) {
-          resolve(computeQuantAnalyticsFallback(inputPayload));
-        } else {
-          reject(new Error(`Invalid JSON from ${scriptRelativePath}: ${err.message}`));
-        }
+        const out = resolveFallback(reject, new Error(`Invalid JSON from ${scriptRelativePath}: ${err.message}`));
+        if (out !== undefined) resolve(out);
       }
     });
 

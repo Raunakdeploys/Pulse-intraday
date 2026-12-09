@@ -6,6 +6,7 @@ import {
   FileSearch,
   FlaskConical,
   Play,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -16,24 +17,42 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import { pulseApi } from '@/lib/api';
 import { cn, formatDelay, formatInr, formatSignedPct } from '@/lib/utils';
 
-const QUICK_SYMBOLS = ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK', 'ICICIBANK', 'SBIN'];
+const QUICK_SYMBOLS = ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK', 'ETERNAL', 'TRENT', 'SBIN', 'HAL'];
 
-const STAGE_ORDER = ['data_fetch', 'normalization', 'analytics', 'agents', 'judge', 'risk', 'complete'];
+const STAGE_ORDER = [
+  'data_fetch',
+  'normalisation',
+  'analytics',
+  'evidence_freeze',
+  'independent_analysts',
+  'bull_bear_research',
+  'debate',
+  'research_judge',
+  'forecast_commit',
+  'risk',
+  'complete',
+];
 
 const AGENT_LABELS = {
   fundamental_analyst: 'Fundamental Analyst',
   quant_analyst: 'Quant Analyst',
   skeptic_news_analyst: 'Skeptic & News Analyst',
   manipulation_sentinel: 'Manipulation Sentinel',
+  sentiment_analyst: 'Sentiment Analyst',
+  macro_sector_analyst: 'Macro & Sector Analyst',
+  bull_researcher: 'Bull Researcher',
+  bear_researcher: 'Bear Researcher',
 };
 
 const STANCE_STYLE = {
   bullish: 'bg-[#16a34a]/10 text-[#16a34a]',
   bearish: 'bg-[#dc2626]/10 text-[#dc2626]',
   neutral: 'bg-[#e8e8ed] text-[#1d1d1f]',
+  mixed: 'bg-[#0071e3]/10 text-[#0071e3]',
   insufficient_evidence: 'bg-[#d97706]/12 text-[#d97706]',
 };
 
@@ -53,10 +72,35 @@ const FRESHNESS_BADGE = {
   unknown: 'bg-[#e8e8ed] text-[#6e6e73]',
 };
 
+function readQuantDisplay(metrics) {
+  if (!metrics) return { ret20: 'Insufficient', rsi14: 'Insufficient', vol20: 'Insufficient' };
+  let ret20 = 'Insufficient';
+  if (metrics.return20d?.sufficient && typeof metrics.return20d.value === 'number') {
+    ret20 = `${(metrics.return20d.value * 100).toFixed(2)}%`;
+  } else if (typeof metrics.returnsPct?.['20d'] === 'number') {
+    ret20 = `${metrics.returnsPct['20d'].toFixed(2)}%`;
+  }
+
+  let rsi14 = 'Insufficient';
+  if (typeof metrics.rsi14 === 'number') {
+    rsi14 = String(metrics.rsi14);
+  } else if (metrics.rsi14?.sufficient && typeof metrics.rsi14.value === 'number') {
+    rsi14 = String(metrics.rsi14.value);
+  }
+
+  let vol20 = 'Insufficient';
+  if (metrics.volatility20d?.sufficient && typeof metrics.volatility20d.value === 'number') {
+    vol20 = `${(metrics.volatility20d.value * 100).toFixed(1)}%`;
+  } else if (typeof metrics.annualizedVolatility20dPct === 'number') {
+    vol20 = `${metrics.annualizedVolatility20dPct.toFixed(1)}%`;
+  }
+
+  return { ret20, rsi14, vol20 };
+}
+
 export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const [symbol, setSymbol] = useState(initialSymbol);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
+  const [searchInput, setSearchInput] = useState('');
   const [overview, setOverview] = useState(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [acknowledgeStale, setAcknowledgeStale] = useState(true);
@@ -64,9 +108,10 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const [activeRunId, setActiveRunId] = useState(null);
   const [runStatus, setRunStatus] = useState(null);
   const [runDetail, setRunDetail] = useState(null);
-  const [debate, setDebate] = useState([]);
+  const [debatePayload, setDebatePayload] = useState(null);
   const [evidence, setEvidence] = useState([]);
   const [forecastData, setForecastData] = useState(null);
+  const [evaluationData, setEvaluationData] = useState(null);
   const [riskData, setRiskData] = useState(null);
   const [auditEvents, setAuditEvents] = useState([]);
 
@@ -99,20 +144,22 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
 
   const loadRunArtifacts = async (runId) => {
     try {
-      const [runRes, evRes, debRes, fcRes, riskRes, audRes] = await Promise.all([
+      const [runRes, evRes, debRes, fcRes, riskRes, audRes, evalRes] = await Promise.all([
         pulseApi.getRun(runId),
         pulseApi.getRunEvidence(runId),
         pulseApi.getRunDebate(runId),
         pulseApi.getRunForecast(runId),
         pulseApi.getRunRisk(runId).catch(() => null),
         pulseApi.getAudit(runId).catch(() => ({ events: [] })),
+        pulseApi.getForecastEvaluation().catch(() => null),
       ]);
       setRunDetail(runRes);
       setEvidence(evRes.items || []);
-      setDebate(debRes.reports || []);
+      setDebatePayload(debRes);
       setForecastData(fcRes);
       if (riskRes) setRiskData(riskRes);
       setAuditEvents(audRes.events || []);
+      if (evalRes) setEvaluationData(evalRes);
     } catch (err) {
       toast.error(err.message);
     }
@@ -121,26 +168,41 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const loadOverview = async (sym) => {
     setOverviewLoading(true);
     try {
-      const [ov, paper, feed, shocks] = await Promise.all([
+      const [ov, paper, feed, shocks, evalRes] = await Promise.all([
         pulseApi.getInstrumentOverview(sym),
         pulseApi.getPaperPortfolio(),
         pulseApi.getFeed(),
         pulseApi.getShocks(),
+        pulseApi.getForecastEvaluation().catch(() => null),
       ]);
       setOverview(ov);
       setEvidence(ov.evidence || []);
+      if (ov.instrument?.symbol && ov.instrument.symbol !== sym) {
+        setSymbol(ov.instrument.symbol);
+      }
       if (!riskData) setRiskData(paper);
       setFeedItems(feed.items || []);
       setShocksData(shocks);
+      if (evalRes) setEvaluationData(evalRes);
 
+      const latestRun = (ov.runs || [])[0];
       const latestCompleted = (ov.runs || []).find((r) => r.status === 'completed');
-      if (latestCompleted) {
-        setActiveRunId(latestCompleted.id);
-        setRunStatus({ stage: 'complete', status: 'completed', message: 'Loaded latest persisted run.' });
-        await loadRunArtifacts(latestCompleted.id);
+      const targetRun = latestRun?.status === 'failed' ? latestRun : latestCompleted;
+      if (targetRun) {
+        setActiveRunId(targetRun.id);
+        setRunStatus({
+          stage: targetRun.current_stage || 'complete',
+          status: targetRun.status,
+          message:
+            targetRun.status === 'failed'
+              ? `Last run paused/failed at ${targetRun.current_stage}. Resume safely from checkpoint.`
+              : 'Loaded latest persisted multi-agent research run.',
+          error: targetRun.error || null,
+        });
+        await loadRunArtifacts(targetRun.id);
       } else {
         setRunDetail(null);
-        setDebate([]);
+        setDebatePayload(null);
         setForecastData({
           forecast: ov.forecastLedger?.forecasts?.[0] || null,
           previousForecast: ov.forecastLedger?.forecasts?.[1] || null,
@@ -163,33 +225,17 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     };
   }, [symbol]);
 
-  useEffect(() => {
-    const q = searchQuery.trim();
-    if (!q) {
-      setSearchResults([]);
-      return undefined;
-    }
-    const t = window.setTimeout(async () => {
-      try {
-        const res = await pulseApi.searchInstruments(q);
-        setSearchResults(res.instruments || []);
-      } catch {
-        setSearchResults([]);
-      }
-    }, 220);
-    return () => window.clearTimeout(t);
-  }, [searchQuery]);
-
-  const watchRunCompletion = (runId, initialPrior = null, scenarioMeta = null) => {
+  const watchRunCompletion = (runId, targetSymbol, initialPrior = null, scenarioMeta = null) => {
     stopRunListeners();
     setActiveRunId(runId);
-    setRunStatus({ stage: 'queued', status: 'running', message: 'Initializing pipeline…' });
+    setRunStatus({ stage: 'queued', status: 'running', message: 'Initializing 11-stage research & debate pipeline…' });
 
     const finish = async (finalStatus, errorMsg) => {
       stopRunListeners();
       if (finalStatus === 'failed') {
-        setRunStatus({ stage: 'failed', status: 'failed', message: errorMsg || 'Pipeline failed' });
-        toast.error(errorMsg || 'Analysis run failed.');
+        setRunStatus({ stage: 'failed', status: 'failed', message: errorMsg || 'Pipeline failed', error: errorMsg });
+        await loadRunArtifacts(runId);
+        toast.error(errorMsg || 'Analysis run failed. You can resume from the last checkpoint.');
         return;
       }
       setRunStatus({ stage: 'complete', status: 'completed', message: `Run ${runId} complete.` });
@@ -213,7 +259,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           rejected: fc?.forecast?.judge_reasoning?.rejected_arguments || [],
         });
       }
-      toast.success(`4-Agent & Judge analysis completed for ${scenarioMeta ? scenarioMeta.label : symbol}.`);
+      toast.success(`Multi-agent debate & forecast completed for ${scenarioMeta ? scenarioMeta.label : targetSymbol}.`);
     };
 
     try {
@@ -240,10 +286,11 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     pollRef.current = window.setInterval(async () => {
       try {
         const r = await pulseApi.getRun(runId);
+        setRunDetail(r);
         setRunStatus({
           stage: r.current_stage,
           status: r.status,
-          message: `Stage: ${r.current_stage}`,
+          message: `Stage: ${String(r.current_stage || '').replace(/_/g, ' ')}`,
           error: r.error,
         });
         if (r.status === 'completed' || r.status === 'failed') {
@@ -263,13 +310,38 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         feedItemId,
         acknowledgeStale,
       });
+      const activeSym = res.symbol || overrideSymbol;
       if (res.status === 'completed') {
         setActiveRunId(res.runId);
-        setRunStatus({ stage: 'complete', status: 'completed', message: 'Completed synchronously.' });
+        setRunStatus({ stage: 'complete', status: 'completed', message: 'Completed 11-stage research & debate pipeline.' });
         await loadRunArtifacts(res.runId);
-        toast.success(`4-Agent & Judge analysis completed for ${overrideSymbol}.`);
+        const paper = await pulseApi.getPaperPortfolio();
+        setRiskData(paper);
+        toast.success(`Multi-agent debate & forecast completed for ${activeSym}.`);
+      } else if (res.status === 'failed') {
+        setActiveRunId(res.runId);
+        await loadRunArtifacts(res.runId);
+        toast.error('Pipeline failed partway. Check diagnostics and resume.');
       } else {
-        watchRunCompletion(res.runId);
+        watchRunCompletion(res.runId, activeSym);
+      }
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const handleResumeRun = async () => {
+    if (!activeRunId) return;
+    try {
+      const res = await pulseApi.resumeRun(activeRunId, { acknowledgeStale });
+      const targetId = res.runId || activeRunId;
+      if (res.status === 'completed') {
+        setActiveRunId(targetId);
+        setRunStatus({ stage: 'complete', status: 'completed', message: 'Resumed and completed from checkpoint.' });
+        await loadRunArtifacts(targetId);
+        toast.success('Pipeline resumed cleanly from checkpoint.');
+      } else {
+        watchRunCompletion(targetId, res.symbol || symbol);
       }
     } catch (err) {
       toast.error(err.message);
@@ -294,7 +366,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       setFeedTitle('');
       setFeedUrl('');
       setFeedBody('');
-      await handleRunPipeline(symbol, res.feedItem?.id || null);
+      await handleRunPipeline(res.instrument?.symbol || symbol, res.feedItem?.id || null);
     } catch (err) {
       toast.error(err.message);
     }
@@ -308,7 +380,13 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         setActiveRunId(res.runId);
         setRunStatus({ stage: 'complete', status: 'completed', message: `Shock ${res.scenario.label} completed.` });
         await loadRunArtifacts(res.runId);
-        const fc = await pulseApi.getRunForecast(res.runId);
+        const [fc, shocks, paper] = await Promise.all([
+          pulseApi.getRunForecast(res.runId),
+          pulseApi.getShocks(),
+          pulseApi.getPaperPortfolio(),
+        ]);
+        setShocksData(shocks);
+        setRiskData(paper);
         setLastShockDelta({
           scenario: res.scenario,
           priorProb: res.priorForecast?.probability_outperform ?? null,
@@ -318,7 +396,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         });
         toast.success(`${res.scenario.label} processed.`);
       } else {
-        watchRunCompletion(res.runId, res.priorForecast, res.scenario);
+        watchRunCompletion(res.runId, symbol, res.priorForecast, res.scenario);
       }
     } catch (err) {
       toast.error(err.message);
@@ -342,14 +420,34 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     window.speechSynthesis.speak(utter);
   };
 
+  const handleCustomSearchSubmit = (e) => {
+    e.preventDefault();
+    const cleaned = searchInput.trim();
+    if (!cleaned) return;
+    setSymbol(cleaned.toUpperCase());
+    setSearchInput('');
+  };
+
   const quote = overview?.quote;
   const bench = overview?.benchmarkQuote;
   const analytics = runDetail?.analytics || overview?.analytics;
+  const quantDisplay = readQuantDisplay(analytics?.metrics);
   const forecast = forecastData?.forecast;
   const priorForecast = forecastData?.previousForecast;
   const evidenceById = new Map(evidence.map((e) => [e.id, e]));
   const isRunning = runStatus?.status === 'running';
   const stageIdx = Math.max(0, STAGE_ORDER.indexOf(runStatus?.stage || ''));
+
+  const analystReports =
+    debatePayload?.analystReports?.length > 0
+      ? debatePayload.analystReports
+      : (debatePayload?.reports || []).filter((r) => !['bull_researcher', 'bear_researcher'].includes(r.agent_name));
+  const bullReport =
+    debatePayload?.bullReport || (debatePayload?.reports || []).find((r) => r.agent_name === 'bull_researcher');
+  const bearReport =
+    debatePayload?.bearReport || (debatePayload?.reports || []).find((r) => r.agent_name === 'bear_researcher');
+  const debateRecord = debatePayload?.debate;
+  const partialFailures = runDetail?.partialFailures || debatePayload?.partialFailures || [];
 
   return (
     <div className="space-y-8">
@@ -372,39 +470,35 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
             ))}
           </div>
 
-          <div className="relative w-full lg:w-72">
-            <Input
-              placeholder="Search any NSE equity (e.g., WIPRO)…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+          <form onSubmit={handleCustomSearchSubmit} className="flex items-center gap-2 w-full lg:w-96">
+            <SymbolSearchInput
+              value={searchInput}
+              onChange={setSearchInput}
+              onSelectInstrument={(inst) => {
+                setSymbol(inst.symbol);
+                setSearchInput('');
+              }}
+              placeholder="Search any NSE stock (Infosys, HDFC, Zomato, Trent, Dixon)…"
+              className="flex-1"
             />
-            {searchResults.length > 0 && (
-              <div className="absolute right-0 left-0 top-11 z-20 rounded-2xl bg-white border border-black/[0.08] shadow-xl max-h-56 overflow-y-auto p-1.5">
-                {searchResults.map((inst) => (
-                  <button
-                    key={inst.symbol}
-                    type="button"
-                    onClick={() => {
-                      setSymbol(inst.symbol);
-                      setSearchQuery('');
-                      setSearchResults([]);
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#f5f5f7] flex items-center justify-between text-xs cursor-pointer"
-                  >
-                    <span className="font-semibold text-[#1d1d1f]">{inst.symbol}</span>
-                    <span className="text-[#6e6e73] truncate ml-2">{inst.company_name}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+            <Button type="submit" variant="outline" size="sm" className="shrink-0">
+              Load
+            </Button>
+          </form>
         </div>
+
+        {overview?.resolutionNote && (
+          <div className="rounded-2xl bg-[#0071e3]/8 px-4 py-2.5 text-xs text-[#0071e3] font-medium">
+            {overview.resolutionNote}
+          </div>
+        )}
 
         {/* Quote & Data Freshness Banner */}
         <div className="rounded-2xl bg-[#f5f5f7] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 tabular-nums">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="text-lg font-semibold text-[#1d1d1f]">{symbol}</span>
+              <span className="text-xs text-[#6e6e73]">{overview?.instrument?.company_name}</span>
               <span className="text-lg font-semibold text-[#1d1d1f]">
                 {overviewLoading ? 'Loading…' : formatInr(quote?.lastPrice)}
               </span>
@@ -420,6 +514,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
             <p className="text-[11px] text-[#6e6e73]">
               Provider: <strong className="text-[#1d1d1f]">{quote?.source || '—'}</strong>
               {' · '}Threshold: {quote?.staleThresholdSeconds || 900}s
+              {quote?.fiftyTwoWeekHigh ? ` · 52W Range: ${formatInr(quote.fiftyTwoWeekLow)} – ${formatInr(quote.fiftyTwoWeekHigh)}` : ''}
               {bench?.lastPrice ? ` · NIFTY 50: ${bench.lastPrice.toLocaleString('en-IN')}` : ''}
               {quote?.isDemoFixture && ' · Explicitly labelled fallback fixture (no live price invented)'}
             </p>
@@ -437,45 +532,64 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                 Confirm stale/EOD run
               </label>
             )}
+            {(runStatus?.status === 'failed' || runDetail?.recoverable) && !isRunning && (
+              <Button variant="outline" onClick={handleResumeRun}>
+                <RotateCcw className="w-3.5 h-3.5" />
+                Resume Checkpoint
+              </Button>
+            )}
             <Button variant="primary" disabled={isRunning} onClick={() => handleRunPipeline(symbol, null)}>
               <Play className="w-3.5 h-3.5" />
-              {isRunning ? 'Agents Running…' : 'Run 4-Agent + Judge Pipeline'}
+              {isRunning ? 'Debate Running…' : 'Run 6-Analyst + Debate Pipeline'}
             </Button>
           </div>
         </div>
 
-        {/* Live 7-Stage Pipeline Progress Bar */}
+        {/* Live 11-Stage Pipeline Progress Bar */}
         {runStatus && (
           <div className="rounded-2xl border border-black/[0.06] p-4 space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between text-xs gap-3">
               <span className="font-semibold text-[#1d1d1f] flex items-center gap-2">
                 {runStatus.status === 'failed' ? (
-                  <AlertTriangle className="w-4 h-4 text-[#dc2626]" />
+                  <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0" />
                 ) : runStatus.status === 'completed' ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#16a34a]" />
+                  <CheckCircle2 className="w-4 h-4 text-[#16a34a] shrink-0" />
                 ) : (
-                  <Sparkles className="w-4 h-4 text-[#0071e3] animate-pulse" />
+                  <Sparkles className="w-4 h-4 text-[#0071e3] animate-pulse shrink-0" />
                 )}
-                {runStatus.message}
+                <span className="truncate">{runStatus.message}</span>
               </span>
-              <span className="text-[#86868b] tabular-nums">{activeRunId || ''}</span>
+              <span className="text-[#86868b] tabular-nums shrink-0">{activeRunId || ''}</span>
             </div>
-            <div className="grid grid-cols-7 gap-1.5">
+            <div className="grid grid-cols-4 sm:grid-cols-11 gap-1.5">
               {STAGE_ORDER.map((st, idx) => {
-                const done = runStatus.status === 'completed' || idx < stageIdx;
+                const stObj = (runDetail?.stages || []).find((s) => s.stage === st);
+                const done = runStatus.status === 'completed' || stObj?.status === 'completed' || (runStatus.status === 'running' && idx < stageIdx);
+                const failed = stObj?.status === 'failed' || (runStatus.status === 'failed' && st === runStatus.stage);
                 const active = runStatus.status === 'running' && idx === stageIdx;
                 return (
                   <div key={st} className="space-y-1">
                     <div
                       className={cn(
                         'h-1.5 rounded-full transition-all',
-                        done ? 'bg-[#16a34a]' : active ? 'bg-[#0071e3]' : 'bg-[#e8e8ed]'
+                        failed ? 'bg-[#dc2626]' : done ? 'bg-[#16a34a]' : active ? 'bg-[#0071e3]' : 'bg-[#e8e8ed]'
                       )}
                     />
-                    <span className="block text-[10px] text-center text-[#86868b] truncate">{st.replace('_', ' ')}</span>
+                    <span className="block text-[9px] text-center text-[#86868b] truncate">
+                      {st.replace(/_/g, ' ')}
+                    </span>
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {partialFailures.length > 0 && (
+          <div className="rounded-2xl bg-[#d97706]/10 px-4 py-3 text-xs text-[#92400e] flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#d97706]" />
+            <div>
+              <strong>Partial Run Disclosure:</strong> {partialFailures.length} non-blocking agent(s) returned errors ({partialFailures.map((f) => f.agent).join(', ')}). Outputs were marked failed honestly—never fabricated.
             </div>
           </div>
         )}
@@ -515,7 +629,6 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
 
           {forecast ? (
             <>
-              {/* Plain-Language Explanation + Audio Bonus */}
               <div className="rounded-2xl bg-[#f5f5f7] p-5 space-y-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="text-xs font-semibold text-[#1d1d1f] uppercase tracking-wide">
@@ -558,7 +671,10 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                   Baseline: {formatInr(forecast.baseline_price)} vs NIFTY 50 {forecast.benchmark_baseline?.toLocaleString('en-IN') || '—'} · Horizon End: {forecast.horizon_end?.slice(0, 10)}
                 </span>
                 <span>
-                  Calibration: {forecastData?.calibration?.calibrated ? `Brier ${forecastData.calibration.meanBrier}` : 'Not enough resolved forecasts'}
+                  Memory: {forecast.judge_reasoning?.memory_records_consulted ?? 0} prior · Calibration:{' '}
+                  {evaluationData?.calibrated
+                    ? `Brier ${evaluationData.meanBrierScore}`
+                    : `${evaluationData?.resolvedCount ?? 0} resolved (uncalibrated)`}
                 </span>
               </div>
 
@@ -588,37 +704,31 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
             </>
           ) : (
             <p className="text-sm text-[#6e6e73] py-6">
-              Click <strong>Run 4-Agent + Judge Pipeline</strong> to generate the multi-agent debate, cited forecast commitment, and deterministic paper risk evaluation.
+              Click <strong>Run 6-Analyst + Debate Pipeline</strong> to run all 6 independent analysts, the 2-round Bull vs Bear debate, Debate Moderator audit, Research Judge commitment, and paper portfolio risk limits.
             </p>
           )}
         </div>
 
-        {/* 3. DETERMINISTIC PYTHON QUANT & PAPER PORTFOLIO RISK CARD */}
+        {/* 3. DETERMINISTIC QUANT & PAPER PORTFOLIO RISK CARD */}
         <div className="lg:col-span-5 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-5">
           <div>
             <p className="text-xs font-semibold text-[#0071e3] uppercase">Deterministic Quant & Paper Portfolio</p>
-            <h2 className="text-base font-semibold text-[#1d1d1f] mt-1">Python Risk Limits & Stress Test</h2>
+            <h2 className="text-base font-semibold text-[#1d1d1f] mt-1">Risk Limits & Adverse Stress Test</h2>
           </div>
 
           {analytics?.metrics && (
             <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
               <div className="rounded-2xl bg-[#f5f5f7] p-3">
                 <span className="text-[#86868b] block">20D Return</span>
-                <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
-                  {analytics.metrics.return20d?.sufficient ? `${(analytics.metrics.return20d.value * 100).toFixed(2)}%` : 'Insufficient'}
-                </span>
+                <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.ret20}</span>
               </div>
               <div className="rounded-2xl bg-[#f5f5f7] p-3">
                 <span className="text-[#86868b] block">Wilder RSI-14</span>
-                <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
-                  {analytics.metrics.rsi14?.sufficient ? analytics.metrics.rsi14.value : 'Insufficient'}
-                </span>
+                <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.rsi14}</span>
               </div>
               <div className="rounded-2xl bg-[#f5f5f7] p-3">
                 <span className="text-[#86868b] block">20D Vol</span>
-                <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
-                  {analytics.metrics.volatility20d?.sufficient ? `${(analytics.metrics.volatility20d.value * 100).toFixed(1)}%` : 'Insufficient'}
-                </span>
+                <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.vol20}</span>
               </div>
             </div>
           )}
@@ -671,25 +781,108 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         </div>
       </div>
 
-      {/* 4. FOUR INDEPENDENT ANALYST DEBATE CARDS (CLAIM-LEVEL CITATIONS) */}
-      {debate.length > 0 && (
+      {/* 4. ROUND 1 & 2 BULL VS BEAR DEBATE + DEBATE MODERATOR SYNTHESIS */}
+      {(bullReport || bearReport || debateRecord) && (
+        <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-[#0071e3] uppercase">2-Round Adversarial Debate & Moderator Audit</p>
+              <h2 className="text-lg font-semibold tracking-[-0.02em] text-[#1d1d1f] mt-0.5">
+                Bull vs Bear Theses, Rebuttals & Moderator Consensus
+              </h2>
+            </div>
+            <span className="text-xs text-[#6e6e73] tabular-nums">
+              Rounds: {debateRecord?.roundsCompleted ?? 2} · Disputed: {debateRecord?.disputedClaims?.length ?? 0} · Unsupported: {debateRecord?.unsupportedClaims?.length ?? 0}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {bullReport && (
+              <div className="rounded-2xl border border-[#16a34a]/20 bg-[#16a34a]/[0.03] p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-[#16a34a]">Bull Researcher (Round 1)</span>
+                  <span className="text-xs text-[#6e6e73] tabular-nums">Conf: {(Number(bullReport.confidence || 0) * 100).toFixed(0)}%</span>
+                </div>
+                <p className="text-xs leading-relaxed text-[#1d1d1f]">{bullReport.summary}</p>
+                {debateRecord?.bullRebuttal?.response && (
+                  <div className="rounded-xl bg-white p-3 text-xs space-y-1 border border-black/[0.04]">
+                    <span className="font-semibold text-[#1d1d1f] block">Round 2 Rebuttal</span>
+                    <p className="text-[#6e6e73] leading-relaxed">{debateRecord.bullRebuttal.response}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {bearReport && (
+              <div className="rounded-2xl border border-[#dc2626]/20 bg-[#dc2626]/[0.03] p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-[#dc2626]">Bear Researcher (Round 1)</span>
+                  <span className="text-xs text-[#6e6e73] tabular-nums">Conf: {(Number(bearReport.confidence || 0) * 100).toFixed(0)}%</span>
+                </div>
+                <p className="text-xs leading-relaxed text-[#1d1d1f]">{bearReport.summary}</p>
+                {debateRecord?.bearRebuttal?.response && (
+                  <div className="rounded-xl bg-white p-3 text-xs space-y-1 border border-black/[0.04]">
+                    <span className="font-semibold text-[#1d1d1f] block">Round 2 Rebuttal</span>
+                    <p className="text-[#6e6e73] leading-relaxed">{debateRecord.bearRebuttal.response}</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {debateRecord && (
+            <div className="rounded-2xl bg-[#f5f5f7] p-5 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[#1d1d1f]">Debate Moderator Summary</span>
+              </div>
+              <p className="text-[#1d1d1f] leading-relaxed">{debateRecord.moderatorSummary}</p>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+                <div>
+                  <span className="font-semibold text-[#1d1d1f] block mb-1">Shared Conclusions</span>
+                  {(debateRecord.sharedConclusions || []).map((c) => (
+                    <p key={c} className="text-[#6e6e73]">• {c}</p>
+                  ))}
+                </div>
+                <div>
+                  <span className="font-semibold text-[#1d1d1f] block mb-1">Disputed Claims</span>
+                  {(debateRecord.disputedClaims || []).length === 0 ? (
+                    <p className="text-[#86868b]">No major disagreements remaining.</p>
+                  ) : (
+                    (debateRecord.disputedClaims || []).map((d, idx) => (
+                      <p key={idx} className="text-[#6e6e73]">
+                        • <strong className="text-[#1d1d1f]">{d.topic}:</strong> {d.bullPosition} vs {d.bearPosition}
+                      </p>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 5. SIX INDEPENDENT ANALYST CARDS (CLAIM-LEVEL CITATIONS) */}
+      {analystReports.length > 0 && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold tracking-[-0.02em] text-[#1d1d1f]">
-              4-Agent Structured Debate & Citations
+              6 Independent Analyst Desk Reports ({analystReports.length})
             </h2>
             <span className="text-xs text-[#6e6e73]">Click any evidence chip to inspect source record & trust status</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {debate.map((rep) => (
+            {analystReports.map((rep) => (
               <div key={rep.agent_name} className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-base font-semibold text-[#1d1d1f]">
                       {AGENT_LABELS[rep.agent_name] || rep.agent_name}
                     </h3>
-                    <p className="text-xs text-[#86868b] tabular-nums">Confidence: {(Number(rep.confidence || 0) * 100).toFixed(0)}%</p>
+                    <p className="text-xs text-[#86868b] tabular-nums">
+                      Confidence: {(Number(rep.confidence || 0) * 100).toFixed(0)}% · {rep.model_name || 'gemini'}
+                    </p>
                   </div>
                   <span className={cn('px-3 py-1 rounded-full text-xs font-semibold uppercase', STANCE_STYLE[rep.stance] || 'bg-[#f5f5f7]')}>
                     {rep.stance}
@@ -740,7 +933,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         </div>
       )}
 
-      {/* 5. LIVE JUDGE FEED + MARKET SHOCK TESTING MODE */}
+      {/* 6. LIVE JUDGE FEED + MARKET SHOCK TESTING MODE */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <form onSubmit={handleAddFeedAndRun} className="lg:col-span-5 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-4">
           <div className="flex items-center gap-2">
@@ -748,7 +941,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
             <h2 className="text-base font-semibold text-[#1d1d1f]">Live Judge Feed Injection ({symbol})</h2>
           </div>
           <p className="text-xs text-[#6e6e73]">
-            Add a custom URL or text item to the live evidence vault and rerun the 4-agent + Judge pipeline immediately.
+            Add a custom URL or text item to the live evidence vault and rerun the 6-analyst + debate pipeline immediately.
           </p>
 
           <Input
@@ -839,7 +1032,6 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
             </div>
           )}
 
-          {/* Evidence Vault Quick Strip */}
           {evidence.length > 0 && (
             <div className="pt-2 border-t border-black/[0.06] space-y-2">
               <p className="text-[11px] font-semibold text-[#86868b] uppercase">
@@ -870,13 +1062,13 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         </div>
       </div>
 
-      {/* 6. GUARDRAILS & EDUCATION DISCLAIMER */}
+      {/* 7. GUARDRAILS & EDUCATION DISCLAIMER */}
       <div className="rounded-2xl bg-white p-5 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#6e6e73]">
         <span>
-          <strong className="text-[#1d1d1f]">Research & Educational Simulation Only:</strong> Paper portfolio only—no real orders, no broker keys, no promised returns.
+          <strong className="text-[#1d1d1f]">Research & Educational Simulation Only:</strong> Paper portfolio only—no real orders, no broker keys, no promised returns, not SEBI investment advice.
         </span>
         <div className="flex items-center gap-3 shrink-0 tabular-nums">
-          <span className="text-[#86868b]">NSE MCP + Yahoo Fallback + Gemini Cascade</span>
+          <span className="text-[#86868b]">NSE MCP + Bhavcopy + Yahoo + Gemini</span>
           <button
             type="button"
             onClick={() => setAuditModalOpen(true)}

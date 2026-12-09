@@ -70,4 +70,29 @@ export const pulseApi = {
   analyze: (payload) =>
     request('/api/analyze', { method: 'POST', body: JSON.stringify(payload) }),
   searchInstruments: (q) => request(`/api/instruments/search?q=${encodeURIComponent(q || '')}`),
+
+  // Multi-Agent v2 Research & Debate Desk APIs
+  getInstrumentOverview: (symbol) =>
+    request(`/api/instruments/${encodeURIComponent(symbol)}/overview`),
+  getInstrumentMemory: (symbol, limit = 5) =>
+    request(`/api/instruments/${encodeURIComponent(symbol)}/memory?limit=${limit}`),
+  getFeed: () => request('/api/feed'),
+  addFeedItem: (payload) =>
+    request('/api/feed/items', { method: 'POST', body: JSON.stringify(payload) }),
+  startResearchRun: (payload) =>
+    request('/api/analysis/run', { method: 'POST', body: JSON.stringify(payload) }),
+  resumeRun: (runId, payload = {}) =>
+    request(`/api/runs/${encodeURIComponent(runId)}/resume`, { method: 'POST', body: JSON.stringify(payload) }),
+  getRun: (runId) => request(`/api/runs/${encodeURIComponent(runId)}`),
+  getRunStages: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/stages`),
+  getRunEvidence: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/evidence`),
+  getRunDebate: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/debate`),
+  getRunForecast: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/forecast`),
+  getRunRisk: (runId) => request(`/api/runs/${encodeURIComponent(runId)}/risk`),
+  getForecastEvaluation: () => request('/api/forecasts/evaluation'),
+  getPaperPortfolio: () => request('/api/portfolio/paper'),
+  getShocks: () => request('/api/shocks'),
+  runShock: (shockId, payload = {}) =>
+    request(`/api/shocks/${encodeURIComponent(shockId)}/run`, { method: 'POST', body: JSON.stringify(payload) }),
+  getAudit: (runId) => request(`/api/audit/${encodeURIComponent(runId)}`),
 };

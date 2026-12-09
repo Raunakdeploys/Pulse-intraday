@@ -34,14 +34,14 @@ export function createAiClient() {
 }
 
 function buildDefaultInvokeModelFn(aiClient) {
-  return async ({ modelName, contents, systemInstruction, schema }) => {
+  return async ({ modelName, contents, systemInstruction, schema, thinkingLevel = null }) => {
     const config = {
       systemInstruction,
       responseMimeType: 'application/json',
       responseSchema: schema,
     };
     if (modelName.includes('gemini-4') || modelName.includes('gemini-3')) {
-      config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      config.thinkingConfig = { thinkingLevel: thinkingLevel || ThinkingLevel.LOW };
     }
     const response = await aiClient.models.generateContent({
       model: modelName,
@@ -287,9 +287,11 @@ function buildFailedReport({ agent, roleGroup, errorMessage, modelName, promptVe
 }
 
 function resolveInvokeFn(invokeModelFn, aiClient) {
-  if (typeof invokeModelFn === 'function') return invokeModelFn;
+  if (typeof invokeModelFn === 'function') {
+    return { invokeFn: invokeModelFn, isLiveClient: false };
+  }
   const client = aiClient || createAiClient();
-  return buildDefaultInvokeModelFn(client);
+  return { invokeFn: buildDefaultInvokeModelFn(client), isLiveClient: true };
 }
 
 /**
@@ -301,7 +303,7 @@ export async function runIndependentAnalysts({
   invokeModelFn = null,
   aiClient = null,
 }) {
-  const invokeFn = resolveInvokeFn(invokeModelFn, aiClient);
+  const { invokeFn, isLiveClient } = resolveInvokeFn(invokeModelFn, aiClient);
   const { primaryModel, fallbackModel, promptVersion } = getModelConfig();
   const evidenceMap = buildEvidenceMap(evidencePacket.evidenceItems);
   const allowedEvidenceIds = new Set(evidenceMap.keys());
@@ -340,6 +342,8 @@ ${JSON.stringify(untrustedEvidence, null, 2)}
         contents,
         systemInstruction,
         schema: ANALYST_RESPONSE_SCHEMA,
+        thinkingLevel: ThinkingLevel.LOW,
+        useQuotaCooldown: isLiveClient,
         allowedEvidenceIds,
       });
 
@@ -416,7 +420,7 @@ export async function runBullBearResearch({
   invokeModelFn = null,
   aiClient = null,
 }) {
-  const invokeFn = resolveInvokeFn(invokeModelFn, aiClient);
+  const { invokeFn, isLiveClient } = resolveInvokeFn(invokeModelFn, aiClient);
   const { primaryModel, fallbackModel, promptVersion } = getModelConfig();
   const evidenceMap = buildEvidenceMap(evidencePacket.evidenceItems);
   const allowedEvidenceIds = new Set(evidenceMap.keys());
@@ -473,6 +477,8 @@ ${JSON.stringify(untrustedEvidence, null, 2)}
         contents,
         systemInstruction,
         schema: ANALYST_RESPONSE_SCHEMA,
+        thinkingLevel: ThinkingLevel.MEDIUM,
+        useQuotaCooldown: isLiveClient,
         allowedEvidenceIds,
       });
 
@@ -534,7 +540,7 @@ export async function runDebateRoundAndModerator({
   invokeModelFn = null,
   aiClient = null,
 }) {
-  const invokeFn = resolveInvokeFn(invokeModelFn, aiClient);
+  const { invokeFn, isLiveClient } = resolveInvokeFn(invokeModelFn, aiClient);
   const { primaryModel, fallbackModel } = getModelConfig();
   const evidenceMap = buildEvidenceMap(evidencePacket.evidenceItems);
   const allowedEvidenceIds = new Set(evidenceMap.keys());
@@ -580,6 +586,8 @@ ${JSON.stringify(untrustedEvidence, null, 2)}
         contents,
         systemInstruction,
         schema: REBUTTAL_RESPONSE_SCHEMA,
+        thinkingLevel: ThinkingLevel.LOW,
+        useQuotaCooldown: isLiveClient,
         allowedEvidenceIds,
       });
       return {
@@ -628,6 +636,8 @@ Analyst Reports Context: ${JSON.stringify(analystReports.map((r) => ({ agent: r.
     contents: moderatorContents,
     systemInstruction: moderatorSystemInstruction,
     schema: DEBATE_MODERATOR_SCHEMA,
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    useQuotaCooldown: isLiveClient,
     allowedEvidenceIds,
   });
 
@@ -661,7 +671,7 @@ export async function runResearchJudge({
   invokeModelFn = null,
   aiClient = null,
 }) {
-  const invokeFn = resolveInvokeFn(invokeModelFn, aiClient);
+  const { invokeFn, isLiveClient } = resolveInvokeFn(invokeModelFn, aiClient);
   const { primaryModel, fallbackModel, promptVersion } = getModelConfig();
   const evidenceItems = evidencePacket.evidenceItems || [];
   const evidenceMap = buildEvidenceMap(evidenceItems);
@@ -716,6 +726,8 @@ ${JSON.stringify(untrustedEvidence, null, 2)}
     contents: judgePrompt,
     systemInstruction: judgeSystemInstruction,
     schema: JUDGE_RESPONSE_SCHEMA,
+    thinkingLevel: ThinkingLevel.MEDIUM,
+    useQuotaCooldown: isLiveClient,
     allowedEvidenceIds,
   });
 

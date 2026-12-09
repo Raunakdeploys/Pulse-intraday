@@ -1,3 +1,6 @@
+const modelCooldowns = new Map();
+const COOLDOWN_TTL_MS = 5 * 60 * 1000;
+
 export function getModelTimeoutMs(defaultMs = 35000) {
   const raw = Number.parseInt(process.env.MODEL_TIMEOUT_MS || '', 10);
   if (Number.isFinite(raw) && raw >= 100 && raw <= 120000) {
@@ -9,6 +12,28 @@ export function getModelTimeoutMs(defaultMs = 35000) {
 export function isTransientModelError(err) {
   const msg = String(err?.message || err || '');
   return /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|timeout|ECONNRESET|ETIMEDOUT/i.test(msg);
+}
+
+export function isNonRetryableQuotaOrMissingError(err) {
+  const msg = String(err?.message || err || '');
+  return (
+    /404|NOT_FOUND|no longer available|not found for API version/i.test(msg) ||
+    /GenerateRequestsPerDay|PerDayPerProject|quota exceeded|limit:\s*0/i.test(msg)
+  );
+}
+
+export function isModelOnCooldown(modelName) {
+  const until = modelCooldowns.get(modelName);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    modelCooldowns.delete(modelName);
+    return false;
+  }
+  return true;
+}
+
+export function markModelCooldown(modelName, ttlMs = COOLDOWN_TTL_MS) {
+  modelCooldowns.set(modelName, Date.now() + ttlMs);
 }
 
 export async function withTimeout(promiseFactory, timeoutMs, label = 'operation') {
@@ -37,6 +62,8 @@ export async function executeStructuredCallWithRetry({
   contents,
   systemInstruction,
   schema,
+  thinkingLevel = null,
+  useQuotaCooldown = false,
   timeoutMs = getModelTimeoutMs(),
   maxTransientRetries = 2,
   retryDelayBaseMs = 700,
@@ -50,6 +77,7 @@ export async function executeStructuredCallWithRetry({
           contents: promptContents,
           systemInstruction,
           schema,
+          thinkingLevel,
         }),
       timeoutMs,
       `model ${modelName}`
@@ -63,6 +91,10 @@ export async function executeStructuredCallWithRetry({
         return await callOnce(modelName, promptContents);
       } catch (err) {
         lastErr = err;
+        if (useQuotaCooldown && isNonRetryableQuotaOrMissingError(err)) {
+          markModelCooldown(modelName);
+          throw err;
+        }
         if (attempt < retries && isTransientModelError(err)) {
           const jitter = Math.floor(Math.random() * 200);
           const delayMs = retryDelayBaseMs * Math.pow(2, attempt) + jitter;
@@ -77,14 +109,20 @@ export async function executeStructuredCallWithRetry({
 
   let usedModel = primaryModel;
   let result;
-  try {
-    result = await callWithTransientRetries(primaryModel, contents, maxTransientRetries);
-  } catch (primaryErr) {
-    if (fallbackModel && fallbackModel !== primaryModel) {
-      usedModel = fallbackModel;
-      result = await callWithTransientRetries(fallbackModel, contents, Math.min(1, maxTransientRetries));
-    } else {
-      throw primaryErr;
+
+  if (useQuotaCooldown && fallbackModel && fallbackModel !== primaryModel && isModelOnCooldown(primaryModel)) {
+    usedModel = fallbackModel;
+    result = await callWithTransientRetries(fallbackModel, contents, Math.min(1, maxTransientRetries));
+  } else {
+    try {
+      result = await callWithTransientRetries(primaryModel, contents, maxTransientRetries);
+    } catch (primaryErr) {
+      if (fallbackModel && fallbackModel !== primaryModel) {
+        usedModel = fallbackModel;
+        result = await callWithTransientRetries(fallbackModel, contents, Math.min(1, maxTransientRetries));
+      } else {
+        throw primaryErr;
+      }
     }
   }
 

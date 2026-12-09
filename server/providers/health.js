@@ -4,9 +4,13 @@ import { isPermissionApprovedForPublic } from './policy.js';
  * Reusable Provider Health module combining live adapter circuit-breaker statuses,
  * permission-tier public redistribution checks, and SQLite dataset staleness alerts.
  */
-export function getDetailedProviderHealth(registry, db = null) {
-  const policy = registry.getPolicy();
-  const providers = registry.getHealthStatus();
+export function getDetailedProviderHealth(registryOrAdapter, db = null) {
+  const policy = typeof registryOrAdapter?.getPolicy === 'function'
+    ? registryOrAdapter.getPolicy()
+    : { appMode: 'public', isPublicDeployment: true, marketDataMode: 'demo', publicLiveMarketData: false, allowSyntheticData: true };
+  const providers = typeof registryOrAdapter?.getHealthStatus === 'function'
+    ? registryOrAdapter.getHealthStatus()
+    : [];
 
   const healthyCount = providers.filter((p) => p.enabled && p.state === 'healthy').length;
   const degradedCount = providers.filter((p) => p.enabled && p.state === 'degraded').length;

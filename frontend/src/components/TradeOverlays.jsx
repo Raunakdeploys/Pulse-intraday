@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
+import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import { cn, formatInr, formatSignedPct } from '@/lib/utils';
 
 const SETUPS = ['ORB Breakout', 'VWAP Pullback', 'Gap & Go', 'Mean Reversion', 'Range Reclaim', 'Momentum Scalp'];
@@ -231,11 +232,11 @@ export function LogTradeModal({ open, onClose, onCreate }) {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">NSE Symbol</label>
-            <Input
+            <SymbolSearchInput
               required
-              placeholder="RELIANCE"
+              placeholder="RELIANCE, INFY, TRENT…"
               value={symbol}
-              onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+              onChange={setSymbol}
             />
           </div>
           <div>

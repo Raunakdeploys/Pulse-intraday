@@ -1,3 +1,11 @@
+function unwrapNum(val) {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (val && typeof val === 'object' && val.sufficient && typeof val.value === 'number' && Number.isFinite(val.value)) {
+    return val.value;
+  }
+  return null;
+}
+
 export function runTechnicalReviewSkill(input = {}) {
   const { analytics = null } = input;
   const metrics = analytics?.metrics || {};
@@ -12,6 +20,45 @@ export function runTechnicalReviewSkill(input = {}) {
     limitations.push(...analytics.corporateActionWarnings);
   }
 
+  const ret20Raw = unwrapNum(metrics.return20d);
+  const ret60Raw = unwrapNum(metrics.return60d);
+  const vol20Raw = unwrapNum(metrics.volatility20d);
+
+  const return20dPct =
+    metrics.return20dPct ??
+    metrics.returnsPct?.['20d'] ??
+    (ret20Raw !== null ? Number((ret20Raw * 100).toFixed(2)) : null);
+  const return60dPct =
+    metrics.return60dPct ??
+    metrics.returnsPct?.['60d'] ??
+    (ret60Raw !== null ? Number((ret60Raw * 100).toFixed(2)) : null);
+  const annualizedVol20dPct =
+    metrics.annualizedVol20dPct ??
+    metrics.annualizedVolatility20dPct ??
+    (vol20Raw !== null ? Number((vol20Raw * 100).toFixed(2)) : null);
+
+  const sma20 =
+    typeof metrics.sma20 === 'number'
+      ? metrics.sma20
+      : metrics.sma20?.sufficient
+        ? metrics.sma20?.value?.sma ?? null
+        : null;
+  const sma50 =
+    typeof metrics.sma50 === 'number'
+      ? metrics.sma50
+      : metrics.sma50?.sufficient
+        ? metrics.sma50?.value?.sma ?? null
+        : null;
+  const rsi14 = unwrapNum(metrics.rsi14);
+  const volumeAnomalyRatio =
+    metrics.volumeAnomalyRatio ??
+    (metrics.volumeVs20d?.sufficient ? metrics.volumeVs20d?.value?.ratio ?? null : null);
+  const maxDrawdownPct =
+    metrics.maxDrawdownPct ??
+    (metrics.maxDrawdown?.sufficient && typeof metrics.maxDrawdown?.value?.drawdown === 'number'
+      ? Number((metrics.maxDrawdown.value.drawdown * 100).toFixed(2))
+      : null);
+
   return {
     skill: 'technical_review',
     sufficient: Boolean(analytics?.dataSufficient),
@@ -19,15 +66,15 @@ export function runTechnicalReviewSkill(input = {}) {
     data: {
       observationCount: analytics?.observationCount ?? 0,
       dataSufficient: Boolean(analytics?.dataSufficient),
-      return20dPct: metrics.return20dPct ?? null,
-      return60dPct: metrics.return60dPct ?? null,
-      annualizedVol20dPct: metrics.annualizedVol20dPct ?? null,
+      return20dPct,
+      return60dPct,
+      annualizedVol20dPct,
       dailyVol20d: analytics?.dailyVol20d ?? null,
-      sma20: metrics.sma20 ?? null,
-      sma50: metrics.sma50 ?? null,
-      rsi14: metrics.rsi14 ?? null,
-      volumeAnomalyRatio: metrics.volumeAnomalyRatio ?? null,
-      maxDrawdownPct: metrics.maxDrawdownPct ?? null,
+      sma20,
+      sma50,
+      rsi14,
+      volumeAnomalyRatio,
+      maxDrawdownPct,
     },
     metricNames: [
       'return20dPct',

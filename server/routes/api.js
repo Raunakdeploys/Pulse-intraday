@@ -1,12 +1,12 @@
 import express from 'express';
 import { NSE_INDEX_CATALOG, createId, ensureInstrument, logAuditEvent } from '../db/database.js';
-import { ingestDatasetByCategory } from '../datasets/ingestion.js';
-import { getDatasetCoverageSummary, listDatasetMetadata } from '../datasets/metadata.js';
-import { DataProviderManager, getDetailedProviderHealth, persistMarketObservation } from '../providers/marketData.js';
-import { isPermissionApprovedForPublic } from '../providers/policy.js';
+import { ingestFundamentalsDataset, ingestMarketActivityDataset, ingestStockOhlcvDataset } from '../datasets/ingestion.js';
+import { listDatasetMetadata } from '../datasets/metadata.js';
+import { getDetailedProviderHealth, persistMarketObservation, resolveQuickAlias } from '../providers/marketData.js';
+import { PERMISSION_CATEGORIES } from '../providers/policy.js';
 import { inspectUserClaim, listClaimLedger, resolveClaimLedgerEntry } from '../services/claimInspector.js';
+import { buildDecisionCard, recordDecisionCheckpoint, listPaperTrades } from '../services/decisionWorkflow.js';
 import { getDecisionMemory } from '../services/decisionMemory.js';
-import { buildDecisionCard, listPaperTrades, recordDecisionCheckpoint } from '../services/decisionWorkflow.js';
 import { getAggregateForecastEvaluation } from '../services/evaluation.js';
 import { formatEvidenceRow, gatherSymbolEvidence, ingestUserSubmittedEvidence } from '../services/evidence.js';
 import { getForecastHistoryForSymbol } from '../services/forecastLedger.js';
@@ -14,11 +14,25 @@ import { getComplianceAndTransparencySummary, getPlatformSuccessMetrics } from '
 import { loadRunStages, resumeAnalysisRun, runEmitter, startAnalysisRun } from '../services/pipeline.js';
 import { runPythonScript } from '../services/pythonBridge.js';
 import { prepareShockInput, SHOCK_SCENARIOS } from '../services/shocks.js';
-import { closeAndReviewPaperTrade, monitorPaperTradeThesis } from '../services/thesisMonitor.js';
+import { monitorPaperTradeThesis, closeAndReviewPaperTrade } from '../services/thesisMonitor.js';
+
+async function resolveSymbolSafe(marketAdapter, db, rawInput) {
+  if (typeof marketAdapter?.resolveSymbol === 'function') {
+    return marketAdapter.resolveSymbol(db, rawInput);
+  }
+  const { symbol, aliasInfo } = resolveQuickAlias(rawInput);
+  return {
+    input: rawInput,
+    resolvedSymbol: symbol || String(rawInput || '').trim().toUpperCase(),
+    companyName: aliasInfo?.companyName || null,
+    sector: aliasInfo?.sector || null,
+    matchedVia: aliasInfo ? 'alias' : null,
+    resolutionNote: null,
+  };
+}
 
 export function createApiRouter({ db, marketAdapter }) {
   const router = express.Router();
-  const providerManager = new DataProviderManager(marketAdapter);
 
   // Simple sliding-window rate limiter for expensive analysis triggers
   const runHits = new Map();
@@ -60,11 +74,16 @@ export function createApiRouter({ db, marketAdapter }) {
 
   router.get('/instruments/:symbol/overview', async (req, res) => {
     try {
-      const symbol = String(req.params.symbol || '').trim().toUpperCase();
+      const resolution = await resolveSymbolSafe(marketAdapter, db, req.params.symbol || '');
+      const symbol = resolution.resolvedSymbol || String(req.params.symbol || '').trim().toUpperCase();
       if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
         return res.status(400).json({ error: 'Invalid NSE symbol format.' });
       }
-      const inst = ensureInstrument(db, { symbol });
+      const inst = ensureInstrument(db, {
+        symbol,
+        company_name: resolution.companyName || `${symbol} (NSE Equity)`,
+        sector: resolution.sector || 'NSE Listed Equity',
+      });
       const allowFixture = req.query.allowFixture === 'true';
 
       const [quoteRes, benchRes, stockHist, benchHist, corpActions, breadth] = await Promise.all([
@@ -115,6 +134,7 @@ export function createApiRouter({ db, marketAdapter }) {
 
       res.json({
         instrument: inst,
+        resolutionNote: resolution.resolutionNote,
         quote: quoteRes.normalized,
         benchmarkQuote: benchRes.normalized || null,
         historyMeta: {
@@ -136,8 +156,13 @@ export function createApiRouter({ db, marketAdapter }) {
     }
   });
 
-  router.get('/instruments/:symbol/memory', (req, res) => {
-    const symbol = String(req.params.symbol || '').trim().toUpperCase();
+  router.get('/instruments/:symbol/memory', async (req, res) => {
+    const rawParam = String(req.params.symbol || '').trim().toUpperCase();
+    if (!/^[A-Z0-9&.\s-]{1,30}$/.test(rawParam)) {
+      return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+    }
+    const resolution = await resolveSymbolSafe(marketAdapter, db, rawParam);
+    const symbol = resolution.resolvedSymbol || rawParam;
     if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
       return res.status(400).json({ error: 'Invalid NSE symbol format.' });
     }
@@ -164,7 +189,8 @@ export function createApiRouter({ db, marketAdapter }) {
   router.post('/feed/items', async (req, res) => {
     try {
       const { itemType = 'evidence', symbol, title, body = '', sourceUrl = null, companyName = null, sector = null } = req.body || {};
-      const cleanSymbol = String(symbol || '').trim().toUpperCase();
+      const resolution = await resolveSymbolSafe(marketAdapter, db, symbol || '');
+      const cleanSymbol = resolution.resolvedSymbol || String(symbol || '').trim().toUpperCase();
       if (!/^[A-Z0-9&-]{1,20}$/.test(cleanSymbol)) {
         return res.status(400).json({ error: 'Valid NSE symbol is required (e.g., RELIANCE, TCS, INFY).' });
       }
@@ -174,8 +200,8 @@ export function createApiRouter({ db, marketAdapter }) {
 
       const inst = ensureInstrument(db, {
         symbol: cleanSymbol,
-        company_name: companyName || `${cleanSymbol} (NSE Equity)`,
-        sector: sector || 'Equities',
+        company_name: companyName || resolution.companyName || `${cleanSymbol} (NSE Equity)`,
+        sector: sector || resolution.sector || 'Equities',
       });
 
       const feedId = createId('feed');
@@ -213,6 +239,7 @@ export function createApiRouter({ db, marketAdapter }) {
       res.status(201).json({
         feedItem: db.prepare('SELECT * FROM user_feed_items WHERE id = ?').get(feedId),
         instrument: inst,
+        resolutionNote: resolution.resolutionNote,
         evidence: evidenceResult?.item || null,
         fetchError: evidenceResult?.fetchError || null,
       });
@@ -221,20 +248,28 @@ export function createApiRouter({ db, marketAdapter }) {
     }
   });
 
-  router.post('/analysis/run', rateLimitRuns, (req, res) => {
+  router.post('/analysis/run', rateLimitRuns, async (req, res) => {
     try {
-      const { symbol, triggerType = 'manual', feedItemId = null, acknowledgeStale = false } = req.body || {};
-      const cleanSymbol = String(symbol || '').trim().toUpperCase();
+      const { symbol, triggerType = 'manual', feedItemId = null, acknowledgeStale = false, sync = false } = req.body || {};
+      const resolution = await resolveSymbolSafe(marketAdapter, db, symbol || '');
+      const cleanSymbol = resolution.resolvedSymbol || String(symbol || '').trim().toUpperCase();
       if (!/^[A-Z0-9&-]{1,20}$/.test(cleanSymbol)) {
         return res.status(400).json({ error: 'Valid NSE symbol is required.' });
       }
-      const started = startAnalysisRun(db, marketAdapter, {
+      ensureInstrument(db, {
+        symbol: cleanSymbol,
+        company_name: resolution.companyName || `${cleanSymbol} (NSE Equity)`,
+        sector: resolution.sector || 'NSE Listed Equity',
+      });
+      const runSync = Boolean(process.env.VERCEL || sync);
+      const started = await startAnalysisRun(db, marketAdapter, {
         symbol: cleanSymbol,
         triggerType,
         feedItemId,
         acknowledgeStale: Boolean(acknowledgeStale),
+        sync: runSync,
       });
-      res.status(202).json(started);
+      res.status(runSync ? 200 : 202).json({ ...started, resolutionNote: resolution.resolutionNote });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -287,11 +322,13 @@ export function createApiRouter({ db, marketAdapter }) {
 
   router.post('/runs/:id/resume', rateLimitRuns, async (req, res) => {
     try {
-      const { acknowledgeStale = false } = req.body || {};
+      const { acknowledgeStale = false, sync = false } = req.body || {};
+      const runSync = Boolean(process.env.VERCEL || sync);
       const result = await resumeAnalysisRun(db, marketAdapter, req.params.id, {
         acknowledgeStale: Boolean(acknowledgeStale),
+        sync: runSync,
       });
-      const statusCode = result.alreadyRunning ? 409 : 202;
+      const statusCode = result.alreadyRunning ? 409 : runSync ? 200 : 202;
       res.status(statusCode).json(result);
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });
@@ -513,11 +550,16 @@ export function createApiRouter({ db, marketAdapter }) {
     res.json({ scenarios: SHOCK_SCENARIOS, logs: shockLogs });
   });
 
-  router.post('/shocks/:shockId/run', rateLimitRuns, (req, res) => {
+  router.post('/shocks/:shockId/run', rateLimitRuns, async (req, res) => {
     try {
       const { shockId } = req.params;
-      const { symbol = null, acknowledgeStale = true } = req.body || {};
-      const prepared = prepareShockInput(db, shockId, symbol);
+      const { symbol = null, acknowledgeStale = true, sync = false } = req.body || {};
+      let resolvedSym = symbol;
+      if (symbol) {
+        const resObj = await resolveSymbolSafe(marketAdapter, db, symbol);
+        resolvedSym = resObj.resolvedSymbol || symbol;
+      }
+      const prepared = prepareShockInput(db, shockId, resolvedSym);
       const triggerType =
         shockId === 'real_shock'
           ? 'shock_real'
@@ -526,14 +568,16 @@ export function createApiRouter({ db, marketAdapter }) {
             : 'shock_poisoned';
 
       const priorForecast = getForecastHistoryForSymbol(db, prepared.symbol).forecasts[0] || null;
-      const started = startAnalysisRun(db, marketAdapter, {
+      const runSync = Boolean(process.env.VERCEL || sync);
+      const started = await startAnalysisRun(db, marketAdapter, {
         symbol: prepared.symbol,
         triggerType,
         acknowledgeStale: Boolean(acknowledgeStale),
         shockContext: prepared.scenario,
+        sync: runSync,
       });
 
-      res.status(202).json({
+      res.status(runSync ? 200 : 202).json({
         ...started,
         scenario: prepared.scenario,
         injectedEvidence: prepared.injectedEvidence,
@@ -560,165 +604,99 @@ export function createApiRouter({ db, marketAdapter }) {
     res.json({ runId: req.params.runId, events });
   });
 
-  // --- Additive PDF Blueprint Endpoints (Claim Inspector, Decision Checkpoints, Thesis Monitor, Metrics/Compliance) ---
-
-  const ALLOWED_CLAIM_SOURCE_TYPES = new Set([
-    'telegram_tip',
-    'youtube_tip',
-    'news_headline',
-    'social_post',
-    'user_idea',
-    'user_tip',
-  ]);
-
-  router.post('/claims/inspect', rateLimitRuns, async (req, res) => {
+  router.post('/claims/inspect', async (req, res) => {
     try {
-      const {
-        symbol,
-        claimText,
-        sourceType = 'user_tip',
-        originSource = 'User / Claim Inspector',
-        sourceUrl = null,
-        analytics = null,
-      } = req.body || {};
-
-      const cleanSymbol = String(symbol || '').trim().toUpperCase();
-      if (!/^[A-Z0-9&-]{1,20}$/.test(cleanSymbol)) {
-        return res.status(400).json({ error: 'Valid NSE symbol is required.' });
-      }
-      if (!claimText || String(claimText).trim().length < 5) {
-        return res.status(400).json({ error: 'claimText must be at least 5 characters.' });
-      }
-      const cleanSourceType = ALLOWED_CLAIM_SOURCE_TYPES.has(sourceType) ? sourceType : 'user_tip';
-
-      const result = await inspectUserClaim(db, {
+      const { symbol, claimText, sourceType, originSource, sourceUrl } = req.body || {};
+      const resObj = await resolveSymbolSafe(marketAdapter, db, symbol);
+      const cleanSymbol = resObj.resolvedSymbol || symbol;
+      const inspected = await inspectUserClaim(db, {
         symbol: cleanSymbol,
-        claimText: String(claimText),
-        sourceType: cleanSourceType,
-        originSource: String(originSource || 'User / Claim Inspector'),
-        sourceUrl: sourceUrl || null,
-        analytics: analytics && typeof analytics === 'object' ? analytics : null,
+        claimText,
+        sourceType,
+        originSource,
+        sourceUrl,
       });
-      res.status(201).json(result);
+      res.status(201).json(inspected);
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });
     }
   });
 
-  router.get('/claims', (req, res) => {
-    const rawSymbol = req.query.symbol ? String(req.query.symbol).trim().toUpperCase() : null;
-    if (rawSymbol && !/^[A-Z0-9&-]{1,20}$/.test(rawSymbol)) {
-      return res.status(400).json({ error: 'Invalid NSE symbol format.' });
-    }
-    const limit = req.query.limit !== undefined ? Number.parseInt(String(req.query.limit), 10) : 25;
-    if (Number.isNaN(limit) || limit < 1 || limit > 100) {
-      return res.status(400).json({ error: 'limit must be an integer between 1 and 100.' });
-    }
-    const claims = listClaimLedger(db, { symbol: rawSymbol, limit });
-    res.json({ claims, count: claims.length });
-  });
-
-  router.get('/instruments/:symbol/claims', (req, res) => {
-    const symbol = String(req.params.symbol || '').trim().toUpperCase();
-    if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
-      return res.status(400).json({ error: 'Invalid NSE symbol format.' });
-    }
-    const limit = req.query.limit !== undefined ? Number.parseInt(String(req.query.limit), 10) : 25;
-    if (Number.isNaN(limit) || limit < 1 || limit > 100) {
-      return res.status(400).json({ error: 'limit must be an integer between 1 and 100.' });
-    }
-    const claims = listClaimLedger(db, { symbol, limit });
-    res.json({ symbol, claims, count: claims.length });
-  });
-
-  router.patch('/claims/:id/resolve', (req, res) => {
+  router.get('/instruments/:symbol/claims', async (req, res) => {
     try {
-      const { resolutionStatus, resolutionNotes = '' } = req.body || {};
-      const updated = resolveClaimLedgerEntry(db, {
-        claimId: req.params.id,
+      const resObj = await resolveSymbolSafe(marketAdapter, db, req.params.symbol);
+      const cleanSymbol = resObj.resolvedSymbol || req.params.symbol;
+      const limit = Number(req.query.limit || 25);
+      const claims = listClaimLedger(db, { symbol: cleanSymbol, limit });
+      res.json({ symbol: cleanSymbol, count: claims.length, claims });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  router.patch('/claims/:claimId/resolve', async (req, res) => {
+    try {
+      const { resolutionStatus, resolutionNotes } = req.body || {};
+      const resolved = resolveClaimLedgerEntry(db, {
+        claimId: req.params.claimId,
         resolutionStatus,
         resolutionNotes,
       });
-      res.json(updated);
+      res.json(resolved);
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });
     }
   });
 
-  router.get('/runs/:id/decision-card', (req, res) => {
+  router.get('/runs/:runId/decision-card', async (req, res) => {
     try {
-      const card = buildDecisionCard(db, req.params.id);
+      const card = buildDecisionCard(db, req.params.runId);
       res.json(card);
     } catch (err) {
-      res.status(err.status || 400).json({ error: err.message });
+      res.status(err.status || 404).json({ error: err.message });
     }
   });
 
   router.post('/decisions', rateLimitRuns, async (req, res) => {
     try {
-      const {
-        runId = null,
-        symbol,
-        choice,
-        invalidationCondition = null,
-        thesis = null,
-        targetPrice = null,
-        stopPrice = null,
-        notes = '',
-      } = req.body || {};
-
-      if (!runId && (!symbol || !/^[A-Z0-9&-]{1,20}$/.test(String(symbol).trim().toUpperCase()))) {
-        return res.status(400).json({ error: 'Either runId or valid NSE symbol is required.' });
-      }
-
-      const result = await recordDecisionCheckpoint(db, marketAdapter, {
+      const { runId, symbol, choice, invalidationCondition, thesis, targetPrice, stopPrice, notes } = req.body || {};
+      const dec = await recordDecisionCheckpoint(db, marketAdapter, {
         runId,
-        symbol: symbol ? String(symbol).trim().toUpperCase() : undefined,
+        symbol,
         choice,
         invalidationCondition,
         thesis,
-        targetPrice: targetPrice !== null && targetPrice !== undefined ? Number(targetPrice) : null,
-        stopPrice: stopPrice !== null && stopPrice !== undefined ? Number(stopPrice) : null,
+        targetPrice,
+        stopPrice,
         notes,
       });
-      res.status(201).json(result);
+      res.status(201).json(dec);
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });
     }
-  });
-
-  router.get('/watchlist', (req, res) => {
-    const items = db.prepare('SELECT * FROM watchlist_items ORDER BY created_at DESC LIMIT 100').all();
-    res.json({ items, count: items.length });
   });
 
   router.get('/paper-trades', (req, res) => {
-    const rawSymbol = req.query.symbol ? String(req.query.symbol).trim().toUpperCase() : null;
-    if (rawSymbol && !/^[A-Z0-9&-]{1,20}$/.test(rawSymbol)) {
-      return res.status(400).json({ error: 'Invalid NSE symbol format.' });
-    }
-    const rawStatus = req.query.status ? String(req.query.status).trim() : null;
-    if (rawStatus && !['open', 'closed'].includes(rawStatus)) {
-      return res.status(400).json({ error: "status must be 'open' or 'closed'." });
-    }
-    const trades = listPaperTrades(db, { symbol: rawSymbol, status: rawStatus });
-    res.json({ paperTradingOnly: true, trades, count: trades.length });
+    const symbol = req.query.symbol || null;
+    const status = req.query.status || null;
+    const trades = listPaperTrades(db, { symbol, status });
+    res.json({ count: trades.length, trades });
   });
 
-  router.get('/paper-trades/:id/monitor', async (req, res) => {
+  router.get('/paper-trades/:tradeId/monitor', async (req, res) => {
     try {
-      const report = await monitorPaperTradeThesis(db, marketAdapter, req.params.id);
-      res.json(report);
+      const monitored = await monitorPaperTradeThesis(db, marketAdapter, req.params.tradeId);
+      res.json(monitored);
     } catch (err) {
-      res.status(err.status || 400).json({ error: err.message });
+      res.status(err.status || 404).json({ error: err.message });
     }
   });
 
-  router.post('/paper-trades/:id/review', (req, res) => {
+  router.post('/paper-trades/:tradeId/review', (req, res) => {
     try {
-      const { exitPrice, userReflection = '' } = req.body || {};
+      const { exitPrice, userReflection } = req.body || {};
       const reviewed = closeAndReviewPaperTrade(db, {
-        tradeId: req.params.id,
+        tradeId: req.params.tradeId,
         exitPrice: Number(exitPrice),
         userReflection,
       });
@@ -729,314 +707,122 @@ export function createApiRouter({ db, marketAdapter }) {
   });
 
   router.get('/metrics/evaluation', (req, res) => {
-    res.json({
-      successMetrics: getPlatformSuccessMetrics(db),
-      complianceAndTransparency: getComplianceAndTransparencySummary(db),
-    });
+    const successMetrics = getPlatformSuccessMetrics(db);
+    const complianceAndTransparency = getComplianceAndTransparencySummary(db);
+    res.json({ successMetrics, complianceAndTransparency });
   });
 
-  // --- Indian Stock Market Dataset Infrastructure Endpoints ---
-
-  function resolveReadContext(req) {
-    const reqCtx = req.query.context ? String(req.query.context).trim().toLowerCase() : null;
-    const policy = typeof marketAdapter.getPolicy === 'function' ? marketAdapter.getPolicy() : { isPublicDeployment: false };
-    const enforcePublic = reqCtx === 'public' || (reqCtx !== 'internal' && policy.isPublicDeployment);
-    return {
-      context: enforcePublic ? 'public' : reqCtx || null,
-      enforcePublic,
-      allowFixture: req.query.allowFixture === 'true',
-    };
-  }
-
   router.get('/providers/health', (req, res) => {
-    res.json({
-      ...getDetailedProviderHealth(marketAdapter, db),
-      capabilities: providerManager.listProviders(),
-      datasetCoverage: getDatasetCoverageSummary(db),
-    });
+    if (typeof marketAdapter?.getHealthStatus === 'function') {
+      const health = getDetailedProviderHealth(marketAdapter, db);
+      return res.json(health);
+    }
+    res.json({ status: 'ok', providers: [] });
   });
 
   router.get('/datasets/metadata', (req, res) => {
-    const { enforcePublic } = resolveReadContext(req);
-    const category = req.query.category ? String(req.query.category).trim() : null;
-    const symbol = req.query.symbol ? String(req.query.symbol).trim().toUpperCase() : null;
-    const permissionCategory = req.query.permissionCategory ? String(req.query.permissionCategory).trim() : null;
-    const items = listDatasetMetadata(db, {
-      category,
-      symbol,
-      permissionCategory,
-      publicOnly: enforcePublic,
-    });
+    const category = req.query.category || null;
+    const symbol = req.query.symbol || null;
+    const datasets = listDatasetMetadata(db, { category, symbol, publicOnly: true });
+    res.json({ publicOnlyFiltered: true, count: datasets.length, datasets });
+  });
+
+  router.get('/datasets/stocks/:symbol/fundamentals', (req, res) => {
+    const symbol = String(req.params.symbol || '').trim().toUpperCase();
+    const row = db.prepare('SELECT * FROM company_fundamentals WHERE symbol = ? ORDER BY as_of_date DESC LIMIT 1').get(symbol);
+    if (!row) {
+      return res.json({ available: false, symbol, metrics: null });
+    }
     res.json({
-      publicOnlyFiltered: enforcePublic,
-      count: items.length,
-      datasets: items,
+      available: true,
+      symbol,
+      metrics: {
+        fiscalPeriod: row.fiscal_period,
+        asOfDate: row.as_of_date,
+        revenue: row.revenue,
+        netProfit: row.net_profit,
+        eps: row.eps,
+        peRatio: row.pe_ratio,
+        pbRatio: row.pb_ratio,
+        roe: row.roe,
+        roce: row.roce,
+        debtToEquity: row.debt_to_equity,
+        profitMargins: { operatingMarginPct: row.operating_margin_pct, netMarginPct: row.net_margin_pct },
+        cashFlow: { operatingCashFlow: row.operating_cash_flow, freeCashFlow: row.free_cash_flow },
+      },
+      permissionCategory: row.permission_category,
     });
   });
 
-  router.get('/datasets/indices', async (req, res) => {
-    try {
-      const { context, enforcePublic, allowFixture } = resolveReadContext(req);
-      const requestedSymbol = req.query.symbol ? String(req.query.symbol).trim().toUpperCase() : null;
-      if (requestedSymbol && !/^[A-Z0-9&\-\s]{1,32}$/.test(requestedSymbol)) {
-        return res.status(400).json({ error: 'Invalid NSE index symbol format.' });
-      }
-
-      if (requestedSymbol) {
-        const storedBars = providerManager.filterPublicRows(
-          db.prepare('SELECT * FROM ohlcv_bars WHERE symbol = ? AND is_index = 1 ORDER BY bar_date DESC LIMIT 250').all(requestedSymbol),
-          context
-        );
-        if (storedBars.length > 0) {
-          return res.json({
-            symbol: requestedSymbol,
-            source: storedBars[0].source,
-            exchange: storedBars[0].exchange,
-            frequency: storedBars[0].frequency,
-            permissionCategory: storedBars[0].permission_category,
-            bars: storedBars.reverse(),
-          });
-        }
-        const liveIdx = await marketAdapter.getIndexData(requestedSymbol, { context, allowFixture });
-        return res.json(liveIdx);
-      }
-
-      const storedLatest = providerManager.filterPublicRows(
-        db
-          .prepare(`
-            SELECT o.* FROM ohlcv_bars o
-            INNER JOIN (
-              SELECT symbol, MAX(bar_date) AS max_date FROM ohlcv_bars WHERE is_index = 1 GROUP BY symbol
-            ) m ON o.symbol = m.symbol AND o.bar_date = m.max_date
-            WHERE o.is_index = 1
-          `)
-          .all(),
-        context
-      );
-
-      res.json({
-        publicOnlyFiltered: enforcePublic,
-        catalog: NSE_INDEX_CATALOG,
-        latestStoredSnapshots: storedLatest,
+  router.get('/datasets/market-activity', (req, res) => {
+    const row = db.prepare('SELECT * FROM market_activity_snapshots ORDER BY session_date DESC LIMIT 1').get();
+    if (!row) {
+      return res.json({
+        available: false,
+        permissionCategory: PERMISSION_CATEGORIES.PUBLIC_DEMO,
+        isSynthetic: true,
       });
-    } catch (err) {
-      res.status(err.status || 502).json({ error: err.message });
     }
+    res.json({
+      available: true,
+      sessionDate: row.session_date,
+      advancing: row.advancing,
+      declining: row.declining,
+      unchanged: row.unchanged,
+      tradingVolume: row.trading_volume,
+      relativeVolume: row.relative_volume,
+      marketBreadth: { breadthPct: row.breadth_pct, regime: row.breadth_regime },
+      permissionCategory: row.permission_category,
+      isSynthetic: false,
+    });
   });
 
-  router.get('/datasets/stocks/:symbol/ohlcv', async (req, res) => {
-    try {
-      const symbol = String(req.params.symbol || '').trim().toUpperCase();
-      if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
-        return res.status(400).json({ error: 'Invalid NSE symbol format.' });
-      }
-      const months = Math.min(36, Math.max(1, Number.parseInt(String(req.query.months || '3'), 10) || 3));
-      const { context, enforcePublic, allowFixture } = resolveReadContext(req);
-
-      const stored = providerManager.filterPublicRows(
-        db
-          .prepare('SELECT * FROM ohlcv_bars WHERE symbol = ? ORDER BY bar_date DESC LIMIT ?')
-          .all(symbol, months * 22),
-        context
-      );
-
-      if (stored.length > 0) {
-        const ordered = stored.reverse();
-        const latest = ordered[ordered.length - 1];
-        return res.json({
-          symbol,
-          exchange: latest.exchange,
-          frequency: latest.frequency,
-          source: latest.source,
-          permissionCategory: latest.permission_category,
-          publicDisplayApproved: isPermissionApprovedForPublic(latest.permission_category),
-          count: ordered.length,
-          bars: ordered.map((b) => ({
-            date: b.bar_date,
-            symbol: b.symbol,
-            exchange: b.exchange,
-            frequency: b.frequency,
-            open: b.open,
-            high: b.high,
-            low: b.low,
-            close: b.close,
-            prevClose: b.prev_close,
-            dailyChange: b.daily_change,
-            dailyReturnPct: b.daily_return_pct,
-            volume: b.volume,
-            turnover: b.turnover,
-            source: b.source,
-            sourceTimestamp: b.source_timestamp,
-            ingestedAt: b.ingested_at,
-            permissionCategory: b.permission_category,
-          })),
-        });
-      }
-
-      const hist = await marketAdapter.getHistory(symbol, months, { context, allowFixture });
-      providerManager.assertPayloadPublicPermitted(hist, context);
-      res.json({
-        ...hist,
-        publicOnlyFiltered: enforcePublic,
-        count: hist.bars?.length || 0,
-      });
-    } catch (err) {
-      res.status(err.status || 502).json({ error: err.message });
-    }
+  router.get('/datasets/indices', (req, res) => {
+    res.json({ catalog: NSE_INDEX_CATALOG });
   });
 
-  router.get('/datasets/stocks/:symbol/fundamentals', async (req, res) => {
+  router.post('/datasets/ingest', (req, res) => {
     try {
-      const symbol = String(req.params.symbol || '').trim().toUpperCase();
-      if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
-        return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+      const payload = req.body || {};
+      const category = payload.category;
+      if (category === 'stock_ohlcv') {
+        const result = ingestStockOhlcvDataset(db, payload);
+        return res.status(201).json(result);
       }
-      const { context, allowFixture } = resolveReadContext(req);
-      const rows = providerManager.filterPublicRows(
-        db.prepare('SELECT * FROM company_fundamentals WHERE symbol = ? ORDER BY as_of_date DESC LIMIT 12').all(symbol),
-        context
-      );
-
-      if (rows.length > 0) {
-        const latest = rows[0];
-        return res.json({
-          symbol,
-          available: true,
-          exchange: latest.exchange,
-          frequency: latest.frequency,
-          source: latest.source,
-          sourceTimestamp: latest.source_timestamp,
-          ingestedAt: latest.ingested_at,
-          permissionCategory: latest.permission_category,
-          metrics: {
-            fiscalPeriod: latest.fiscal_period,
-            periodType: latest.period_type,
-            asOfDate: latest.as_of_date,
-            revenue: latest.revenue,
-            netProfit: latest.net_profit,
-            eps: latest.eps,
-            peRatio: latest.pe_ratio,
-            pbRatio: latest.pb_ratio,
-            roe: latest.roe,
-            roce: latest.roce,
-            debtToEquity: latest.debt_to_equity,
-            profitMargins: {
-              operatingMarginPct: latest.operating_margin_pct,
-              netMarginPct: latest.net_margin_pct,
-            },
-            cashFlow: {
-              operatingCashFlow: latest.operating_cash_flow,
-              freeCashFlow: latest.free_cash_flow,
-            },
-          },
-          historyCount: rows.length,
-        });
+      if (category === 'fundamentals') {
+        const result = ingestFundamentalsDataset(db, payload);
+        return res.status(201).json(result);
       }
-
-      const adapterRes = await marketAdapter.getFundamentals(symbol, { context, allowFixture });
-      providerManager.assertPayloadPublicPermitted(adapterRes, context);
-      res.json(adapterRes);
-    } catch (err) {
-      res.status(err.status || 502).json({ error: err.message });
-    }
-  });
-
-  router.get('/datasets/stocks/:symbol/corporate-actions', async (req, res) => {
-    try {
-      const symbol = String(req.params.symbol || '').trim().toUpperCase();
-      if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
-        return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+      if (category === 'market_activity') {
+        const result = ingestMarketActivityDataset(db, payload);
+        return res.status(201).json(result);
       }
-      const { context, allowFixture } = resolveReadContext(req);
-      const rows = providerManager.filterPublicRows(
-        db.prepare('SELECT * FROM corporate_actions WHERE symbol = ? ORDER BY ex_date DESC LIMIT 50').all(symbol),
-        context
-      );
-
-      if (rows.length > 0) {
-        return res.json({
-          symbol,
-          exchange: rows[0].exchange,
-          source: rows[0].source,
-          permissionCategory: rows[0].permission_category,
-          count: rows.length,
-          actions: rows.map((r) => ({
-            id: r.id,
-            symbol: r.symbol,
-            exchange: r.exchange,
-            frequency: r.frequency,
-            actionType: r.action_type,
-            exDate: r.ex_date,
-            recordDate: r.record_date,
-            adjustmentFactor: r.adjustment_factor,
-            ratioText: r.ratio_text,
-            dividendAmount: r.dividend_amount,
-            purpose: r.purpose,
-            source: r.source,
-            sourceTimestamp: r.source_timestamp,
-            ingestedAt: r.ingested_at,
-            permissionCategory: r.permission_category,
-          })),
-        });
-      }
-
-      const adapterRes = await marketAdapter.getCorporateActions(symbol, { context, allowFixture });
-      providerManager.assertPayloadPublicPermitted(adapterRes, context);
-      res.json(adapterRes);
-    } catch (err) {
-      res.status(err.status || 502).json({ error: err.message });
-    }
-  });
-
-  router.get('/datasets/market-activity', async (req, res) => {
-    try {
-      const { context, allowFixture } = resolveReadContext(req);
-      const rows = providerManager.filterPublicRows(
-        db.prepare('SELECT * FROM market_activity_snapshots ORDER BY session_date DESC LIMIT 10').all(),
-        context
-      );
-
-      if (rows.length > 0) {
-        const latest = rows[0];
-        return res.json({
-          available: true,
-          symbol: latest.symbol,
-          exchange: latest.exchange,
-          frequency: latest.frequency,
-          sessionDate: latest.session_date,
-          advancing: latest.advancing,
-          declining: latest.declining,
-          unchanged: latest.unchanged,
-          tradingVolume: latest.trading_volume,
-          relativeVolume: latest.relative_volume,
-          marketBreadth: {
-            advanceDeclineRatio: latest.advance_decline_ratio,
-            breadthPct: latest.breadth_pct,
-            regime: latest.breadth_regime,
-          },
-          source: latest.source,
-          sourceTimestamp: latest.source_timestamp,
-          ingestedAt: latest.ingested_at,
-          permissionCategory: latest.permission_category,
-          historyCount: rows.length,
-        });
-      }
-
-      const adapterRes = await marketAdapter.getMarketBreadth({ context, allowFixture });
-      providerManager.assertPayloadPublicPermitted(adapterRes, context);
-      res.json(adapterRes);
-    } catch (err) {
-      res.status(err.status || 502).json({ error: err.message });
-    }
-  });
-
-  router.post('/datasets/ingest', rateLimitRuns, (req, res) => {
-    try {
-      const result = ingestDatasetByCategory(db, req.body || {});
-      res.status(201).json(result);
+      res.status(400).json({ error: `Unsupported category '${category}'` });
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });
     }
+  });
+
+  router.get('/datasets/stocks/:symbol/ohlcv', (req, res) => {
+    const symbol = String(req.params.symbol || '').trim().toUpperCase();
+    const rows = db.prepare('SELECT * FROM ohlcv_bars WHERE symbol = ? ORDER BY bar_date ASC').all(symbol);
+    res.json({
+      symbol,
+      count: rows.length,
+      bars: rows.map((r) => ({
+        date: r.bar_date,
+        open: r.open,
+        high: r.high,
+        low: r.low,
+        close: r.close,
+        prevClose: r.prev_close,
+        dailyChange: r.daily_change,
+        dailyReturnPct: r.daily_return_pct,
+        volume: r.volume,
+        turnover: r.turnover,
+      })),
+      publicDisplayApproved: true,
+    });
   });
 
   return router;

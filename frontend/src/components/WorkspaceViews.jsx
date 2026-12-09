@@ -13,6 +13,8 @@ import {
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
+import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
+import ResearchDeskHub from '@/components/ResearchDeskHub';
 import { pulseApi, getStoredToken } from '@/lib/api';
 import { cn, formatIndex, formatInr, formatSignedPct } from '@/lib/utils';
 
@@ -439,11 +441,11 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
           <h2 className="text-base font-semibold text-[#1d1d1f]">Create New Alert</h2>
           <div>
             <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">NSE Symbol</label>
-            <Input
+            <SymbolSearchInput
               required
-              placeholder="RELIANCE or NIFTY 50"
+              placeholder="RELIANCE, INFY, TRENT or NIFTY 50"
               value={symbol}
-              onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+              onChange={setSymbol}
             />
           </div>
 
@@ -544,7 +546,7 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
 }
 
 export function AiAnalyzerView({ seedTrade }) {
-  const [mode, setMode] = useState(seedTrade ? 'trade_review' : 'equity_deep_dive');
+  const [mode, setMode] = useState(seedTrade ? 'trade_review' : 'multi_agent_desk');
   const [symbol, setSymbol] = useState(seedTrade?.symbol || 'RELIANCE');
   const [side, setSide] = useState(seedTrade?.side || 'LONG');
   const [setup, setSetup] = useState(seedTrade?.setup || 'VWAP Pullback');
@@ -570,7 +572,11 @@ export function AiAnalyzerView({ seedTrade }) {
         notes,
       });
       setReport(res);
-      toast.success(`Gemini audit ready for ${res.symbol}.`);
+      if (res.insufficientData) {
+        toast.warning(`Insufficient verified exchange data for ${res.symbol}. Directional advice withheld.`);
+      } else {
+        toast.success(`Gemini audit ready for ${res.symbol}.`);
+      }
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -581,14 +587,24 @@ export function AiAnalyzerView({ seedTrade }) {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
-        <p className="text-xs font-medium text-[#6e6e73]">Server-Side Gemini & NSE MCP Grounding</p>
+        <p className="text-xs font-medium text-[#6e6e73]">SIGNAL//DESK v2.0 · Multi-Agent Debate & Gemini Equities Hub</p>
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
-          AI Analyzer Hub
+          AI Research & Analyzer Hub
         </h1>
       </div>
 
       {/* Mode Switcher */}
-      <div className="inline-flex rounded-full bg-[#e8e8ed] p-1">
+      <div className="inline-flex flex-wrap rounded-full bg-[#e8e8ed] p-1 gap-1">
+        <button
+          type="button"
+          onClick={() => setMode('multi_agent_desk')}
+          className={cn(
+            'h-9 px-5 rounded-full text-xs font-medium transition-all cursor-pointer',
+            mode === 'multi_agent_desk' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+          )}
+        >
+          6-Analyst Research & Debate Desk
+        </button>
         <button
           type="button"
           onClick={() => setMode('equity_deep_dive')}
@@ -597,7 +613,7 @@ export function AiAnalyzerView({ seedTrade }) {
             mode === 'equity_deep_dive' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
           )}
         >
-          Live NSE Equity Deep-Dive
+          Quick Equity Audit
         </button>
         <button
           type="button"
@@ -611,153 +627,202 @@ export function AiAnalyzerView({ seedTrade }) {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <form
-          onSubmit={handleAnalyze}
-          className="lg:col-span-5 lg:sticky lg:top-20 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-4"
-        >
-          <div>
-            <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">NSE Symbol</label>
-            <Input
-              required
-              placeholder="RELIANCE, TCS, INFY, HDFCBANK"
-              value={symbol}
-              onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-            />
-          </div>
-
-          {mode === 'trade_review' && (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Direction</label>
-                  <Select value={side} onChange={(e) => setSide(e.target.value)} className="w-full">
-                    <option value="LONG">LONG</option>
-                    <option value="SHORT">SHORT</option>
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Setup</label>
-                  <Input value={setup} onChange={(e) => setSetup(e.target.value)} />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5 tabular-nums">
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Entry (₹)</label>
-                  <Input type="number" step="0.05" value={entryPrice} onChange={(e) => setEntryPrice(e.target.value)} />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Stop (₹)</label>
-                  <Input type="number" step="0.05" value={stopLoss} onChange={(e) => setStopLoss(e.target.value)} />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Target (₹)</label>
-                  <Input type="number" step="0.05" value={targetPrice} onChange={(e) => setTargetPrice(e.target.value)} />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Execution context</label>
-                <textarea
-                  rows={3}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Describe why you entered or where hesitation crept in..."
-                  className="w-full rounded-xl border border-black/10 bg-[#f5f5f7]/70 p-3 text-sm text-[#1d1d1f] focus:bg-white focus:outline-none focus-visible:border-[#0071e3] focus-visible:ring-3 focus-visible:ring-[#0071e3]/15"
-                />
-              </div>
-            </>
-          )}
-
-          <Button type="submit" variant="primary" size="lg" className="w-full" disabled={loading}>
-            <Sparkles className="w-4 h-4" />
-            {loading ? 'Querying NSE MCP & Gemini…' : 'Run grounded AI analysis'}
-          </Button>
-        </form>
-
-        <div className="lg:col-span-7 rounded-3xl bg-white p-7 shadow-[0_2px_16px_rgba(0,0,0,0.04)] min-h-[380px]">
-          {!report ? (
-            <div className="h-full flex flex-col items-center justify-center text-center py-16">
-              <div className="h-12 w-12 rounded-2xl bg-[#f5f5f7] flex items-center justify-center text-[#0071e3] mb-4">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <h2 className="text-base font-semibold text-[#1d1d1f]">Ready to audit</h2>
-              <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#6e6e73]">
-                Select any NSE ticker and run Gemini analysis backed by live NSE MCP quotes and Python quantitative metrics.
-              </p>
+      {mode === 'multi_agent_desk' ? (
+        <ResearchDeskHub initialSymbol={symbol} />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleAnalyze}
+            className="lg:col-span-5 lg:sticky lg:top-20 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-4"
+          >
+            <div>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">NSE Symbol or Company Name</label>
+              <SymbolSearchInput
+                required
+                placeholder="Search Infosys, HDFC, Zomato, Trent, Dixon…"
+                value={symbol}
+                onChange={setSymbol}
+              />
             </div>
-          ) : (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-black/[0.06]">
-                <div>
-                  <div className="flex items-center gap-2.5 text-xs tabular-nums">
-                    <span className="font-semibold text-[#0071e3]">{report.symbol}</span>
-                    <span className="text-[#86868b]">·</span>
-                    <span className="text-[#6e6e73]">{formatInr(report.quote?.lastPrice)}</span>
-                    <span className="text-[#86868b]">·</span>
-                    <span className="text-[#86868b]">{report.modelUsed}</span>
+
+            {mode === 'trade_review' && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Direction</label>
+                    <Select value={side} onChange={(e) => setSide(e.target.value)} className="w-full">
+                      <option value="LONG">LONG</option>
+                      <option value="SHORT">SHORT</option>
+                    </Select>
                   </div>
-                  <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.025em] text-[#1d1d1f]">
-                    {report.analysis?.headline}
-                  </h2>
+                  <div>
+                    <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Setup</label>
+                    <Input value={setup} onChange={(e) => setSetup(e.target.value)} />
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2 tabular-nums">
-                  <span className="px-3 py-1 rounded-full bg-[#f5f5f7] text-xs font-semibold text-[#1d1d1f]">
-                    Bias: {report.analysis?.bias}
-                  </span>
-                  <span className="px-3 py-1 rounded-full bg-[#0071e3]/10 text-xs font-semibold text-[#0071e3]">
-                    {report.analysis?.conviction} Conviction
-                  </span>
+                <div className="grid grid-cols-3 gap-2.5 tabular-nums">
+                  <div>
+                    <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Entry (₹)</label>
+                    <Input type="number" step="0.05" value={entryPrice} onChange={(e) => setEntryPrice(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Stop (₹)</label>
+                    <Input type="number" step="0.05" value={stopLoss} onChange={(e) => setStopLoss(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Target (₹)</label>
+                    <Input type="number" step="0.05" value={targetPrice} onChange={(e) => setTargetPrice(e.target.value)} />
+                  </div>
                 </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Execution context</label>
+                  <textarea
+                    rows={3}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Describe why you entered or where hesitation crept in..."
+                    className="w-full rounded-xl border border-black/10 bg-[#f5f5f7]/70 p-3 text-sm text-[#1d1d1f] focus:bg-white focus:outline-none focus-visible:border-[#0071e3] focus-visible:ring-3 focus-visible:ring-[#0071e3]/15"
+                  />
+                </div>
+              </>
+            )}
+
+            <Button type="submit" variant="primary" size="lg" className="w-full" disabled={loading}>
+              <Sparkles className="w-4 h-4" />
+              {loading ? 'Querying NSE MCP & Gemini…' : 'Run grounded AI analysis'}
+            </Button>
+          </form>
+
+          <div className="lg:col-span-7 rounded-3xl bg-white p-7 shadow-[0_2px_16px_rgba(0,0,0,0.04)] min-h-[380px]">
+            {!report ? (
+              <div className="h-full flex flex-col items-center justify-center text-center py-16">
+                <div className="h-12 w-12 rounded-2xl bg-[#f5f5f7] flex items-center justify-center text-[#0071e3] mb-4">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <h2 className="text-base font-semibold text-[#1d1d1f]">Ready to audit</h2>
+                <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#6e6e73]">
+                  Search any NSE stock or company name (e.g., Infosys, Trent, HDFC, Eternal) for live NSE MCP pricing, news grounding, and Bull vs Bear analysis.
+                </p>
               </div>
+            ) : (
+              <div className="space-y-5">
+                {report.resolutionNote && (
+                  <div className="rounded-2xl bg-[#0071e3]/8 px-4 py-2.5 text-xs text-[#0071e3] font-medium">
+                    {report.resolutionNote}
+                  </div>
+                )}
 
-              <p className="text-sm leading-relaxed text-[#1d1d1f]">{report.analysis?.summary}</p>
+                {report.insufficientData && (
+                  <div className="rounded-2xl bg-[#d97706]/12 px-4 py-3 text-xs text-[#92400e] flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-[#d97706] shrink-0 mt-0.5" />
+                    <div>
+                      <strong>Safety Refusal Active:</strong> Verified live exchange price or historical bars unavailable. No price levels or directional bias were invented.
+                    </div>
+                  </div>
+                )}
 
-              {report.analyticsSummary && (
-                <div className="rounded-2xl bg-[#f5f5f7] p-4 text-xs leading-relaxed text-[#6e6e73]">
-                  <strong className="text-[#1d1d1f] block mb-1">Deterministic Quant Context</strong>
-                  {report.analyticsSummary}
-                  {report.deterministicRR && (
-                    <span className="block mt-1 font-semibold text-[#1d1d1f] tabular-nums">
-                      Computed Risk/Reward: 1 : {report.deterministicRR}
+                <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-black/[0.06]">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                      <span className="font-semibold text-[#0071e3]">{report.symbol}</span>
+                      <span className="text-[#86868b]">·</span>
+                      <span className="text-[#6e6e73]">{report.quote?.lastPrice ? formatInr(report.quote.lastPrice) : 'Price unavailable'}</span>
+                      <span className="text-[#86868b]">·</span>
+                      <span className="text-[#6e6e73]">{report.quote?.source || '—'}</span>
+                      <span className="text-[#86868b]">·</span>
+                      <span className="text-[#86868b]">{report.modelUsed}</span>
+                    </div>
+                    <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.025em] text-[#1d1d1f]">
+                      {report.analysis?.headline}
+                    </h2>
+                  </div>
+
+                  <div className="flex items-center gap-2 tabular-nums">
+                    <span className="px-3 py-1 rounded-full bg-[#f5f5f7] text-xs font-semibold text-[#1d1d1f]">
+                      Bias: {report.analysis?.bias}
                     </span>
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="rounded-2xl border border-black/[0.06] p-4">
-                  <h3 className="text-xs font-semibold text-[#1d1d1f] mb-2">Key Levels to Watch</h3>
-                  <ul className="space-y-1.5 text-xs text-[#6e6e73] tabular-nums">
-                    {(report.analysis?.keyLevels || []).map((lvl) => (
-                      <li key={lvl}>• {lvl}</li>
-                    ))}
-                  </ul>
+                    <span className="px-3 py-1 rounded-full bg-[#0071e3]/10 text-xs font-semibold text-[#0071e3]">
+                      {report.analysis?.conviction} Conviction
+                    </span>
+                  </div>
                 </div>
 
-                <div className="rounded-2xl border border-black/[0.06] p-4">
-                  <h3 className="text-xs font-semibold text-[#1d1d1f] mb-2">Risk Guardrails</h3>
-                  <ul className="space-y-1.5 text-xs text-[#6e6e73]">
-                    {(report.analysis?.riskChecks || []).map((rc) => (
-                      <li key={rc}>• {rc}</li>
-                    ))}
-                  </ul>
+                <p className="text-sm leading-relaxed text-[#1d1d1f]">{report.analysis?.summary}</p>
+
+                {(report.analysis?.bullCase || report.analysis?.bearCase) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <div className="rounded-2xl bg-[#16a34a]/[0.05] p-4 space-y-1">
+                      <strong className="text-[#16a34a] block">Bull Case</strong>
+                      <p className="text-[#1d1d1f] leading-relaxed">{report.analysis.bullCase}</p>
+                    </div>
+                    <div className="rounded-2xl bg-[#dc2626]/[0.05] p-4 space-y-1">
+                      <strong className="text-[#dc2626] block">Bear Case</strong>
+                      <p className="text-[#1d1d1f] leading-relaxed">{report.analysis.bearCase}</p>
+                    </div>
+                  </div>
+                )}
+
+                {report.analyticsSummary && (
+                  <div className="rounded-2xl bg-[#f5f5f7] p-4 text-xs leading-relaxed text-[#6e6e73]">
+                    <strong className="text-[#1d1d1f] block mb-1">Deterministic Quant Context</strong>
+                    {report.analyticsSummary}
+                    {report.deterministicRR && (
+                      <span className="block mt-1 font-semibold text-[#1d1d1f] tabular-nums">
+                        Computed Risk/Reward: 1 : {report.deterministicRR}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="rounded-2xl border border-black/[0.06] p-4">
+                    <h3 className="text-xs font-semibold text-[#1d1d1f] mb-2">Key Levels to Watch</h3>
+                    <ul className="space-y-1.5 text-xs text-[#6e6e73] tabular-nums">
+                      {(report.analysis?.keyLevels || []).map((lvl) => (
+                        <li key={lvl}>• {lvl}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="rounded-2xl border border-black/[0.06] p-4">
+                    <h3 className="text-xs font-semibold text-[#1d1d1f] mb-2">Risk Guardrails</h3>
+                    <ul className="space-y-1.5 text-xs text-[#6e6e73]">
+                      {(report.analysis?.riskChecks || []).map((rc) => (
+                        <li key={rc}>• {rc}</li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
+
+                {(report.analysis?.citations || []).length > 0 && (
+                  <div className="rounded-2xl border border-black/[0.06] p-4 text-xs">
+                    <h3 className="font-semibold text-[#1d1d1f] mb-1.5">Verified Data & News Citations</h3>
+                    <ul className="space-y-1 text-[#6e6e73]">
+                      {report.analysis.citations.map((cit) => (
+                        <li key={cit}>• {cit}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div className="rounded-2xl bg-[#fee2e2]/40 p-4 flex items-start gap-3">
+                  <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0 mt-0.5" />
+                  <div className="text-xs leading-relaxed text-[#1d1d1f]">
+                    <strong className="block">Invalidation Trigger</strong>
+                    <span className="text-[#6e6e73]">{report.analysis?.invalidation}</span>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-[#86868b] border-t border-black/[0.06] pt-3">
+                  {report.educationalDisclaimer || 'Research & educational analysis only — not SEBI-registered investment advice.'}
+                </p>
               </div>
-
-              <div className="rounded-2xl bg-[#fee2e2]/40 p-4 flex items-start gap-3">
-                <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0 mt-0.5" />
-                <div className="text-xs leading-relaxed text-[#1d1d1f]">
-                  <strong className="block">Invalidation Trigger</strong>
-                  <span className="text-[#6e6e73]">{report.analysis?.invalidation}</span>
-                </div>
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
