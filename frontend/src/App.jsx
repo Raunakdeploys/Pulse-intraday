@@ -67,7 +67,7 @@ function PulseAppShell() {
   const isWorkspaceRoute = location.pathname.startsWith('/workspace');
 
   // Session query
-  const { data: meData } = useQuery({
+  const { data: meData, isError: meError } = useQuery({
     queryKey: ['pulse-me'],
     queryFn: () => pulseApi.getMe(),
     enabled: hasToken,
@@ -75,9 +75,11 @@ function PulseAppShell() {
   });
 
   useEffect(() => {
-    if (!hasToken) return;
-    // Clear invalid token if me endpoint returned nothing after error
-  }, [hasToken]);
+    if (meError && hasToken) {
+      setStoredToken('');
+      qc.removeQueries({ queryKey: ['pulse-me'] });
+    }
+  }, [meError, hasToken, qc]);
 
   const user = meData?.user || null;
   const isAuthenticated = Boolean(user);

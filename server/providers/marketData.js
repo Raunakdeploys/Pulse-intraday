@@ -290,18 +290,30 @@ export class MarketDataAdapter {
       var nseErrorMsg = nseErr.message;
     }
 
-    // 2. Fallback: Yahoo Finance chart endpoint (delayed/historical reference)
+    // 2. Fallback: Yahoo Finance chart endpoint (query1 + query2 mirrors)
     try {
       const breaker = this.breakers.yahoo_fallback;
       if (!breaker.isOpen()) {
-        const yfUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(cleanSymbol)}.NS?range=5d&interval=1d`;
-        const res = await this._fetchWithTimeoutAndRetry(yfUrl, {
-          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SIGNAL-DESK/1.0)' },
-        });
-        const raw = await res.json();
+        const yahooUrls = [
+          `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(cleanSymbol)}.NS?range=5d&interval=1d`,
+          `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(cleanSymbol)}.NS?range=5d&interval=1d`,
+        ];
+        let raw = null;
+        let lastYfErr = null;
+        for (const yfUrl of yahooUrls) {
+          try {
+            const res = await this._fetchWithTimeoutAndRetry(yfUrl, {
+              headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36' },
+            });
+            raw = await res.json();
+            if (raw?.chart?.result?.[0]?.meta?.regularMarketPrice) break;
+          } catch (e) {
+            lastYfErr = e;
+          }
+        }
         const meta = raw?.chart?.result?.[0]?.meta;
         if (!meta || typeof meta.regularMarketPrice !== 'number') {
-          throw new Error('Malformed Yahoo Finance response: missing regularMarketPrice');
+          throw lastYfErr || new Error('Malformed Yahoo Finance response: missing regularMarketPrice');
         }
         breaker.recordSuccess();
         const sourceTs = meta.regularMarketTime ? new Date(meta.regularMarketTime * 1000).toISOString() : null;
@@ -388,15 +400,26 @@ export class MarketDataAdapter {
       var nseErr = err.message;
     }
 
-    // Fallback to Yahoo ^NSEI
-    const yfUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/%5ENSEI?range=5d&interval=1d';
-    const res = await this._fetchWithTimeoutAndRetry(yfUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SIGNAL-DESK/1.0)' },
-    });
-    const raw = await res.json();
+    // Fallback to Yahoo ^NSEI (query1 + query2)
+    let raw = null;
+    let lastErr = null;
+    for (const yfUrl of [
+      'https://query1.finance.yahoo.com/v8/finance/chart/%5ENSEI?range=5d&interval=1d',
+      'https://query2.finance.yahoo.com/v8/finance/chart/%5ENSEI?range=5d&interval=1d',
+    ]) {
+      try {
+        const res = await this._fetchWithTimeoutAndRetry(yfUrl, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36' },
+        });
+        raw = await res.json();
+        if (raw?.chart?.result?.[0]?.meta?.regularMarketPrice) break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
     const meta = raw?.chart?.result?.[0]?.meta;
     if (!meta || typeof meta.regularMarketPrice !== 'number') {
-      throw new Error(`Benchmark NIFTY 50 unavailable (${nseErr || 'Yahoo error'})`);
+      throw new Error(`Benchmark NIFTY 50 unavailable (${nseErr || lastErr?.message || 'Yahoo error'})`);
     }
     const normalized = normalizeQuote({
       symbol: 'NIFTY 50',

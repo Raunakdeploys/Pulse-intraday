@@ -34,12 +34,36 @@ export function createId(prefix = 'id') {
 
 let singletonDb = null;
 
-export function initDatabase(dbPath = process.env.SQLITE_DB_PATH || DEFAULT_DB_PATH) {
-  if (dbPath !== ':memory:') {
-    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+function resolveWritableDbPath(requestedPath) {
+  if (requestedPath === ':memory:') return ':memory:';
+  if (process.env.VERCEL && !process.env.SQLITE_DB_PATH) {
+    return '/tmp/pulse_intraday.db';
   }
-  const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA journal_mode = WAL;');
+  const candidates = [requestedPath, '/tmp/pulse_intraday.db'];
+  for (const candidate of candidates) {
+    try {
+      const dir = path.dirname(candidate);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.W_OK);
+      return candidate;
+    } catch {
+      // Try next writable candidate
+    }
+  }
+  return ':memory:';
+}
+
+export function initDatabase(dbPath = process.env.SQLITE_DB_PATH || DEFAULT_DB_PATH) {
+  const safePath = resolveWritableDbPath(dbPath);
+  let db;
+  try {
+    db = new DatabaseSync(safePath);
+    if (safePath !== ':memory:') {
+      db.exec('PRAGMA journal_mode = WAL;');
+    }
+  } catch {
+    db = new DatabaseSync(':memory:');
+  }
   db.exec('PRAGMA foreign_keys = ON;');
 
   db.exec(`

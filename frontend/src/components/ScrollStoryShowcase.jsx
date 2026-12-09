@@ -93,13 +93,15 @@ export default function ScrollStoryShowcase({
 
   const quote = intradayPayload?.quote;
   const intraday = intradayPayload?.intraday;
-  const pctChange = Number(intraday?.changePct ?? quote?.pctChange ?? 0);
+  const pctChange = Number(intraday?.changePct ?? quote?.changePct ?? 0);
   const isUp = pctChange >= 0;
 
   const freshnessCopy = useMemo(() => {
     if (!quote) return 'NSE Live Session · Connecting to market feed';
-    const ts = quote.sourceTimestamp ? new Date(quote.sourceTimestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '15:30';
-    return `${quote.sourceProvider || 'NSE_MCP'} · ${quote.freshnessStatus || 'live'} · ${ts} IST`;
+    const ts = quote.sourceTimestamp
+      ? new Date(quote.sourceTimestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+      : '15:30';
+    return `${quote.source || 'NSE_MARKET_DATA_MCP'} · ${quote.freshness || 'verified'} · ${ts} IST`;
   }, [quote]);
 
   // Continuous scroll scrubbing for Three.js walkthrough + Drift + Timeline

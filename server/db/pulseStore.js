@@ -3,9 +3,9 @@ import { createId, getDb, sha256 } from './database.js';
 
 let initialized = false;
 
-export function ensurePulseSchema() {
-  const db = getDb();
-  if (initialized) return db;
+export function ensurePulseSchema(customDb = null) {
+  const db = customDb || getDb();
+  if (!customDb && initialized) return db;
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS journal_trades (
@@ -189,8 +189,35 @@ export function ensurePulseSchema() {
   return db;
 }
 
+function getSessionSecret() {
+  return process.env.SESSION_SECRET || process.env.GEMINI_API_KEY || 'pulse_intraday_default_hmac_key_v1';
+}
+
+function signSessionPayload(payload) {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
+  return `pulse_v1.${encoded}.${sig}`;
+}
+
+function verifySignedSessionToken(token) {
+  if (!token || typeof token !== 'string' || !token.startsWith('pulse_v1.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [, encoded, sig] = parts;
+  const expected = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
+  try {
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!payload?.email) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
 export function createSession(db, { email, displayName, authMode }) {
-  const token = `sess_${crypto.randomBytes(24).toString('hex')}`;
   const defaultPrefs = {
     compactRows: false,
     autoRefreshQuotes: true,
@@ -199,8 +226,15 @@ export function createSession(db, { email, displayName, authMode }) {
     theme: 'light-editorial',
   };
   const now = new Date().toISOString();
+  const token = signSessionPayload({
+    email,
+    displayName,
+    authMode,
+    iat: Date.now(),
+    jti: crypto.randomBytes(8).toString('hex'),
+  });
   db.prepare(`
-    INSERT INTO user_sessions (token, email, display_name, auth_mode, preferences_json, created_at)
+    INSERT OR REPLACE INTO user_sessions (token, email, display_name, auth_mode, preferences_json, created_at)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(token, email, displayName, authMode, JSON.stringify(defaultPrefs), now);
   return {
@@ -217,13 +251,37 @@ export function createSession(db, { email, displayName, authMode }) {
 export function getSessionByToken(db, token) {
   if (!token) return null;
   const row = db.prepare('SELECT * FROM user_sessions WHERE token = ?').get(token);
-  if (!row) return null;
+  if (row) {
+    return {
+      token: row.token,
+      email: row.email,
+      displayName: row.display_name,
+      authMode: row.auth_mode,
+      preferences: JSON.parse(row.preferences_json || '{}'),
+    };
+  }
+  const verified = verifySignedSessionToken(token);
+  if (!verified) return null;
+
+  // Re-hydrate across ephemeral serverless containers
+  const defaultPrefs = {
+    compactRows: false,
+    autoRefreshQuotes: true,
+    staleAlertGuard: true,
+    defaultRiskPct: 1.0,
+    theme: 'light-editorial',
+  };
+  db.prepare(`
+    INSERT OR IGNORE INTO user_sessions (token, email, display_name, auth_mode, preferences_json, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(token, verified.email, verified.displayName || 'Trader', verified.authMode || 'demo', JSON.stringify(defaultPrefs), new Date().toISOString());
+
   return {
-    token: row.token,
-    email: row.email,
-    displayName: row.display_name,
-    authMode: row.auth_mode,
-    preferences: JSON.parse(row.preferences_json || '{}'),
+    token,
+    email: verified.email,
+    displayName: verified.displayName || 'Trader',
+    authMode: verified.authMode || 'demo',
+    preferences: defaultPrefs,
   };
 }
 

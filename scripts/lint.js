@@ -33,6 +33,7 @@ if (tsFiles.length > 0) {
 const serverJs = [
   path.join(root, 'server.js'),
   path.join(root, 'build.mjs'),
+  ...collectFiles(path.join(root, 'api'), ['.js']),
   ...collectFiles(path.join(root, 'server'), ['.js']),
 ];
 for (const file of serverJs) {
