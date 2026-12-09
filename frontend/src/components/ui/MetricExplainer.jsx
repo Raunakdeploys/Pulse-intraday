@@ -41,30 +41,30 @@ export function GlossaryTerm({ term, label, currentValue, className }) {
         title={entry.fullName}
         subtitle={`${entry.category} · Interactive Term Guide`}
       >
-        <div className="space-y-4 text-xs">
+        <div className="space-y-4 text-sm">
           {currentValue && (
             <div className="rounded-2xl bg-[#0071e3]/8 border border-[#0071e3]/20 px-4 py-3 flex items-center justify-between gap-2 tabular-nums">
-              <span className="font-medium text-[#0071e3]">Current Verified Reading</span>
-              <span className="font-semibold text-[#1d1d1f] text-sm">{currentValue}</span>
+              <span className="text-xs font-medium text-[#0071e3]">Current Verified Reading</span>
+              <span className="font-bold text-[#1d1d1f] text-base">{currentValue}</span>
             </div>
           )}
 
           <div className="space-y-1.5">
-            <p className="font-semibold text-[#1d1d1f]">1. What is it? (Professional Definition)</p>
-            <p className="text-[#6e6e73] leading-relaxed">{entry.whatIsIt}</p>
+            <p className="text-xs font-semibold text-[#6e6e73]">1. WHAT IS IT? (PROFESSIONAL DEFINITION)</p>
+            <p className="text-[#1d1d1f] leading-relaxed">{entry.whatIsIt}</p>
           </div>
 
           <div className="rounded-2xl bg-[#f5f5f7] p-4 space-y-1.5">
-            <p className="font-semibold text-[#1d1d1f]">2. What does it mean? (In Simple Words)</p>
-            <p className="text-[#1d1d1f] leading-relaxed">{entry.simpleMeaning}</p>
+            <p className="text-xs font-semibold text-[#0071e3]">2. WHAT DOES IT MEAN? (IN SIMPLE WORDS)</p>
+            <p className="text-[#1d1d1f] leading-relaxed font-medium">{entry.simpleMeaning}</p>
           </div>
 
           <div className="space-y-1.5">
-            <p className="font-semibold text-[#1d1d1f]">3. Why should I care?</p>
+            <p className="text-xs font-semibold text-[#16a34a]">3. WHY SHOULD I CARE?</p>
             <p className="text-[#6e6e73] leading-relaxed">{entry.whyCare}</p>
           </div>
 
-          <div className="rounded-xl border border-black/[0.08] px-3.5 py-2.5 text-[11px] text-[#6e6e73]">
+          <div className="rounded-xl border border-black/[0.08] px-3.5 py-2.5 text-xs text-[#6e6e73]">
             <span className="font-semibold text-[#1d1d1f] inline-flex items-center gap-1.5 mr-1.5">
               <Calculator className="w-3.5 h-3.5 text-[#0071e3]" />
               Formula:
@@ -144,14 +144,14 @@ export function GlossaryModal({ open, onClose }) {
 
         <div className="max-h-[58vh] overflow-y-auto divide-y divide-black/[0.06] pr-1">
           {filtered.map((item) => (
-            <div key={item.key} className="py-3.5 space-y-1.5">
+            <div key={item.key} className="py-4 space-y-1.5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-semibold text-sm text-[#1d1d1f]">
                   {item.term} <span className="font-normal text-xs text-[#6e6e73]">— {item.fullName}</span>
                 </span>
                 <span className="text-[11px] text-[#0071e3] font-medium">{item.category}</span>
               </div>
-              <p className="text-[#1d1d1f] leading-relaxed">
+              <p className="text-sm text-[#1d1d1f] leading-relaxed">
                 <strong className="font-semibold">Simple:</strong> {item.simpleMeaning}
               </p>
               <p className="text-[#6e6e73] leading-relaxed">
@@ -172,6 +172,23 @@ export function GlossaryModal({ open, onClose }) {
   );
 }
 
+export function ReadMoreDisclosure({ label = 'Read more explanation', children, defaultOpen = false, className }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className={cn('pt-2', className)}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] cursor-pointer transition-colors"
+      >
+        {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        {open ? 'Show less' : label}
+      </button>
+      {open && <div className="mt-3 text-sm text-[#424245] leading-relaxed space-y-2">{children}</div>}
+    </div>
+  );
+}
+
 export function DualLayerBox({
   professionalText,
   simpleText,
@@ -181,30 +198,32 @@ export function DualLayerBox({
   const [showPro, setShowPro] = useState(defaultExpanded);
 
   return (
-    <div className="rounded-2xl border border-black/[0.07] bg-[#fafafa] p-4 space-y-2.5 text-xs">
+    <div className="rounded-2xl bg-[#f5f5f7]/80 px-5 py-4 space-y-2.5">
       <div className="space-y-1">
-        <span className="text-[11px] font-semibold text-[#0071e3]">Explain It Simply</span>
-        <p className="text-sm text-[#1d1d1f] leading-relaxed">{simpleText}</p>
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-[#0071e3]">In Everyday Words</span>
+        <p className="text-sm sm:text-[15px] text-[#1d1d1f] leading-relaxed">{simpleText}</p>
       </div>
 
-      <div className="pt-2 border-t border-black/[0.06]">
+      <div className="pt-1">
         <button
           type="button"
           onClick={() => setShowPro((s) => !s)}
-          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73] hover:text-[#1d1d1f] cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] cursor-pointer transition-colors"
         >
           {showPro ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          {showPro ? 'Hide Professional Interpretation & Calculation' : 'Show Professional Interpretation & Calculation'}
+          {showPro ? 'Hide professional details' : 'Read more: Professional interpretation & calculation'}
         </button>
 
         {showPro && (
-          <div className="mt-2.5 space-y-2 text-xs">
+          <div className="mt-3 pt-3 border-t border-black/[0.06] space-y-2.5 text-xs sm:text-sm">
             <div>
-              <span className="text-[11px] font-semibold text-[#1d1d1f] block">Professional Interpretation</span>
-              <p className="text-[#6e6e73] leading-relaxed mt-0.5">{professionalText}</p>
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-[#6e6e73] block">
+                Professional Interpretation
+              </span>
+              <p className="text-[#1d1d1f] leading-relaxed mt-1">{professionalText}</p>
             </div>
             {calculationText && (
-              <div className="rounded-xl bg-white border border-black/[0.06] px-3 py-2 text-[11px] text-[#6e6e73]">
+              <div className="text-xs text-[#6e6e73] leading-relaxed">
                 <strong className="text-[#1d1d1f]">How calculated: </strong>
                 {calculationText}
               </div>
@@ -228,19 +247,18 @@ export function ReportSection({
   return (
     <section
       id={id}
-      className="rounded-3xl bg-white border border-black/[0.06] p-6 sm:p-7 shadow-[0_1px_12px_rgba(0,0,0,0.03)] space-y-5 scroll-mt-20"
+      className="rounded-3xl bg-white border border-black/[0.06] p-6 sm:p-8 space-y-6 scroll-mt-20"
     >
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-black/[0.06]">
-        <div className="space-y-1.5 max-w-3xl">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-black/[0.06]">
+        <div className="space-y-2 max-w-3xl">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#6e6e73]">
-            <span className="font-semibold text-[#0071e3] tabular-nums">{number}</span>
+            <span className="font-bold text-[#0071e3] tabular-nums">{number}</span>
             <span aria-hidden="true">·</span>
             <span className="font-medium">{proSubtitle || title}</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.025em] text-[#1d1d1f]">{title}</h2>
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-[#1d1d1f]">{title}</h2>
           {plainSummary && (
-            <p className="text-sm text-[#1d1d1f] leading-relaxed bg-[#f5f5f7] rounded-2xl px-4 py-2.5 mt-2">
-              <span className="font-semibold text-[#0071e3] mr-1.5">Plain summary:</span>
+            <p className="text-sm sm:text-base text-[#424245] leading-relaxed pt-1">
               {plainSummary}
             </p>
           )}
@@ -255,23 +273,22 @@ export function ReportSection({
 
 export function FourQuestionMetricGrid({ items, selectedId: controlledId, onSelectId }) {
   const [internalId, setInternalId] = useState(items?.[0]?.id || null);
+  const [showTech, setShowTech] = useState(false);
+
   const selectedId = controlledId !== undefined ? controlledId : internalId;
   const setSelectedId = (id) => {
     if (onSelectId) onSelectId(id);
     setInternalId(id);
+    setShowTech(false);
   };
   const active = (items || []).find((i) => i.id === selectedId) || items?.[0] || null;
 
   if (!items || items.length === 0) return null;
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between text-xs text-[#6e6e73]">
-        <span>Click any metric below to inspect all 4 answers (Definition, Value, Simple Meaning, Why It Matters)</span>
-        <span className="hidden sm:inline text-[#0071e3] font-medium">Screener-grade clarity</span>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 border border-black/[0.07] rounded-2xl overflow-hidden bg-white divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06]">
+    <div className="space-y-5">
+      {/* Open Screener-style selector strip — crisp horizontal flow, no cramped inner card grid */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {items.map((item) => {
           const isSelected = active?.id === item.id;
           return (
@@ -280,66 +297,119 @@ export function FourQuestionMetricGrid({ items, selectedId: controlledId, onSele
               type="button"
               onClick={() => setSelectedId(item.id)}
               className={cn(
-                'p-3.5 text-left transition-colors cursor-pointer border-b border-black/[0.05] sm:border-b-0',
-                isSelected ? 'bg-[#0071e3]/[0.06]' : 'hover:bg-[#f5f5f7]/80'
+                'px-4 py-2.5 rounded-2xl text-left transition-all cursor-pointer shrink-0 border tabular-nums',
+                isSelected
+                  ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]'
+                  : 'bg-[#f5f5f7] text-[#1d1d1f] border-transparent hover:bg-[#e8e8ed]'
               )}
             >
-              <div className="flex items-center justify-between gap-1 text-[11px] text-[#6e6e73]">
-                <span className="truncate font-medium">{item.label}</span>
-                <BookOpen className="w-3 h-3 text-[#0071e3] shrink-0" />
-              </div>
-              <div className={cn('mt-1 text-base font-semibold tabular-nums', TONE_TEXT[item.tone] || 'text-[#1d1d1f]')}>
+              <span className={cn('text-[11px] block', isSelected ? 'text-white/70' : 'text-[#6e6e73]')}>
+                {item.label}
+              </span>
+              <span
+                className={cn(
+                  'text-sm font-bold block mt-0.5',
+                  isSelected ? 'text-white' : TONE_TEXT[item.tone] || 'text-[#1d1d1f]'
+                )}
+              >
                 {item.valueText}
-              </div>
-              <div className="mt-0.5 text-[11px] text-[#86868b] truncate">{item.period}</div>
+              </span>
             </button>
           );
         })}
       </div>
 
+      {/* BIG HIGHLIGHTED METRIC SPOTLIGHT CANVAS */}
       {active && (
-        <div className="rounded-2xl border border-[#0071e3]/20 bg-[#f5f5f7]/75 p-4 sm:p-5 space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] pb-2.5">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-[#1d1d1f]">{active.label}</span>
-              <span className={cn('text-sm font-semibold tabular-nums', TONE_TEXT[active.tone] || 'text-[#1d1d1f]')}>
+        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-6 sm:p-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+            {/* Left Highlighted Value Hero (5 cols) */}
+            <div className="lg:col-span-5 space-y-3 lg:pr-6 lg:border-r lg:border-black/[0.07]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-[#0071e3]">
+                  Metric Spotlight
+                </span>
+                <span className="text-xs text-[#6e6e73] tabular-nums">{active.period}</span>
+              </div>
+
+              <h3 className="text-xl sm:text-2xl font-bold tracking-[-0.02em] text-[#1d1d1f]">
+                {active.label}
+              </h3>
+
+              <div className={cn('text-4xl sm:text-5xl font-bold tracking-[-0.04em] tabular-nums', TONE_TEXT[active.tone] || 'text-[#1d1d1f]')}>
                 {active.valueText}
-              </span>
-            </div>
-            {active.glossaryKey && (
-              <GlossaryTerm
-                term={active.glossaryKey}
-                label="Open formula & glossary"
-                currentValue={active.valueText}
-                className="text-[11px] font-medium text-[#0071e3]"
-              />
-            )}
-          </div>
+              </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-[#6e6e73] block">1. What is it?</span>
-              <p className="text-[#1d1d1f] leading-relaxed">{active.whatIsIt}</p>
+              <p className="text-xs text-[#6e6e73] leading-relaxed tabular-nums">
+                <strong className="text-[#1d1d1f]">Measured reading:</strong> {active.whatIsValue}
+              </p>
+
+              {active.glossaryKey && (
+                <div className="pt-1">
+                  <GlossaryTerm
+                    term={active.glossaryKey}
+                    label="Open glossary definition & formula"
+                    currentValue={active.valueText}
+                    className="text-xs font-semibold text-[#0071e3]"
+                  />
+                </div>
+              )}
             </div>
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-[#6e6e73] block">2. What is the value?</span>
-              <p className="text-[#1d1d1f] font-medium leading-relaxed tabular-nums">{active.whatIsValue}</p>
-            </div>
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-[#0071e3] block">3. What does it mean?</span>
-              <p className="text-[#1d1d1f] leading-relaxed">{active.whatDoesItMean}</p>
-            </div>
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-[#16a34a] block">4. Why should I care?</span>
-              <p className="text-[#1d1d1f] leading-relaxed">{active.whyShouldICare}</p>
+
+            {/* Right Scannable Plain-Language Breakdown + Read More (7 cols) */}
+            <div className="lg:col-span-7 space-y-5">
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-[#0071e3] flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5" /> What does this mean for you?
+                </span>
+                <p className="text-base sm:text-lg font-medium text-[#1d1d1f] leading-relaxed">
+                  {active.whatDoesItMean}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-[#16a34a] block">
+                  Why should I care right now?
+                </span>
+                <p className="text-sm sm:text-[15px] text-[#424245] leading-relaxed">
+                  {active.whyShouldICare}
+                </p>
+              </div>
+
+              {/* Progressive Read More: Professional Definition & Formula */}
+              <div className="pt-2 border-t border-black/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setShowTech((s) => !s)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] cursor-pointer transition-colors"
+                >
+                  {showTech ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  {showTech
+                    ? 'Hide technical definition & calculation'
+                    : 'Read more: Professional definition & exact formula'}
+                </button>
+
+                {showTech && (
+                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm text-[#424245] leading-relaxed">
+                    <div>
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-[#6e6e73] block mb-1">
+                        Professional Definition
+                      </span>
+                      <p>{active.whatIsIt}</p>
+                    </div>
+                    {active.howCalculated && (
+                      <div>
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[#6e6e73] block mb-1">
+                          How We Calculated It
+                        </span>
+                        <p>{active.howCalculated}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-
-          {active.howCalculated && (
-            <p className="text-[11px] text-[#6e6e73] pt-2 border-t border-black/[0.05]">
-              <strong className="text-[#1d1d1f]">How calculated:</strong> {active.howCalculated}
-            </p>
-          )}
         </div>
       )}
     </div>

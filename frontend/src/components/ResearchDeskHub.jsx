@@ -92,32 +92,6 @@ const TRUST_BADGE = {
   quarantined_injection: 'bg-[#dc2626] text-white',
 };
 
-function readQuantDisplay(metrics) {
-  if (!metrics) return { ret20: 'Insufficient', rsi14: 'Insufficient', vol20: 'Insufficient' };
-  let ret20 = 'Insufficient';
-  if (metrics.return20d?.sufficient && typeof metrics.return20d.value === 'number') {
-    ret20 = `${(metrics.return20d.value * 100).toFixed(2)}%`;
-  } else if (typeof metrics.returnsPct?.['20d'] === 'number') {
-    ret20 = `${metrics.returnsPct['20d'].toFixed(2)}%`;
-  }
-
-  let rsi14 = 'Insufficient';
-  if (typeof metrics.rsi14 === 'number') {
-    rsi14 = String(metrics.rsi14);
-  } else if (metrics.rsi14?.sufficient && typeof metrics.rsi14.value === 'number') {
-    rsi14 = String(metrics.rsi14.value);
-  }
-
-  let vol20 = 'Insufficient';
-  if (metrics.volatility20d?.sufficient && typeof metrics.volatility20d.value === 'number') {
-    vol20 = `${(metrics.volatility20d.value * 100).toFixed(1)}%`;
-  } else if (typeof metrics.annualizedVolatility20dPct === 'number') {
-    vol20 = `${metrics.annualizedVolatility20dPct.toFixed(1)}%`;
-  }
-
-  return { ret20, rsi14, vol20 };
-}
-
 export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const [symbol, setSymbol] = useState(initialSymbol);
   const [searchInput, setSearchInput] = useState('');
@@ -525,7 +499,6 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const quote = overview?.quote;
   const bench = overview?.benchmarkQuote;
   const analytics = runDetail?.analytics || overview?.analytics;
-  const quantDisplay = readQuantDisplay(analytics?.metrics);
   const forecast = forecastData?.forecast;
   const priorForecast = forecastData?.previousForecast;
   const evidenceById = new Map(evidence.map((e) => [e.id, e]));
@@ -801,8 +774,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     <ReportSection
       id="sec-understand-stock"
       number="02"
-      title="Understand the Stock"
-      proSubtitle="Price Action, Relative Performance vs NIFTY 50 & Metric Breakdown"
+      title="How This Stock Compares"
+      proSubtitle="4-Week Performance vs NIFTY 50 & Key Metrics Explained"
       plainSummary={understandStockPlain}
     >
       <MarketOverviewInfographic
@@ -813,52 +786,11 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         marketBreadth={overview?.marketBreadth}
       />
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 border border-black/[0.06] rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] bg-white text-xs tabular-nums overflow-hidden">
-        <div className="p-3">
-          <span className="text-[11px] text-[#6e6e73] block">Day High / Low</span>
-          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
-            {quote?.high ? `${formatInr(quote.high)} / ${formatInr(quote.low)}` : '—'}
-          </span>
+      <div id="four-question-inspector" ref={inspectorRef} className="pt-2 scroll-mt-24 space-y-3">
+        <div>
+          <h3 className="text-lg font-bold text-[#1d1d1f]">Key Numbers Explained Simply</h3>
+          <p className="text-xs text-[#6e6e73]">Select any metric below to read what it means, why it matters, and how we calculated it.</p>
         </div>
-        <div className="p-3">
-          <span className="text-[11px] text-[#6e6e73] block">52W High / Low</span>
-          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
-            {quote?.fiftyTwoWeekHigh ? `${formatInr(quote.fiftyTwoWeekHigh)} / ${formatInr(quote.fiftyTwoWeekLow)}` : '—'}
-          </span>
-        </div>
-        <div className="p-3">
-          <span className="text-[11px] text-[#6e6e73] block">20D Return</span>
-          <span className={cn('font-semibold mt-0.5 block', Number(analytics?.metrics?.return20dPct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
-            {quantDisplay.ret20}
-          </span>
-        </div>
-        <div className="p-3">
-          <GlossaryTerm term="Relative strength" label="vs NIFTY 50" className="text-[11px] text-[#6e6e73]" />
-          <span className={cn('font-semibold mt-0.5 block', Number(analytics?.metrics?.relativeReturn20dPct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
-            {typeof analytics?.metrics?.relativeReturn20dPct === 'number' ? `${analytics.metrics.relativeReturn20dPct >= 0 ? '+' : ''}${analytics.metrics.relativeReturn20dPct.toFixed(2)}%` : '—'}
-          </span>
-        </div>
-        <div className="p-3">
-          <GlossaryTerm term="RSI" label="RSI-14" className="text-[11px] text-[#6e6e73]" />
-          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.rsi14}</span>
-        </div>
-        <div className="p-3">
-          <GlossaryTerm term="Volatility" label="20D Volatility" className="text-[11px] text-[#6e6e73]" />
-          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.vol20}</span>
-        </div>
-        <div className="p-3">
-          <GlossaryTerm term="Beta" label="Beta / Max DD" className="text-[11px] text-[#6e6e73]" />
-          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
-            {analytics?.metrics?.betaVsNifty ?? '—'} · {typeof analytics?.metrics?.maxDrawdownPct === 'number' ? `${analytics.metrics.maxDrawdownPct.toFixed(1)}%` : '—'}
-          </span>
-        </div>
-        <div className="p-3">
-          <span className="text-[11px] text-[#6e6e73] block">Data Observations</span>
-          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{analytics?.observationCount ?? 0} sessions</span>
-        </div>
-      </div>
-
-      <div id="four-question-inspector" ref={inspectorRef} className="scroll-mt-24">
         <FourQuestionMetricGrid
           items={fourQuestionMetrics}
           selectedId={selectedMetricId}
@@ -1282,28 +1214,34 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       number="09"
       title="What Would Change Our Mind?"
       proSubtitle="Measurable Invalidation Conditions & Thesis Flip Triggers"
-      plainSummary="Good research states upfront what exact numbers or events would prove it wrong. If any trigger below happens, our stance and paper allocation automatically update."
+      plainSummary="Trustworthy research declares upfront what exact numbers or events would prove it wrong. If any condition below occurs, our stance and paper allocation update automatically."
     >
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
-        {invalidationTriggers.length > 0 ? (
-          invalidationTriggers.map((item) => (
-            <div key={item.id} className="rounded-2xl border border-black/[0.07] bg-[#fafafa] p-4 space-y-1.5">
-              <span className="font-semibold text-[#0071e3] flex items-center gap-1.5">
-                <Compass className="w-3.5 h-3.5" />
-                {item.category}
-              </span>
-              <p className="text-sm font-semibold text-[#1d1d1f] tabular-nums">{item.trigger}</p>
-              <p className="text-[#6e6e73] leading-relaxed">{item.meaning}</p>
+      {invalidationTriggers.length > 0 ? (
+        <div className="divide-y divide-black/[0.06]">
+          {invalidationTriggers.map((item) => (
+            <div key={item.id} className="py-4 first:pt-0 last:pb-0 flex flex-col md:flex-row md:items-baseline justify-between gap-2 md:gap-8">
+              <div className="md:w-1/3 shrink-0">
+                <span className="text-xs font-semibold text-[#0071e3] inline-flex items-center gap-1.5">
+                  <Compass className="w-3.5 h-3.5" />
+                  {item.category}
+                </span>
+              </div>
+              <div className="md:w-2/3 space-y-1">
+                <p className="text-base font-bold text-[#1d1d1f] tabular-nums">{item.trigger}</p>
+                <p className="text-sm text-[#6e6e73] leading-relaxed">{item.meaning}</p>
+              </div>
             </div>
-          ))
-        ) : (
-          <p className="text-[#6e6e73]">Run the AI research pipeline to compute exact price, volatility stop, and thesis invalidation thresholds for {symbol}.</p>
-        )}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-[#6e6e73]">
+          Click <strong className="text-[#1d1d1f]">Analyze {symbol} Now</strong> above to calculate exact price, volatility stop, and thesis invalidation thresholds.
+        </p>
+      )}
 
-      <div className="rounded-2xl bg-[#f5f5f7] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#6e6e73]">
+      <div className="pt-4 border-t border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#6e6e73]">
         <span>
-          <strong className="text-[#1d1d1f]">Research & Educational Simulation Only:</strong> Paper portfolio only—no real orders, no broker keys, no promised returns, not SEBI investment advice.
+          <strong className="text-[#1d1d1f]">Educational Paper Simulation Only:</strong> Zero real orders, zero broker keys, not SEBI investment advice.
         </span>
         <div className="flex items-center gap-3 shrink-0 tabular-nums">
           <span className="text-[#86868b]">NSE MCP + Bhavcopy + Yahoo + Gemini</span>
