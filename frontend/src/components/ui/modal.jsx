@@ -55,7 +55,7 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-lg', c
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="h-8 w-8 rounded-full bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#e8e8ed] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            className="glass-btn h-8 w-8 rounded-full bg-white/75 border border-black/10 text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -101,7 +101,7 @@ export function Drawer({ open, onClose, title, subtitle, children }) {
               type="button"
               onClick={onClose}
               aria-label="Close drawer"
-              className="h-8 w-8 rounded-full bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#e8e8ed] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              className="glass-btn h-8 w-8 rounded-full bg-white/75 border border-black/10 text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-center shrink-0 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

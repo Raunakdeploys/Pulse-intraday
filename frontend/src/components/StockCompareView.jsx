@@ -252,7 +252,7 @@ export default function StockCompareView() {
                 key={preset.label}
                 type="button"
                 onClick={() => setSymbols(preset.symbols)}
-                className="px-2.5 py-1 rounded-lg bg-[#f5f5f7] hover:bg-[#e8e8ed] text-[11px] font-medium text-[#1d1d1f] transition-colors cursor-pointer"
+                className="glass-btn px-3 py-1 rounded-full bg-white/75 border border-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-white/95 hover:border-[#0071e3]/35 text-[11px] font-medium text-[#1d1d1f] whitespace-nowrap cursor-pointer"
               >
                 {preset.label}
               </button>
@@ -289,7 +289,7 @@ export default function StockCompareView() {
                     type="button"
                     onClick={() => handleRemoveSlot(idx)}
                     aria-label="Remove stock"
-                    className="h-9 w-9 rounded-xl bg-[#f5f5f7] text-[#6e6e73] hover:text-[#dc2626] flex items-center justify-center cursor-pointer shrink-0"
+                    className="glass-btn h-9 w-9 rounded-full bg-white/75 border border-black/10 text-[#6e6e73] hover:text-[#dc2626] hover:border-[#fca5a5]/60 flex items-center justify-center cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -402,13 +402,15 @@ export default function StockCompareView() {
 
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="inline-flex rounded-lg bg-[#f5f5f7] p-0.5 text-[11px]">
+                      <div className="glass-pill-track inline-flex rounded-full bg-[#e8ecf2]/75 border border-black/[0.06] p-0.5 text-[11px]">
                         <button
                           type="button"
                           onClick={() => setLang('en')}
                           className={cn(
-                            'px-2.5 py-1 rounded-md font-medium cursor-pointer',
-                            lang === 'en' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73]'
+                            'glass-btn px-3 py-1 rounded-full font-medium cursor-pointer border',
+                            lang === 'en'
+                              ? 'glass-pill-active bg-white/92 text-[#1d1d1f] border-white/80'
+                              : 'bg-transparent border-transparent text-[#6e6e73]'
                           )}
                         >
                           EN
@@ -417,8 +419,10 @@ export default function StockCompareView() {
                           type="button"
                           onClick={() => setLang('hi')}
                           className={cn(
-                            'px-2.5 py-1 rounded-md font-medium cursor-pointer',
-                            lang === 'hi' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73]'
+                            'glass-btn px-3 py-1 rounded-full font-medium cursor-pointer border',
+                            lang === 'hi'
+                              ? 'glass-pill-active bg-white/92 text-[#1d1d1f] border-white/80'
+                              : 'bg-transparent border-transparent text-[#6e6e73]'
                           )}
                         >
                           हिन्दी

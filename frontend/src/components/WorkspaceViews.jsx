@@ -20,6 +20,7 @@ import ResearchDeskHub from '@/components/ResearchDeskHub';
 import StockCompareView from '@/components/StockCompareView';
 import { pulseApi, getStoredToken } from '@/lib/api';
 import { cn, formatIndex, formatInr, formatSignedPct } from '@/lib/utils';
+import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
 
 const STATUS_BADGE = {
   OPEN: 'text-[#0071e3] bg-[#0071e3]/10',
@@ -273,6 +274,35 @@ export function OverviewView({
           </div>
         </div>
       </div>
+
+      {/* AI Analyzer Glass Launch Stage */}
+      <div className="rounded-3xl bg-white p-6 sm:p-7 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <div className="lg:col-span-5 space-y-2.5">
+          <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
+            AI Research & Debate Hub
+          </p>
+          <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
+            Run a multi-model trade & symbol audit
+          </h2>
+          <p className="text-xs sm:text-sm leading-relaxed text-[#6e6e73]">
+            Activate the glass AI trigger to play the particle burst and jump directly into 6-analyst research, stock comparison, or quick equity audit.
+          </p>
+        </div>
+        <div className="lg:col-span-7">
+          <div className="h-[220px] sm:h-[250px] w-full rounded-2xl overflow-hidden bg-[#a8b0bd] border border-black/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_8px_24px_rgba(15,23,42,0.08)]">
+            <div className="shader-frame">
+              <GlassAiButton
+                onActivate={() => {
+                  const reduced =
+                    typeof window !== 'undefined' &&
+                    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                  window.setTimeout(() => onNavigate('analyzer'), reduced ? 80 : 800);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -345,15 +375,17 @@ export function JournalView({
 
         <div className="flex flex-wrap items-center gap-3">
           {/* Segmented Status Pill Tabs */}
-          <div className="inline-flex rounded-full bg-[#f5f5f7] p-1">
+          <div className="glass-pill-track inline-flex rounded-full bg-[#e8ecf2]/75 border border-black/[0.06] p-1 gap-0.5">
             {['ALL', 'OPEN', 'CLOSED', 'REVIEW'].map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
                 className={cn(
-                  'h-8 px-3.5 rounded-full text-xs font-medium transition-all cursor-pointer',
-                  statusFilter === st ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                  'glass-btn h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+                  statusFilter === st
+                    ? 'glass-pill-active bg-white/92 text-[#1d1d1f] border-white/80'
+                    : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/45'
                 )}
               >
                 {st === 'ALL' ? 'All' : st}
@@ -520,8 +552,10 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
                       type="button"
                       onClick={() => onToggleAlert(al.id, !active)}
                       className={cn(
-                        'h-8 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer',
-                        active ? 'bg-[#16a34a]/12 text-[#16a34a]' : 'bg-[#f5f5f7] text-[#6e6e73]'
+                        'glass-btn h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+                        active
+                          ? 'bg-[#16a34a]/14 text-[#15803d] border-[#16a34a]/25'
+                          : 'bg-white/70 text-[#6e6e73] border-black/10 hover:text-[#1d1d1f]'
                       )}
                     >
                       {active ? 'Active' : 'Paused'}
@@ -615,13 +649,15 @@ export function AiAnalyzerView({ seedTrade }) {
       </div>
 
       {/* Mode Switcher */}
-      <div className="inline-flex flex-wrap rounded-full bg-[#e8e8ed] p-1 gap-1">
+      <div className="glass-pill-track inline-flex flex-wrap rounded-full bg-[#e3e8f0]/80 border border-black/[0.06] p-1 gap-1">
         <button
           type="button"
           onClick={() => setMode('multi_agent_desk')}
           className={cn(
-            'h-9 px-5 rounded-full text-xs font-medium transition-all cursor-pointer',
-            mode === 'multi_agent_desk' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+            'glass-btn h-9 px-5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+            mode === 'multi_agent_desk'
+              ? 'glass-pill-active bg-white/94 text-[#1d1d1f] border-white/85'
+              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/45'
           )}
         >
           6-Analyst Research & Debate Desk
@@ -630,8 +666,10 @@ export function AiAnalyzerView({ seedTrade }) {
           type="button"
           onClick={() => setMode('compare')}
           className={cn(
-            'h-9 px-5 rounded-full text-xs font-medium transition-all cursor-pointer',
-            mode === 'compare' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+            'glass-btn h-9 px-5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+            mode === 'compare'
+              ? 'glass-pill-active bg-white/94 text-[#1d1d1f] border-white/85'
+              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/45'
           )}
         >
           Compare Stocks
@@ -640,8 +678,10 @@ export function AiAnalyzerView({ seedTrade }) {
           type="button"
           onClick={() => setMode('equity_deep_dive')}
           className={cn(
-            'h-9 px-5 rounded-full text-xs font-medium transition-all cursor-pointer',
-            mode === 'equity_deep_dive' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+            'glass-btn h-9 px-5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+            mode === 'equity_deep_dive'
+              ? 'glass-pill-active bg-white/94 text-[#1d1d1f] border-white/85'
+              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/45'
           )}
         >
           Quick Equity Audit
@@ -650,8 +690,10 @@ export function AiAnalyzerView({ seedTrade }) {
           type="button"
           onClick={() => setMode('trade_review')}
           className={cn(
-            'h-9 px-5 rounded-full text-xs font-medium transition-all cursor-pointer',
-            mode === 'trade_review' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+            'glass-btn h-9 px-5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+            mode === 'trade_review'
+              ? 'glass-pill-active bg-white/94 text-[#1d1d1f] border-white/85'
+              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/45'
           )}
         >
           Trade & Setup Review
@@ -798,13 +840,15 @@ export function AiAnalyzerView({ seedTrade }) {
 
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="inline-flex rounded-lg bg-[#f5f5f7] p-0.5 text-[11px]">
+                    <div className="glass-pill-track inline-flex rounded-full bg-[#e8ecf2]/75 border border-black/[0.06] p-0.5 text-[11px]">
                       <button
                         type="button"
                         onClick={() => setLang('en')}
                         className={cn(
-                          'px-2.5 py-1 rounded-md font-medium cursor-pointer',
-                          lang === 'en' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73]'
+                          'glass-btn px-3 py-1 rounded-full font-medium cursor-pointer border',
+                          lang === 'en'
+                            ? 'glass-pill-active bg-white/92 text-[#1d1d1f] border-white/80'
+                            : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f]'
                         )}
                       >
                         EN
@@ -813,8 +857,10 @@ export function AiAnalyzerView({ seedTrade }) {
                         type="button"
                         onClick={() => setLang('hi')}
                         className={cn(
-                          'px-2.5 py-1 rounded-md font-medium cursor-pointer',
-                          lang === 'hi' ? 'bg-white text-[#1d1d1f] shadow-xs' : 'text-[#6e6e73]'
+                          'glass-btn px-3 py-1 rounded-full font-medium cursor-pointer border',
+                          lang === 'hi'
+                            ? 'glass-pill-active bg-white/92 text-[#1d1d1f] border-white/80'
+                            : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f]'
                         )}
                       >
                         हिन्दी

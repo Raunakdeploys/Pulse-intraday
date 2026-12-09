@@ -48,6 +48,81 @@
   overflow: hidden;
 }
 
+.glass-btn {
+  position: relative;
+  overflow: hidden;
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+.glass-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(
+    120% 90% at 50% 0%,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(255, 255, 255, 0.06) 45%,
+    transparent 70%
+  );
+  opacity: 0.72;
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-btn::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(96, 165, 250, 0.42) 0%,
+    rgba(0, 113, 227, 0.16) 35%,
+    transparent 68%
+  );
+  opacity: 0;
+  transform: scale(0.45);
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 220ms ease;
+}
+
+.glass-btn:hover:not(:disabled)::before {
+  opacity: 1;
+}
+
+.glass-btn:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.glass-btn:active:not(:disabled)::after {
+  opacity: 0.85;
+  transform: scale(1.1);
+}
+
+.glass-pill-track {
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 2px 10px rgba(15, 23, 42, 0.06);
+}
+
+.glass-pill-active {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 3px 10px rgba(0, 113, 227, 0.14);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

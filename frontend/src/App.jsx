@@ -62,6 +62,8 @@ function PulseAppShell() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [inspectedTrade, setInspectedTrade] = useState(null);
   const [analyzerSeedTrade, setAnalyzerSeedTrade] = useState(null);
+  const [postAuthRedirect, setPostAuthRedirect] = useState('/workspace/overview');
+  const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
 
   const hasToken = Boolean(getStoredToken());
   const isWorkspaceRoute = location.pathname.startsWith('/workspace');
@@ -144,10 +146,28 @@ function PulseAppShell() {
   });
 
   const handleAuthenticated = async (loggedInUser) => {
+    const nextRoute = postAuthRedirect || '/workspace/overview';
+    setPostAuthRedirect('/workspace/overview');
     qc.setQueryData(['pulse-me'], { user: loggedInUser });
     await qc.invalidateQueries({ queryKey: ['pulse-trades'] });
     await qc.invalidateQueries({ queryKey: ['pulse-alerts'] });
-    navigate('/workspace/overview');
+    navigate(nextRoute);
+  };
+
+  const handleLaunchAnalyzer = () => {
+    if (launchingAnalyzer) return;
+    setLaunchingAnalyzer(true);
+    const delay = reducedMotion ? 80 : 800;
+    window.setTimeout(() => {
+      setLaunchingAnalyzer(false);
+      if (isAuthenticated) {
+        navigate('/workspace/analyzer');
+      } else {
+        setPostAuthRedirect('/workspace/analyzer');
+        setAuthModalState({ open: true, mode: 'signin' });
+        toast.info('Sign in or continue as Demo Trader to open the AI Analyzer.');
+      }
+    }, delay);
   };
 
   const handleLogout = async () => {
@@ -301,7 +321,7 @@ function PulseAppShell() {
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label="Toggle navigation menu"
-              className="md:hidden h-8.5 w-8.5 rounded-full bg-[#f5f5f7] text-[#1d1d1f] flex items-center justify-center cursor-pointer"
+              className="glass-btn md:hidden h-9 w-9 rounded-full bg-white/75 border border-black/10 text-[#1d1d1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-center cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -316,7 +336,7 @@ function PulseAppShell() {
                 key={item.id}
                 type="button"
                 onClick={() => (isWorkspaceRoute ? handleWorkspaceLink(item.path) : handleShowcaseLink(item.id))}
-                className="h-8 px-3.5 rounded-full bg-[#f5f5f7] text-xs font-medium text-[#1d1d1f] whitespace-nowrap shrink-0 cursor-pointer"
+                className="glass-btn h-8 px-3.5 rounded-full bg-white/80 border border-black/10 text-xs font-medium text-[#1d1d1f] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {item.label}
               </button>
@@ -325,7 +345,7 @@ function PulseAppShell() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="h-8 px-3.5 rounded-full bg-[#fee2e2] text-xs font-medium text-[#b91c1c] whitespace-nowrap shrink-0 cursor-pointer"
+                className="glass-btn h-8 px-3.5 rounded-full bg-[#fee2e2]/80 border border-[#fca5a5]/55 text-xs font-medium text-[#b91c1c] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Sign out
               </button>
@@ -349,7 +369,12 @@ function PulseAppShell() {
                   reducedMotion={reducedMotion}
                   isAuthenticated={isAuthenticated}
                   onEnterWorkspace={() => navigate('/workspace/overview')}
-                  onOpenAuth={(mode) => setAuthModalState({ open: true, mode })}
+                  onLaunchAnalyzer={handleLaunchAnalyzer}
+                  launchingAnalyzer={launchingAnalyzer}
+                  onOpenAuth={(mode) => {
+                    setPostAuthRedirect('/workspace/overview');
+                    setAuthModalState({ open: true, mode });
+                  }}
                   onOpenLegal={(topic) => setLegalTopic(topic)}
                 />
                 {!isAuthenticated ? (
@@ -446,6 +471,7 @@ function PulseAppShell() {
       <AuthModal
         open={authModalState.open}
         initialMode={authModalState.mode}
+        redirectLabel={postAuthRedirect === '/workspace/analyzer' ? 'AI Analyzer' : null}
         onClose={() => setAuthModalState((s) => ({ ...s, open: false }))}
         onAuthenticated={handleAuthenticated}
       />

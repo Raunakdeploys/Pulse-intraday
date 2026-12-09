@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, Lock, TrendingDown, TrendingUp } from 'lucide-re
 import IntradayThreeStage from '@/components/IntradayThreeStage';
 import { Button } from '@/components/ui/button';
 import { cn, formatIndex, formatSignedPct } from '@/lib/utils';
+import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
 import { LaserCollection } from '@/shaders/laser/LaserCollection';
 
 const BEAT_CHAPTERS = [
@@ -81,6 +82,8 @@ export default function ScrollStoryShowcase({
   onOpenLegal,
   isAuthenticated,
   onEnterWorkspace,
+  onLaunchAnalyzer,
+  launchingAnalyzer,
 }) {
   const walkthroughRef = useRef(null);
   const heroStageRef = useRef(null);
@@ -255,10 +258,10 @@ export default function ScrollStoryShowcase({
                   type="button"
                   onClick={() => onSelectSymbol(ticker)}
                   className={cn(
-                    'h-8.5 px-4 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer tabular-nums',
+                    'glass-btn h-9 px-4 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums border',
                     active
-                      ? 'bg-white text-[#1d1d1f] shadow-sm'
-                      : 'bg-white/[0.07] text-[#a1a1a6] hover:bg-white/[0.13] hover:text-white'
+                      ? 'bg-white/90 text-[#1d1d1f] border-white/85 shadow-[inset_0_1px_0_#ffffff,0_6px_18px_rgba(41,151,255,0.28)]'
+                      : 'bg-white/[0.08] text-[#d1d1d6] border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] hover:bg-white/[0.16] hover:border-[#60a5fa]/45 hover:text-white'
                   )}
                 >
                   {ticker}
@@ -268,7 +271,7 @@ export default function ScrollStoryShowcase({
           </div>
 
           {/* 3-Button CTA Row */}
-          <div className="mt-8 flex flex-wrap items-center gap-5">
+          <div className="mt-8 flex flex-wrap items-center gap-3.5">
             {isAuthenticated ? (
               <Button variant="light" size="lg" onClick={onEnterWorkspace}>
                 Open journal workspace
@@ -285,7 +288,7 @@ export default function ScrollStoryShowcase({
                   behavior: reducedMotion ? 'auto' : 'smooth',
                 });
               }}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#2997ff] hover:underline cursor-pointer"
+              className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#93c5fd] bg-[#0071e3]/18 border border-[#60a5fa]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_16px_rgba(0,113,227,0.22)] hover:bg-[#0071e3]/30 hover:border-[#93c5fd]/60 hover:text-white cursor-pointer"
             >
               Start with instant demo
               <ArrowRight className="w-4 h-4" />
@@ -293,7 +296,7 @@ export default function ScrollStoryShowcase({
             <button
               type="button"
               onClick={() => handleSelectBeat(0)}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#8e8e93] hover:text-white transition-colors cursor-pointer"
+              className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#d1d1d6] bg-white/[0.06] border border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] hover:bg-white/[0.14] hover:border-white/25 hover:text-white cursor-pointer"
             >
               Walk the 09:15–15:30 session
               <ArrowDown className="w-4 h-4" />
@@ -319,17 +322,17 @@ export default function ScrollStoryShowcase({
 
                 {/* Desktop Bottom Floating Beat Pill Selector */}
                 <div className="hidden md:flex justify-center mt-4">
-                  <div className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#141418] p-1">
+                  <div className="glass-pill-track inline-flex items-center gap-1 rounded-full border border-white/14 bg-white/[0.06] p-1">
                     {BEAT_CHAPTERS.map((ch, idx) => (
                       <button
                         key={ch.id}
                         type="button"
                         onClick={() => handleSelectBeat(idx)}
                         className={cn(
-                          'h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer tabular-nums',
+                          'glass-btn h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums border',
                           activeBeatIndex === idx
-                            ? 'bg-white text-[#1d1d1f]'
-                            : 'text-[#8e8e93] hover:text-white'
+                            ? 'bg-white/92 text-[#1d1d1f] border-white/85 shadow-[inset_0_1px_0_#ffffff,0_4px_14px_rgba(41,151,255,0.22)]'
+                            : 'bg-transparent border-transparent text-[#a1a1a6] hover:bg-white/[0.08] hover:text-white'
                         )}
                       >
                         {ch.pill}
@@ -339,17 +342,17 @@ export default function ScrollStoryShowcase({
                 </div>
 
                 {/* Mobile 4-Column Beat Selector */}
-                <div className="grid grid-cols-4 gap-1.5 rounded-2xl bg-white/[0.06] p-1 mt-3 md:hidden">
+                <div className="glass-pill-track grid grid-cols-4 gap-1.5 rounded-2xl border border-white/12 bg-white/[0.06] p-1 mt-3 md:hidden">
                   {BEAT_CHAPTERS.map((ch, idx) => (
                     <button
                       key={ch.id}
                       type="button"
                       onClick={() => handleSelectBeat(idx)}
                       className={cn(
-                        'py-2 px-1.5 rounded-xl text-[11px] font-medium text-center transition-all cursor-pointer tabular-nums',
+                        'glass-btn py-2 px-1.5 rounded-xl text-[11px] font-medium text-center cursor-pointer tabular-nums border',
                         activeBeatIndex === idx
-                          ? 'bg-white text-[#1d1d1f]'
-                          : 'text-[#a1a1a6]'
+                          ? 'bg-white/92 text-[#1d1d1f] border-white/85'
+                          : 'bg-transparent border-transparent text-[#a1a1a6]'
                       )}
                     >
                       {ch.pill.replace(/^\d+\s·\s/, '')}
@@ -537,7 +540,41 @@ export default function ScrollStoryShowcase({
         </div>
       </section>
 
-      {/* SECTION 4: PRIVACY & CONTROL STRIP */}
+      {/* SECTION 4: AI ANALYZER GLASS PORTAL */}
+      <section id="ai-portal" className="bg-[#f5f5f7] pb-16 sm:pb-20">
+        <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
+          <div className="rounded-3xl bg-white p-7 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-5 space-y-3.5">
+              <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
+                Gemini AI Research & Debate
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] leading-tight">
+                Launch the AI Analyzer with a single pulse.
+              </h2>
+              <p className="text-sm leading-relaxed text-[#6e6e73]">
+                Activate the interactive glass AI trigger to play the particle burst and step straight into Bull vs Bear trade audits, live NSE comparison, and 6-analyst research synthesis.
+              </p>
+              <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-[#6e6e73]">
+                <span className="font-medium text-[#1d1d1f]">
+                  {launchingAnalyzer ? 'Burst triggered · Opening AI Analyzer…' : 'Click the glass AI orb to launch'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>NSE MCP Grounded</span>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7">
+              <div className="h-[260px] sm:h-[310px] w-full rounded-2xl overflow-hidden bg-[#a8b0bd] border border-black/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_12px_32px_rgba(15,23,42,0.08)]">
+                <div className="shader-frame">
+                  <GlassAiButton onActivate={onLaunchAnalyzer} />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 5: PRIVACY & CONTROL STRIP */}
       <section id="privacy" className="bg-[#f5f5f7] pb-16 sm:pb-20">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
           <div className="rounded-3xl bg-white p-7 sm:p-9 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col md:flex-row md:items-center md:justify-between gap-6">

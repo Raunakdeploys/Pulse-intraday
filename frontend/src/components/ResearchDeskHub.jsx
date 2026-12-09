@@ -522,8 +522,10 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                 type="button"
                 onClick={() => setSymbol(sym)}
                 className={cn(
-                  'h-8.5 px-4 rounded-full text-xs font-medium transition-all cursor-pointer tabular-nums',
-                  symbol === sym ? 'bg-[#1d1d1f] text-white' : 'bg-[#f5f5f7] text-[#6e6e73] hover:text-[#1d1d1f]'
+                  'glass-btn h-8.5 px-4 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums border',
+                  symbol === sym
+                    ? 'bg-[#141720]/90 text-white border-white/18 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_16px_rgba(0,113,227,0.20)]'
+                    : 'bg-white/70 text-[#52525b] border-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-white/92 hover:border-[#0071e3]/35 hover:text-[#1d1d1f]'
                 )}
               >
                 {sym}
@@ -757,13 +759,15 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                     Plain-Language Investor Explanation
                   </h3>
                   <div className="flex items-center gap-2">
-                    <div className="inline-flex rounded-lg bg-white p-0.5 border border-black/[0.06] text-[11px]">
+                    <div className="glass-pill-track inline-flex rounded-full bg-[#e8ecf2]/75 p-0.5 border border-black/[0.06] text-[11px]">
                       <button
                         type="button"
                         onClick={() => setSummaryLang('en')}
                         className={cn(
-                          'px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors',
-                          summaryLang === 'en' ? 'bg-[#1d1d1f] text-white' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                          'glass-btn px-3 py-1 rounded-full font-medium cursor-pointer border',
+                          summaryLang === 'en'
+                            ? 'bg-[#141720]/90 text-white border-white/18'
+                            : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f]'
                         )}
                       >
                         EN
@@ -772,8 +776,10 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                         type="button"
                         onClick={() => setSummaryLang('hi')}
                         className={cn(
-                          'px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors',
-                          summaryLang === 'hi' ? 'bg-[#1d1d1f] text-white' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                          'glass-btn px-3 py-1 rounded-full font-medium cursor-pointer border',
+                          summaryLang === 'hi'
+                            ? 'bg-[#141720]/90 text-white border-white/18'
+                            : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f]'
                         )}
                       >
                         हिन्दी
