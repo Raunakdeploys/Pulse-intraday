@@ -15,6 +15,46 @@ import { loadRunStages, resumeAnalysisRun, runEmitter, startAnalysisRun } from '
 import { runPythonScript } from '../services/pythonBridge.js';
 import { prepareShockInput, SHOCK_SCENARIOS } from '../services/shocks.js';
 import { monitorPaperTradeThesis, closeAndReviewPaperTrade } from '../services/thesisMonitor.js';
+import { runResearchSkills } from '../skills/index.js';
+
+function mapFundamentalRow(row) {
+  if (!row) return null;
+  let rawMetrics = {};
+  try {
+    rawMetrics = row.raw_metrics_json ? JSON.parse(row.raw_metrics_json) : {};
+  } catch {
+    rawMetrics = {};
+  }
+  return {
+    fiscalPeriod: row.fiscal_period,
+    periodType: row.period_type || 'TTM',
+    frequency: row.frequency || 'quarterly',
+    asOfDate: row.as_of_date,
+    revenue: row.revenue,
+    netProfit: row.net_profit,
+    eps: row.eps,
+    peRatio: row.pe_ratio,
+    pbRatio: row.pb_ratio,
+    roe: row.roe,
+    roce: row.roce,
+    roa: rawMetrics.roa ?? rawMetrics.ROA ?? null,
+    nim: rawMetrics.nim ?? rawMetrics.NIM ?? rawMetrics.netInterestMargin ?? null,
+    gnpa: rawMetrics.gnpa ?? rawMetrics.GNPA ?? rawMetrics.grossNpa ?? null,
+    nnpa: rawMetrics.nnpa ?? rawMetrics.NNPA ?? rawMetrics.netNpa ?? null,
+    debtToEquity: row.debt_to_equity,
+    profitMargins: {
+      operatingMarginPct: row.operating_margin_pct,
+      netMarginPct: row.net_margin_pct,
+    },
+    cashFlow: {
+      operatingCashFlow: row.operating_cash_flow,
+      freeCashFlow: row.free_cash_flow,
+    },
+    source: row.source,
+    sourceUrl: row.source_url,
+    permissionCategory: row.permission_category,
+  };
+}
 
 async function resolveSymbolSafe(marketAdapter, db, rawInput) {
   if (typeof marketAdapter?.resolveSymbol === 'function') {
@@ -168,6 +208,18 @@ export function createApiRouter({ db, marketAdapter }) {
       decisionCard = null;
     }
 
+    let packetSkills = null;
+    try {
+      const parsedPacket = run.evidence_packet_json ? JSON.parse(run.evidence_packet_json) : null;
+      packetSkills = parsedPacket?.skills || null;
+    } catch {
+      packetSkills = null;
+    }
+    const fundRows = dbConn
+      .prepare('SELECT * FROM company_fundamentals WHERE symbol = ? ORDER BY as_of_date DESC LIMIT 8')
+      .all(run.symbol)
+      .map(mapFundamentalRow);
+
     return {
       run: runPayload,
       evidence: { runId: run.id, symbol: run.symbol, items: evidenceItems },
@@ -177,6 +229,9 @@ export function createApiRouter({ db, marketAdapter }) {
       audit: { runId: run.id, events: auditEvents },
       evaluation: getAggregateForecastEvaluation(dbConn),
       decisionCard,
+      fundamentals: fundRows[0] || null,
+      fundamentalsHistory: [...fundRows].reverse(),
+      skills: packetSkills,
     };
   }
 
@@ -264,6 +319,24 @@ export function createApiRouter({ db, marketAdapter }) {
 
       const forecastLedger = getForecastHistoryForSymbol(db, symbol);
 
+      const fundRows = db
+        .prepare('SELECT * FROM company_fundamentals WHERE symbol = ? ORDER BY as_of_date DESC LIMIT 8')
+        .all(symbol)
+        .map(mapFundamentalRow);
+      const latestFund = fundRows[0] || null;
+
+      const skills = runResearchSkills({
+        instrument: inst,
+        quote: quoteRes.normalized,
+        benchmarkQuote: benchRes.normalized || null,
+        corporateActions: corpActions.actions || [],
+        marketBreadth: breadth,
+        evidenceItems: evidence,
+        conflicts: [],
+        analytics,
+        fundamentals: latestFund,
+      });
+
       res.json({
         instrument: inst,
         resolutionNote: resolution.resolutionNote,
@@ -278,6 +351,9 @@ export function createApiRouter({ db, marketAdapter }) {
         corporateActions: corpActions.actions || [],
         marketBreadth: breadth,
         analytics,
+        fundamentals: latestFund,
+        fundamentalsHistory: [...fundRows].reverse(),
+        skills,
         evidence,
         evidenceErrors,
         runs,

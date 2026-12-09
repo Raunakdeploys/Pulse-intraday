@@ -15,6 +15,7 @@ import {
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
+import { DualLayerBox, GlossaryTerm } from '@/components/ui/MetricExplainer';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import ResearchDeskHub from '@/components/ResearchDeskHub';
 import StockCompareView from '@/components/StockCompareView';
@@ -640,64 +641,66 @@ export function AiAnalyzerView({ seedTrade }) {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <p className="text-xs font-medium text-[#6e6e73]">Signal Desk · Multi-Model AI Debate & Live NSE Comparison</p>
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
-          AI Research & Analyzer Hub
-        </h1>
-      </div>
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-medium text-[#6e6e73]">Signal Desk · NSE Live Research & Paper Simulation</p>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.03em] text-[#1d1d1f]">
+            AI Stock Analyzer
+          </h1>
+        </div>
 
-      {/* Mode Switcher */}
-      <div className="glass-pill-track inline-flex flex-wrap rounded-full bg-[#e1e7f0]/68 border border-white/80 ring-1 ring-black/[0.05] p-1 gap-1">
-        <button
-          type="button"
-          onClick={() => setMode('multi_agent_desk')}
-          className={cn(
-            'glass-btn h-9 px-5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
-            mode === 'multi_agent_desk'
-              ? 'glass-pill-active bg-white/86 text-[#1d1d1f] border-white/95'
-              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
-          )}
-        >
-          6-Analyst Research & Debate Desk
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode('compare')}
-          className={cn(
-            'glass-btn h-9 px-5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
-            mode === 'compare'
-              ? 'glass-pill-active bg-white/86 text-[#1d1d1f] border-white/95'
-              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
-          )}
-        >
-          Compare Stocks
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode('equity_deep_dive')}
-          className={cn(
-            'glass-btn h-9 px-5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
-            mode === 'equity_deep_dive'
-              ? 'glass-pill-active bg-white/86 text-[#1d1d1f] border-white/95'
-              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
-          )}
-        >
-          Quick Equity Audit
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode('trade_review')}
-          className={cn(
-            'glass-btn h-9 px-5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
-            mode === 'trade_review'
-              ? 'glass-pill-active bg-white/86 text-[#1d1d1f] border-white/95'
-              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
-          )}
-        >
-          Trade & Setup Review
-        </button>
+        {/* Mode Switcher */}
+        <div className="glass-pill-track inline-flex flex-wrap rounded-2xl bg-[#e1e7f0]/68 border border-white/80 ring-1 ring-black/[0.05] p-1 gap-1 self-start lg:self-auto">
+          <button
+            type="button"
+            onClick={() => setMode('multi_agent_desk')}
+            className={cn(
+              'glass-btn h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+              mode === 'multi_agent_desk'
+                ? 'glass-pill-active bg-white/90 text-[#1d1d1f] border-white/95 font-semibold'
+                : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
+            )}
+          >
+            Stock & AI Desk
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('compare')}
+            className={cn(
+              'glass-btn h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+              mode === 'compare'
+                ? 'glass-pill-active bg-white/90 text-[#1d1d1f] border-white/95 font-semibold'
+                : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
+            )}
+          >
+            Compare Stocks
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('equity_deep_dive')}
+            className={cn(
+              'glass-btn h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+              mode === 'equity_deep_dive'
+                ? 'glass-pill-active bg-white/90 text-[#1d1d1f] border-white/95 font-semibold'
+                : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
+            )}
+          >
+            Quick Audit
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('trade_review')}
+            className={cn(
+              'glass-btn h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+              mode === 'trade_review'
+                ? 'glass-pill-active bg-white/90 text-[#1d1d1f] border-white/95 font-semibold'
+                : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
+            )}
+          >
+            Trade Review
+          </button>
+        </div>
       </div>
 
       {mode === 'multi_agent_desk' ? (
@@ -914,12 +917,14 @@ export function AiAnalyzerView({ seedTrade }) {
                       <div className="p-3">
                         <span className="text-[11px] text-[#6e6e73] block">Hard Stop Loss</span>
                         <span className="font-semibold text-[#dc2626] mt-0.5 block">{formatInr(report.tradeReport.stopLossPrice)}</span>
+                        <span className="text-[10px] text-[#86868b] block">Exit floor to cap loss</span>
                       </div>
                       <div className="p-3">
                         <span className="text-[11px] text-[#6e6e73] block">Indicative Target</span>
                         <span className="font-semibold text-[#16a34a] mt-0.5 block">
                           {formatInr(report.tradeReport.targetBandLow)} – {formatInr(report.tradeReport.targetBandHigh)}
                         </span>
+                        <span className="text-[10px] text-[#86868b] block">Volatility range band</span>
                       </div>
                       <div className="p-3">
                         <span className="text-[11px] text-[#6e6e73] block">Paper Size (R:R {report.tradeReport.riskRewardRatio || '—'})</span>
@@ -939,42 +944,40 @@ export function AiAnalyzerView({ seedTrade }) {
                         </span>
                       </div>
                       <div className="p-2.5">
-                        <span className="text-[10px] text-[#86868b] block">vs NIFTY</span>
-                        <span className="font-semibold text-[#1d1d1f]">
+                        <GlossaryTerm term="Relative strength" label="vs NIFTY" className="text-[10px] text-[#86868b]" />
+                        <span className="font-semibold text-[#1d1d1f] block">
                           {report.quantSnapshot.metrics.excessReturnVsNifty20dPct !== undefined ? `${report.quantSnapshot.metrics.excessReturnVsNifty20dPct}%` : '—'}
                         </span>
                       </div>
                       <div className="p-2.5">
-                        <span className="text-[10px] text-[#86868b] block">RSI-14</span>
-                        <span className="font-semibold text-[#1d1d1f]">{report.quantSnapshot.metrics.rsi14 ?? '—'}</span>
+                        <GlossaryTerm term="RSI" label="RSI-14" className="text-[10px] text-[#86868b]" />
+                        <span className="font-semibold text-[#1d1d1f] block">{report.quantSnapshot.metrics.rsi14 ?? '—'}</span>
                       </div>
                       <div className="p-2.5">
-                        <span className="text-[10px] text-[#86868b] block">20D Vol</span>
-                        <span className="font-semibold text-[#1d1d1f]">
+                        <GlossaryTerm term="Volatility" label="20D Vol" className="text-[10px] text-[#86868b]" />
+                        <span className="font-semibold text-[#1d1d1f] block">
                           {report.quantSnapshot.metrics.annualizedVolatility20dPct !== undefined ? `${report.quantSnapshot.metrics.annualizedVolatility20dPct}%` : '—'}
                         </span>
                       </div>
                       <div className="p-2.5">
-                        <span className="text-[10px] text-[#86868b] block">Max DD</span>
-                        <span className="font-semibold text-[#1d1d1f]">
+                        <GlossaryTerm term="Drawdown" label="Max DD" className="text-[10px] text-[#86868b]" />
+                        <span className="font-semibold text-[#1d1d1f] block">
                           {report.quantSnapshot.metrics.maxDrawdownPct !== undefined ? `${report.quantSnapshot.metrics.maxDrawdownPct}%` : '—'}
                         </span>
                       </div>
                       <div className="p-2.5">
-                        <span className="text-[10px] text-[#86868b] block">Beta</span>
-                        <span className="font-semibold text-[#1d1d1f]">{report.quantSnapshot.metrics.betaVsNifty50 ?? '—'}</span>
+                        <GlossaryTerm term="Beta" label="Beta" className="text-[10px] text-[#86868b]" />
+                        <span className="font-semibold text-[#1d1d1f] block">{report.quantSnapshot.metrics.betaVsNifty50 ?? '—'}</span>
                       </div>
                     </div>
                   )}
                 </div>
 
                 {report.analysis?.debateSummary && (
-                  <div className="rounded-2xl bg-[#f5f5f7] p-4 text-xs space-y-1">
-                    <strong className="text-[#1d1d1f] block">
-                      Cross-Model Debate Resolution ({report.debateModels?.bullModel} vs {report.debateModels?.bearModel})
-                    </strong>
-                    <p className="text-[#6e6e73] leading-relaxed">{report.analysis.debateSummary}</p>
-                  </div>
+                  <DualLayerBox
+                    simpleText={`Two independent models debated ${report.symbol}: one highlighted upside catalysts, the other challenged risk and timing before issuing the ${report.analysis?.recommendedAction || 'research'} conclusion.`}
+                    professionalText={`${report.debateModels?.bullModel || 'Bull'} vs ${report.debateModels?.bearModel || 'Bear'}: ${report.analysis.debateSummary}`}
+                  />
                 )}
 
                 {(report.analysis?.bullCase || report.analysis?.bearCase) && (

@@ -6,8 +6,8 @@ import { Toaster, toast } from 'sonner';
 import { AuthCardContent, AuthModal, InlineWorkspaceGate } from '@/components/AuthGatePanel';
 import ScrollStoryShowcase from '@/components/ScrollStoryShowcase';
 import { ImportReviewModal, LegalModal, LogTradeModal, TradeInspectorDrawer } from '@/components/TradeOverlays';
-import ZenMarketSanctuaryPage from '@/components/ZenMarketSanctuaryPage';
 import { AiAnalyzerView, AlertsView, JournalView, OverviewView, SettingsView } from '@/components/WorkspaceViews';
+import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { Button } from '@/components/ui/button';
 import { getStoredToken, pulseApi, setStoredToken } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -22,10 +22,10 @@ const queryClient = new QueryClient({
 });
 
 const SHOWCASE_LINKS = [
-  { id: 'tutorial', label: 'Sanctuary', path: '/' },
-  { id: 'showcase', label: '3D Showcase', path: '/showcase' },
-  { id: 'pathways', label: '1-2-3 Score' },
-  { id: 'lessons', label: 'Scrubber' },
+  { id: 'story', label: 'Story' },
+  { id: 'drift', label: 'Drift' },
+  { id: 'timeline', label: 'Timeline' },
+  { id: 'privacy', label: 'Privacy' },
   { id: 'workspace', label: 'Workspace' },
 ];
 
@@ -68,7 +68,6 @@ function PulseAppShell() {
 
   const hasToken = Boolean(getStoredToken());
   const isWorkspaceRoute = location.pathname.startsWith('/workspace');
-  const isSanctuaryRoute = location.pathname === '/';
 
   // Session query
   const { data: meData, isError: meError } = useQuery({
@@ -186,40 +185,13 @@ function PulseAppShell() {
     navigate('/');
   };
 
-  const handleDemoLogin = async () => {
-    try {
-      const res = await pulseApi.demoLogin();
-      setStoredToken(res.token);
-      toast.success('Demo Trader workspace ready.');
-      await handleAuthenticated(res.user);
-    } catch (err) {
-      toast.error(err?.message || 'Unable to launch demo workspace.');
-    }
-  };
-
-  const handleShowcaseLink = (item) => {
+  const handleShowcaseLink = (id) => {
     setMobileMenuOpen(false);
-    if (item.path) {
-      navigate(item.path);
-      window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-      return;
-    }
-    if (item.id === 'workspace') {
+    if (id === 'workspace') {
       if (isAuthenticated) {
         navigate('/workspace/overview');
-      } else if (location.pathname === '/showcase') {
-        document.getElementById('workspace-gate')?.scrollIntoView({
-          behavior: reducedMotion ? 'auto' : 'smooth',
-        });
-      } else if (location.pathname !== '/') {
-        navigate('/');
-        window.setTimeout(() => {
-          document.getElementById('guide-start')?.scrollIntoView({
-            behavior: reducedMotion ? 'auto' : 'smooth',
-          });
-        }, 60);
       } else {
-        document.getElementById('guide-start')?.scrollIntoView({
+        document.getElementById('workspace-gate')?.scrollIntoView({
           behavior: reducedMotion ? 'auto' : 'smooth',
         });
       }
@@ -228,10 +200,10 @@ function PulseAppShell() {
     if (location.pathname !== '/') {
       navigate('/');
       window.setTimeout(() => {
-        document.getElementById(item.id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
+        document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
       }, 60);
     } else {
-      document.getElementById(item.id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
+      document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
     }
   };
 
@@ -250,23 +222,11 @@ function PulseAppShell() {
   const navItems = isWorkspaceRoute ? WORKSPACE_LINKS : SHOWCASE_LINKS;
 
   return (
-    <div
-      className={cn(
-        'min-h-screen flex flex-col',
-        isSanctuaryRoute ? 'bg-[#05070a] text-[#e2e8f0]' : 'bg-[#f5f5f7] text-[#1d1d1f]'
-      )}
-    >
-      {/* TOP STICKY 3-ZONE NAVBAR */}
-      <header
-        className={cn(
-          'sticky top-0 z-40 border-b transition-colors',
-          isSanctuaryRoute
-            ? 'border-white/[0.08] bg-[#05070a]/92 text-white'
-            : 'border-black/[0.06] bg-[#fbfbfd]/92'
-        )}
-      >
+    <div className="min-h-screen flex flex-col bg-[#f5f5f7] text-[#1d1d1f]">
+      {/* TOP STICKY 3-ZONE FROSTED NAVBAR */}
+      <header className="sticky top-0 z-40 border-b border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
         <div className="mx-auto max-w-[1280px] h-14 px-6 lg:px-10 flex items-center justify-between gap-4">
-          {/* Left: lowercase wordmark */}
+          {/* Left: sculpted wordmark */}
           <button
             type="button"
             onClick={() => {
@@ -274,12 +234,10 @@ function PulseAppShell() {
               navigate('/');
               window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
             }}
-            className={cn(
-              'text-lg font-semibold tracking-[-0.03em] whitespace-nowrap shrink-0 cursor-pointer',
-              isSanctuaryRoute ? 'text-white' : 'text-[#1d1d1f]'
-            )}
+            aria-label="pulse intraday home"
+            className="group inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
           >
-            pulse intraday
+            <BrandWordmark size="md" />
           </button>
 
           {/* Center: 5 clean single-line text links */}
@@ -301,28 +259,16 @@ function PulseAppShell() {
                     </button>
                   );
                 })
-              : SHOWCASE_LINKS.map((item) => {
-                  const active = Boolean(item.path && location.pathname === item.path);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleShowcaseLink(item)}
-                      className={cn(
-                        'text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
-                        isSanctuaryRoute
-                          ? active
-                            ? 'text-white'
-                            : 'text-[#94a3b8] hover:text-white'
-                          : active
-                            ? 'text-[#1d1d1f]'
-                            : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-                      )}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
+              : SHOWCASE_LINKS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleShowcaseLink(item.id)}
+                    className="text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    {item.label}
+                  </button>
+                ))}
           </nav>
 
           {/* Right: Auth / Workspace CTAs + Mobile Toggle */}
@@ -333,10 +279,7 @@ function PulseAppShell() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className={cn(
-                      'hidden sm:inline-flex',
-                      isSanctuaryRoute && 'bg-white/10 text-white border-white/20 ring-0 hover:bg-white/20'
-                    )}
+                    className="hidden sm:inline-flex"
                     onClick={() => navigate('/workspace/overview')}
                   >
                     Workspace
@@ -351,10 +294,7 @@ function PulseAppShell() {
                   size="sm"
                   onClick={handleLogout}
                   aria-label="Sign out"
-                  className={cn(
-                    'hidden sm:inline-flex',
-                    isSanctuaryRoute && 'bg-white/8 text-[#e2e8f0] border-white/15 hover:bg-white/16 hover:text-white'
-                  )}
+                  className="hidden sm:inline-flex"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Sign out
@@ -365,15 +305,12 @@ function PulseAppShell() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className={cn(
-                    isSanctuaryRoute && 'bg-white/8 text-[#e2e8f0] border-white/15 hover:bg-white/16 hover:text-white'
-                  )}
                   onClick={() => setAuthModalState({ open: true, mode: 'signup' })}
                 >
                   Sign up
                 </Button>
                 <Button
-                  variant={isSanctuaryRoute ? 'light' : 'default'}
+                  variant="default"
                   size="sm"
                   onClick={() => setAuthModalState({ open: true, mode: 'signin' })}
                 >
@@ -386,12 +323,7 @@ function PulseAppShell() {
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label="Toggle navigation menu"
-              className={cn(
-                'glass-btn md:hidden h-9 w-9 rounded-full border flex items-center justify-center cursor-pointer',
-                isSanctuaryRoute
-                  ? 'bg-white/10 border-white/20 text-white'
-                  : 'bg-white/75 border-black/10 text-[#1d1d1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]'
-              )}
+              className="glass-btn md:hidden h-9 w-9 rounded-full bg-white/75 border border-black/10 text-[#1d1d1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-center cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -400,36 +332,17 @@ function PulseAppShell() {
 
         {/* Mobile Horizontal Scrollable Sub-Bar */}
         {mobileMenuOpen && (
-          <div
-            className={cn(
-              'md:hidden border-t px-6 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar',
-              isSanctuaryRoute
-                ? 'border-white/[0.08] bg-[#070a0f]/95'
-                : 'border-black/[0.06] bg-[#fbfbfd]/95'
-            )}
-          >
-            {navItems.map((item) => {
-              const active = Boolean(item.path && location.pathname === item.path);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => (isWorkspaceRoute ? handleWorkspaceLink(item.path) : handleShowcaseLink(item))}
-                  className={cn(
-                    'glass-btn h-8 px-3.5 rounded-full border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer',
-                    isSanctuaryRoute
-                      ? active
-                        ? 'bg-white text-[#09090b] border-white'
-                        : 'bg-white/10 border-white/20 text-white'
-                      : active
-                        ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]'
-                        : 'bg-white/80 border-black/10 text-[#1d1d1f]'
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
+          <div className="md:hidden border-t border-black/[0.06] bg-[#fbfbfd]/95 px-6 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => (isWorkspaceRoute ? handleWorkspaceLink(item.path) : handleShowcaseLink(item.id))}
+                className="glass-btn h-8 px-3.5 rounded-full bg-white/80 border border-black/10 text-xs font-medium text-[#1d1d1f] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {item.label}
+              </button>
+            ))}
             {isAuthenticated && (
               <button
                 type="button"
@@ -444,36 +357,10 @@ function PulseAppShell() {
       </header>
 
       {/* MAIN ROUTE CONTENT */}
-      <main className="relative z-10 flex-1">
+      <main className="flex-1">
         <Routes>
           <Route
             path="/"
-            element={
-              <ZenMarketSanctuaryPage
-                selectedSymbol={selectedSymbol}
-                onSelectSymbol={setSelectedSymbol}
-                intradayPayload={intradayPayload}
-                intradayLoading={intradayLoading}
-                reducedMotion={reducedMotion}
-                isAuthenticated={isAuthenticated}
-                onEnterWorkspace={() => navigate('/workspace/overview')}
-                onOpenAuth={(mode) => {
-                  setPostAuthRedirect('/workspace/overview');
-                  setAuthModalState({ open: true, mode });
-                }}
-                onOpenDemo={handleDemoLogin}
-                onLaunchAnalyzer={handleLaunchAnalyzer}
-                launchingAnalyzer={launchingAnalyzer}
-                onOpenShowcase={() => {
-                  navigate('/showcase');
-                  window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-                }}
-              />
-            }
-          />
-
-          <Route
-            path="/showcase"
             element={
               <ScrollStoryShowcase
                 selectedSymbol={selectedSymbol}
@@ -494,9 +381,9 @@ function PulseAppShell() {
                   !isAuthenticated ? (
                     <InlineWorkspaceGate onAuthenticated={handleAuthenticated} />
                   ) : (
-                    <section id="workspace-gate" className="scroll-mt-16 bg-transparent pb-24">
+                    <section id="workspace-gate" className="bg-transparent pb-24">
                       <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-                        <div className="border-t border-black/[0.08] pt-14 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                        <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-6">
                           <div>
                             <p className="text-xs font-semibold text-[#0071e3] uppercase">Signed in as {user.displayName}</p>
                             <h2 className="mt-1 text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
@@ -516,11 +403,6 @@ function PulseAppShell() {
                 }
               />
             }
-          />
-
-          <Route
-            path="/guide"
-            element={<Navigate to="/" replace />}
           />
 
           <Route
@@ -566,30 +448,19 @@ function PulseAppShell() {
       </main>
 
       {/* QUIET FOOTER */}
-      <footer
-        className={cn(
-          'relative z-10 border-t transition-colors',
-          isSanctuaryRoute
-            ? 'border-white/[0.08] bg-[#05070a]/96 text-[#e2e8f0]'
-            : 'border-black/[0.06] bg-[#fbfbfd]/92 text-[#1d1d1f]'
-        )}
-      >
+      <footer className="border-t border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
         <div className="mx-auto max-w-[1280px] px-6 py-8 lg:px-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <span className={cn('text-sm font-semibold tracking-[-0.03em]', isSanctuaryRoute ? 'text-white' : 'text-[#1d1d1f]')}>
-              pulse intraday
-            </span>
-            <span className={cn('text-xs', isSanctuaryRoute ? 'text-[#94a3b8]' : 'text-[#86868b]')}>
-              Minimalist Indian equities journal & live NSE workspace
-            </span>
+            <BrandWordmark size="sm" />
+            <span className="text-xs text-[#86868b]">Minimalist Indian equities journal & live NSE workspace</span>
           </div>
-          <div className={cn('flex flex-wrap items-center gap-5 text-xs', isSanctuaryRoute ? 'text-[#94a3b8]' : 'text-[#6e6e73]')}>
+          <div className="flex flex-wrap items-center gap-5 text-xs text-[#6e6e73]">
             {['privacy', 'terms', 'cookies', 'support'].map((topic) => (
               <button
                 key={topic}
                 type="button"
                 onClick={() => setLegalTopic(topic)}
-                className={cn('capitalize transition-colors cursor-pointer', isSanctuaryRoute ? 'hover:text-white' : 'hover:text-[#1d1d1f]')}
+                className="capitalize hover:text-[#1d1d1f] transition-colors cursor-pointer"
               >
                 {topic}
               </button>

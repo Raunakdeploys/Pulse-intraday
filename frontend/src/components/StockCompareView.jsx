@@ -3,6 +3,7 @@ import { AlertTriangle, Plus, Scale, ShieldAlert, Trash2, Volume2, VolumeX } fro
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
+import { DualLayerBox, GlossaryTerm } from '@/components/ui/MetricExplainer';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import { pulseApi } from '@/lib/api';
 import { cn, formatInr, formatSignedPct } from '@/lib/utils';
@@ -542,11 +543,21 @@ export default function StockCompareView() {
                           <th className="py-2 pr-3 font-medium">52W L–H</th>
                           <th className="py-2 pr-3 font-medium">1D</th>
                           <th className="py-2 pr-3 font-medium">20D Ret</th>
-                          <th className="py-2 pr-3 font-medium">vs NIFTY</th>
-                          <th className="py-2 pr-3 font-medium">RSI-14</th>
-                          <th className="py-2 pr-3 font-medium">20D Vol</th>
-                          <th className="py-2 pr-3 font-medium">Max DD</th>
-                          <th className="py-2 font-medium">Beta</th>
+                          <th className="py-2 pr-3 font-medium">
+                            <GlossaryTerm term="Relative strength" label="vs NIFTY" />
+                          </th>
+                          <th className="py-2 pr-3 font-medium">
+                            <GlossaryTerm term="RSI" label="RSI-14" />
+                          </th>
+                          <th className="py-2 pr-3 font-medium">
+                            <GlossaryTerm term="Volatility" label="20D Vol" />
+                          </th>
+                          <th className="py-2 pr-3 font-medium">
+                            <GlossaryTerm term="Drawdown" label="Max DD" />
+                          </th>
+                          <th className="py-2 font-medium">
+                            <GlossaryTerm term="Beta" label="Beta" />
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-black/[0.04]">
@@ -590,7 +601,12 @@ export default function StockCompareView() {
                   {result.correlations?.symbols?.length >= 2 && (
                     <div className="border-t border-black/[0.06] pt-4 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#1d1d1f]">Daily Return Correlation Matrix</span>
+                        <div>
+                          <span className="text-xs font-semibold text-[#1d1d1f] block">Daily Return Correlation Matrix</span>
+                          <span className="text-[11px] text-[#6e6e73]">
+                            Plain meaning: Numbers near 1.00 mean two stocks move together (less diversification); lower numbers spread out risk better.
+                          </span>
+                        </div>
                         {result.correlations.highPairs?.length > 0 && (
                           <span className="text-xs text-[#d97706] font-medium">
                             High correlation warning ({result.correlations.highPairs.map((p) => `${p.pair}: ${p.correlation}`).join(', ')})
@@ -648,10 +664,10 @@ export default function StockCompareView() {
                   </div>
 
                   {verdict?.debateClashSummary && (
-                    <div className="rounded-2xl bg-[#f5f5f7] p-4 text-xs text-[#1d1d1f] leading-relaxed">
-                      <strong className="block mb-1">Key Debate Resolution</strong>
-                      {verdict.debateClashSummary}
-                    </div>
+                    <DualLayerBox
+                      simpleText={`Two separate AI models debated which stock offers the best balance of strength and safety. ${verdict.winnerSymbol === 'CASH_HOLD' ? 'Because risk limits or weak momentum outweighed upside, holding cash won.' : `${verdict.winnerSymbol} came out ahead after checking correlation and downside risk.`}`}
+                      professionalText={verdict.debateClashSummary}
+                    />
                   )}
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">

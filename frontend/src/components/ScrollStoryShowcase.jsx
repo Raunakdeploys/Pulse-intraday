@@ -214,7 +214,7 @@ export default function ScrollStoryShowcase({
   return (
     <div>
       {/* SECTION 1: FULL-BLEED CINEMA DARK HERO + SCROLL-SCRUBBED 3D INTRADAY WALKTHROUGH */}
-      <section id="story" className="scroll-mt-16 bg-[#09090b] text-white">
+      <section id="story" className="bg-[#09090b] text-white">
         {/* Top Hero Banner with Vanishing Array WebGL Backdrop */}
         <div
           ref={heroStageRef}
@@ -248,83 +248,84 @@ export default function ScrollStoryShowcase({
           />
 
           <div className="relative z-10 mx-auto max-w-[1280px] px-6 pt-16 pb-16 sm:pt-24 sm:pb-20 lg:px-10">
-            <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-              <p className="text-xs font-medium text-[#8e8e93] tabular-nums">
-                {freshnessCopy}
-              </p>
-              <div className="flex items-center gap-3 text-xs tabular-nums">
-                <span className="text-[#a1a1a6] font-medium">{selectedSymbol}</span>
-                <span className="text-white font-semibold">
-                  {intradayLoading ? 'Loading…' : formatIndex(intraday?.lastPrice ?? quote?.lastPrice)}
-                </span>
-                <span className={cn('inline-flex items-center gap-1 font-medium', isUp ? 'text-[#30d158]' : 'text-[#ff453a]')}>
-                  {isUp ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
-                  {formatSignedPct(pctChange)}
-                </span>
-              </div>
-            </div>
-
-            <h1 className="max-w-4xl bg-gradient-to-b from-white to-white/75 bg-clip-text text-transparent text-[clamp(2.4rem,5.2vw,4.25rem)] leading-[1.04] font-semibold tracking-[-0.045em]">
-              Every intraday swing, anchored in discipline.
-            </h1>
-            <p className="mt-5 max-w-xl text-base sm:text-lg leading-relaxed text-[#a1a1a6]">
-              Scrub through the real NSE trading day from opening bell to settlement, then log, alert, and audit every setup inside your minimalist equities journal.
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+            <p className="text-xs font-medium text-[#8e8e93] tabular-nums">
+              {freshnessCopy}
             </p>
-
-            {/* Hero Instrument Ticker Switcher */}
-            <div className="mt-7 flex flex-wrap items-center gap-2" role="group" aria-label="Select hero instrument">
-              {HERO_TICKERS.map((ticker) => {
-                const active = selectedSymbol === ticker;
-                return (
-                  <button
-                    key={ticker}
-                    type="button"
-                    onClick={() => onSelectSymbol(ticker)}
-                    className={cn(
-                      'glass-btn h-9 px-4 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums border',
-                      active
-                        ? 'bg-white/78 text-[#1d1d1f] border-white/90 shadow-[inset_0_1.5px_0_#ffffff,0_10px_24px_rgba(41,151,255,0.34),0_4px_12px_rgba(0,0,0,0.22)]'
-                        : 'bg-white/[0.10] text-[#e5e7eb] border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_6px_16px_rgba(0,0,0,0.24)] hover:bg-white/[0.20] hover:border-[#93c5fd]/60 hover:text-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.38),0_12px_26px_rgba(0,113,227,0.32)]'
-                    )}
-                  >
-                    {ticker}
-                  </button>
-                );
-              })}
+            {/* Live Quote Pill inside hero header */}
+            <div className="flex items-center gap-3 text-xs tabular-nums">
+              <span className="text-[#a1a1a6] font-medium">{selectedSymbol}</span>
+              <span className="text-white font-semibold">
+                {intradayLoading ? 'Loading…' : formatIndex(intraday?.lastPrice ?? quote?.lastPrice)}
+              </span>
+              <span className={cn('inline-flex items-center gap-1 font-medium', isUp ? 'text-[#30d158]' : 'text-[#ff453a]')}>
+                {isUp ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+                {formatSignedPct(pctChange)}
+              </span>
             </div>
+          </div>
 
-            {/* 3-Button CTA Row */}
-            <div className="mt-8 flex flex-wrap items-center gap-3.5">
-              {isAuthenticated ? (
-                <Button variant="light" size="lg" onClick={onEnterWorkspace}>
-                  Open journal workspace
-                </Button>
-              ) : (
-                <Button variant="light" size="lg" onClick={() => onOpenAuth('signin')}>
-                  Open journal workspace
-                </Button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  document.getElementById('workspace-gate')?.scrollIntoView({
-                    behavior: reducedMotion ? 'auto' : 'smooth',
-                  });
-                }}
-                className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#bfdbfe] bg-[#0071e3]/24 border border-[#93c5fd]/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.35),0_10px_26px_rgba(0,113,227,0.32)] hover:bg-[#0071e3]/40 hover:border-[#bfdbfe]/80 hover:text-white hover:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.55),0_16px_34px_rgba(0,113,227,0.48)] cursor-pointer"
-              >
-                Start with instant demo
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectBeat(0)}
-                className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#e5e7eb] bg-white/[0.10] border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_22px_rgba(0,0,0,0.28)] hover:bg-white/[0.18] hover:border-[#93c5fd]/45 hover:text-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_14px_30px_rgba(0,113,227,0.26)] cursor-pointer"
-              >
-                Walk the 09:15–15:30 session
-                <ArrowDown className="w-4 h-4" />
-              </button>
-            </div>
+          <h1 className="max-w-4xl bg-gradient-to-b from-white to-white/75 bg-clip-text text-transparent text-[clamp(2.4rem,5.2vw,4.25rem)] leading-[1.04] font-semibold tracking-[-0.045em]">
+            Every intraday swing, anchored in discipline.
+          </h1>
+          <p className="mt-5 max-w-xl text-base sm:text-lg leading-relaxed text-[#a1a1a6]">
+            Scrub through the real NSE trading day from opening bell to settlement, then log, alert, and audit every setup inside your minimalist equities journal.
+          </p>
+
+          {/* Hero Instrument Ticker Switcher */}
+          <div className="mt-7 flex flex-wrap items-center gap-2" role="group" aria-label="Select hero instrument">
+            {HERO_TICKERS.map((ticker) => {
+              const active = selectedSymbol === ticker;
+              return (
+                <button
+                  key={ticker}
+                  type="button"
+                  onClick={() => onSelectSymbol(ticker)}
+                  className={cn(
+                    'glass-btn h-9 px-4 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums border',
+                    active
+                      ? 'bg-white/78 text-[#1d1d1f] border-white/90 shadow-[inset_0_1.5px_0_#ffffff,0_10px_24px_rgba(41,151,255,0.34),0_4px_12px_rgba(0,0,0,0.22)]'
+                      : 'bg-white/[0.10] text-[#e5e7eb] border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_6px_16px_rgba(0,0,0,0.24)] hover:bg-white/[0.20] hover:border-[#93c5fd]/60 hover:text-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.38),0_12px_26px_rgba(0,113,227,0.32)]'
+                  )}
+                >
+                  {ticker}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 3-Button CTA Row */}
+          <div className="mt-8 flex flex-wrap items-center gap-3.5">
+            {isAuthenticated ? (
+              <Button variant="light" size="lg" onClick={onEnterWorkspace}>
+                Open journal workspace
+              </Button>
+            ) : (
+              <Button variant="light" size="lg" onClick={() => onOpenAuth('signin')}>
+                Open journal workspace
+              </Button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                document.getElementById('workspace-gate')?.scrollIntoView({
+                  behavior: reducedMotion ? 'auto' : 'smooth',
+                });
+              }}
+              className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#bfdbfe] bg-[#0071e3]/24 border border-[#93c5fd]/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.35),0_10px_26px_rgba(0,113,227,0.32)] hover:bg-[#0071e3]/40 hover:border-[#bfdbfe]/80 hover:text-white hover:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.55),0_16px_34px_rgba(0,113,227,0.48)] cursor-pointer"
+            >
+              Start with instant demo
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectBeat(0)}
+              className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#e5e7eb] bg-white/[0.10] border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_22px_rgba(0,0,0,0.28)] hover:bg-white/[0.18] hover:border-[#93c5fd]/45 hover:text-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_14px_30px_rgba(0,113,227,0.26)] cursor-pointer"
+            >
+              Walk the 09:15–15:30 session
+              <ArrowDown className="w-4 h-4" />
+            </button>
+          </div>
           </div>
         </div>
 
@@ -334,7 +335,7 @@ export default function ScrollStoryShowcase({
           className="mx-auto max-w-[1280px] border-t border-white/[0.08] px-6 py-12 lg:px-10 lg:py-20"
         >
           <div className="grid grid-cols-1 md:grid-cols-12 md:gap-12 items-start">
-            {/* RIGHT STICKY 3D CANVAS COLUMN */}
+            {/* RIGHT STICKY 3D CANVAS COLUMN (order-1 mobile, order-2 desktop) */}
             <div className="order-1 md:order-2 md:sticky md:top-20 md:col-span-7 mb-8 md:mb-0">
               <div className="relative">
                 <IntradayThreeStage
@@ -385,7 +386,7 @@ export default function ScrollStoryShowcase({
               </div>
             </div>
 
-            {/* LEFT EDITORIAL CHAPTERS COLUMN */}
+            {/* LEFT EDITORIAL CHAPTERS COLUMN (order-2 mobile, order-1 desktop) */}
             <div className="order-2 md:order-1 md:col-span-5">
               {BEAT_CHAPTERS.map((ch, idx) => {
                 const isActive = activeBeatIndex === idx;
@@ -450,206 +451,211 @@ export default function ScrollStoryShowcase({
         </div>
 
         <div className="relative z-10">
-          {/* SECTION 2: SCATTERED -> GATHERED DRIFT SHOWCASE */}
-          <section id="drift" ref={driftRef} className="scroll-mt-16 bg-transparent py-20 sm:py-28">
-            <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-                <div className="lg:col-span-5">
-                  <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-3">
-                    From scatter to clarity
-                  </p>
-                  <h2 className="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-[#1d1d1f] leading-[1.1]">
-                    Turn raw intraday chaos into a repeatable playbook.
-                  </h2>
-                  <p className="mt-4 text-base leading-relaxed text-[#6e6e73]">
-                    As the market swings from 09:15 to 15:30, loose screenshots and gut calls drift into a structured risk ledger—pairing every entry with verified NSE levels and post-session review.
-                  </p>
-                  <div className="mt-7 flex items-center gap-4">
-                    <Button
-                      variant="primary"
-                      onClick={() => (isAuthenticated ? onEnterWorkspace() : onOpenAuth('signup'))}
+      {/* SECTION 2: SCATTERED -> GATHERED DRIFT SHOWCASE */}
+      <section id="drift" ref={driftRef} className="bg-transparent py-20 sm:py-28">
+        <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            <div className="lg:col-span-5">
+              <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-3">
+                From scatter to clarity
+              </p>
+              <h2 className="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-[#1d1d1f] leading-[1.1]">
+                Turn raw intraday chaos into a repeatable playbook.
+              </h2>
+              <p className="mt-4 text-base leading-relaxed text-[#6e6e73]">
+                As the market swings from 09:15 to 15:30, loose screenshots and gut calls drift into a structured risk ledger—pairing every entry with verified NSE levels and post-session review.
+              </p>
+              <div className="mt-7 flex items-center gap-4">
+                <Button
+                  variant="primary"
+                  onClick={() => (isAuthenticated ? onEnterWorkspace() : onOpenAuth('signup'))}
+                >
+                  Create your trade log
+                </Button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
+              <div className="sm:col-span-6 flex flex-col gap-3.5">
+                {DRIFT_ITEMS.map((item, idx) => {
+                  const spread = reducedMotion ? 0 : (1 - driftProgress) * (idx === 0 ? -18 : idx === 1 ? 22 : -14);
+                  const opacity = reducedMotion ? 1 : 0.45 + driftProgress * 0.55;
+                  return (
+                    <div
+                      key={item.title}
+                      style={{
+                        transform: `translate3d(${spread}px, ${reducedMotion ? 0 : (1 - driftProgress) * (idx - 1) * 10}px, 0)`,
+                        opacity,
+                      }}
+                      className="rounded-2xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-5 shadow-[0_2px_14px_rgba(0,0,0,0.04)] transition-transform duration-300"
                     >
-                      Create your trade log
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
-                  <div className="sm:col-span-6 flex flex-col justify-center">
-                    {DRIFT_ITEMS.map((item, idx) => {
-                      const spread = reducedMotion ? 0 : (1 - driftProgress) * (idx === 0 ? -18 : idx === 1 ? 22 : -14);
-                      const opacity = reducedMotion ? 1 : 0.45 + driftProgress * 0.55;
-                      return (
-                        <div
-                          key={item.title}
-                          style={{
-                            transform: `translate3d(${spread}px, ${reducedMotion ? 0 : (1 - driftProgress) * (idx - 1) * 10}px, 0)`,
-                            opacity,
-                          }}
-                          className="bg-transparent py-4 border-b border-black/[0.08] last:border-b-0 transition-transform duration-300"
-                        >
-                          <span className="block text-[11px] font-semibold tracking-wide text-[#86868b] uppercase mb-1">
-                            {item.tag}
-                          </span>
-                          <h3 className="text-sm font-semibold text-[#1d1d1f]">{item.title}</h3>
-                          <p className="mt-1 text-xs leading-relaxed text-[#6e6e73]">{item.subtitle}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="sm:col-span-6 rounded-3xl bg-[#0a0a0d] text-white p-7 flex flex-col justify-between shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
-                    <div>
-                      <span className="text-[11px] font-semibold tracking-wider text-[#2997ff] uppercase">
-                        Structured Journal
-                      </span>
-                      <h3 className="mt-2 text-xl font-semibold tracking-[-0.02em]">
-                        Verified NSE Execution Summary
-                      </h3>
-                      <p className="mt-2 text-xs leading-relaxed text-[#a1a1a6]">
-                        Every trade row holds symbol, direction, stop loss, realized P&L, and AI audit in one clean register.
-                      </p>
-                    </div>
-
-                    <div className="mt-6 space-y-3 border-t border-white/10 pt-5 tabular-nums">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-[#8e8e93]">Tracked Symbol</span>
-                        <span className="font-semibold text-white">{selectedSymbol}</span>
-                      </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-[#8e8e93]">Session Span</span>
-                        <span className="font-medium text-white">09:15 – 15:30 IST</span>
-                      </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-[#8e8e93]">Day Change</span>
-                        <span className={cn('font-semibold', isUp ? 'text-[#30d158]' : 'text-[#ff453a]')}>
-                          {formatSignedPct(pctChange)}
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[11px] font-semibold tracking-wide text-[#86868b] uppercase">
+                          {item.tag}
                         </span>
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#d97706]" />
                       </div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-[#8e8e93]">Risk Rule</span>
-                        <span className="font-medium text-[#2997ff]">Max 1.5% / setup</span>
-                      </div>
+                      <h3 className="text-sm font-semibold text-[#1d1d1f]">{item.title}</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-[#6e6e73]">{item.subtitle}</p>
                     </div>
+                  );
+                })}
+              </div>
+
+              <div className="sm:col-span-6 rounded-3xl bg-[#0a0a0d] text-white p-7 flex flex-col justify-between shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
+                <div>
+                  <span className="text-[11px] font-semibold tracking-wider text-[#2997ff] uppercase">
+                    Structured Journal
+                  </span>
+                  <h3 className="mt-2 text-xl font-semibold tracking-[-0.02em]">
+                    Verified NSE Execution Summary
+                  </h3>
+                  <p className="mt-2 text-xs leading-relaxed text-[#a1a1a6]">
+                    Every trade row holds symbol, direction, stop loss, realized P&L, and AI audit in one clean register.
+                  </p>
+                </div>
+
+                <div className="mt-6 space-y-3 border-t border-white/10 pt-5 tabular-nums">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#8e8e93]">Tracked Symbol</span>
+                    <span className="font-semibold text-white">{selectedSymbol}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#8e8e93]">Session Span</span>
+                    <span className="font-medium text-white">09:15 – 15:30 IST</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#8e8e93]">Day Change</span>
+                    <span className={cn('font-semibold', isUp ? 'text-[#30d158]' : 'text-[#ff453a]')}>
+                      {formatSignedPct(pctChange)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#8e8e93]">Risk Rule</span>
+                    <span className="font-medium text-[#2997ff]">Max 1.5% / setup</span>
                   </div>
                 </div>
               </div>
             </div>
-          </section>
+          </div>
+        </div>
+      </section>
 
-          {/* SECTION 3: SCROLL-FILLING CONTINUOUS TIMELINE */}
-          <section id="timeline" ref={timelineRef} className="scroll-mt-16 bg-transparent">
-            <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-              <div className="border-t border-black/[0.08] py-16 sm:py-20">
-                <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
-                  <div>
-                    <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-2">
-                      Daily Session Cadence
-                    </p>
-                    <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
-                      One continuous intraday loop.
-                    </h2>
-                  </div>
-                  <div className="text-right tabular-nums">
-                    <span className="text-xs text-[#86868b] block">Session completion</span>
-                    <span className="text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
-                      {Math.round(timelineProgress * 100)}%
-                    </span>
-                  </div>
-                </div>
+      {/* SECTION 3: SCROLL-FILLING CONTINUOUS TIMELINE CARD */}
+      <section id="timeline" ref={timelineRef} className="bg-transparent pb-20 sm:pb-24">
+        <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
+          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
+            <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+              <div>
+                <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-2">
+                  Daily Session Cadence
+                </p>
+                <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
+                  One continuous intraday loop.
+                </h2>
+              </div>
+              <div className="text-right tabular-nums">
+                <span className="text-xs text-[#86868b] block">Session completion</span>
+                <span className="text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
+                  {Math.round(timelineProgress * 100)}%
+                </span>
+              </div>
+            </div>
 
-                <div className="h-2 w-full rounded-full bg-black/[0.08] overflow-hidden mb-8">
+            <div className="h-2 w-full rounded-full bg-[#f5f5f7] overflow-hidden mb-8">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#0071e3] via-[#2997ff] to-[#ff9f0a] transition-[width] duration-200"
+                style={{ width: `${Math.round(timelineProgress * 100)}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {TIMELINE_MILESTONES.map((m) => {
+                const active = timelineProgress >= m.threshold;
+                return (
                   <div
-                    className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#0071e3] via-[#2997ff] to-[#ff9f0a] transition-transform duration-200"
-                    style={{ transform: `scaleX(${timelineProgress.toFixed(3)})` }}
-                  />
-                </div>
+                    key={m.step}
+                    className={cn(
+                      'transition-opacity duration-300',
+                      active ? 'opacity-100' : 'opacity-45'
+                    )}
+                  >
+                    <p className="text-xs font-semibold text-[#0071e3] tabular-nums">{m.step} IST</p>
+                    <h3 className="mt-1.5 text-base font-semibold text-[#1d1d1f]">{m.label}</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-[#6e6e73]">{m.desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {TIMELINE_MILESTONES.map((m) => {
-                    const active = timelineProgress >= m.threshold;
-                    return (
-                      <div
-                        key={m.step}
-                        className={cn(
-                          'transition-opacity duration-300',
-                          active ? 'opacity-100' : 'opacity-45'
-                        )}
-                      >
-                        <p className="text-xs font-semibold text-[#0071e3] tabular-nums">{m.step} IST</p>
-                        <h3 className="mt-1.5 text-base font-semibold text-[#1d1d1f]">{m.label}</h3>
-                        <p className="mt-1 text-xs leading-relaxed text-[#6e6e73]">{m.desc}</p>
-                      </div>
-                    );
-                  })}
+      {/* SECTION 4: AI ANALYZER GLASS PORTAL */}
+      <section id="ai-portal" className="bg-transparent pb-16 sm:pb-20">
+        <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
+          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-5 space-y-3.5">
+              <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
+                Gemini AI Research & Debate
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] leading-tight">
+                Launch the AI Analyzer with a single pulse.
+              </h2>
+              <p className="text-sm leading-relaxed text-[#6e6e73]">
+                Activate the interactive glass AI trigger to play the particle burst and step straight into Bull vs Bear trade audits, live NSE comparison, and 6-analyst research synthesis.
+              </p>
+              <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-[#6e6e73]">
+                <span className="font-medium text-[#1d1d1f]">
+                  {launchingAnalyzer ? 'Burst triggered · Opening AI Analyzer…' : 'Click the glass AI orb to launch'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>NSE MCP Grounded</span>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7">
+              <div className="h-[260px] sm:h-[310px] w-full rounded-2xl overflow-hidden bg-[#a8b0bd] border border-black/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_12px_32px_rgba(15,23,42,0.08)]">
+                <div className="shader-frame">
+                  <GlassAiButton onActivate={onLaunchAnalyzer} />
                 </div>
               </div>
             </div>
-          </section>
+          </div>
+        </div>
+      </section>
 
-          {/* SECTION 4: AI ANALYZER GLASS PORTAL */}
-          <section id="ai-portal" className="scroll-mt-16 bg-transparent">
-            <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-              <div className="border-t border-black/[0.08] py-16 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                <div className="lg:col-span-5 space-y-3.5">
-                  <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
-                    Gemini AI Research & Debate
-                  </p>
-                  <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] leading-tight">
-                    Launch the AI Analyzer with a single pulse.
-                  </h2>
-                  <p className="text-sm leading-relaxed text-[#6e6e73]">
-                    Activate the interactive glass AI trigger to play the particle burst and step straight into Bull vs Bear trade audits, live NSE comparison, and 6-analyst research synthesis.
-                  </p>
-                  <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-[#6e6e73]">
-                    <span className="font-medium text-[#1d1d1f]">
-                      {launchingAnalyzer ? 'Burst triggered · Opening AI Analyzer…' : 'Click the glass AI orb to launch'}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>NSE MCP Grounded</span>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-7">
-                  <div className="h-[260px] sm:h-[310px] w-full rounded-2xl overflow-hidden bg-[#a8b0bd] border border-black/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_12px_32px_rgba(15,23,42,0.08)]">
-                    <div className="shader-frame">
-                      <GlassAiButton onActivate={onLaunchAnalyzer} />
-                    </div>
-                  </div>
-                </div>
+      {/* SECTION 5: PRIVACY & CONTROL STRIP */}
+      <section id="privacy" className="bg-transparent pb-16 sm:pb-20">
+        <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
+          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-9 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+            <div className="flex items-start gap-4">
+              <div className="h-11 w-11 rounded-2xl bg-[#f5f5f7] flex items-center justify-center shrink-0 text-[#1d1d1f]">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-semibold tracking-[-0.02em] text-[#1d1d1f]">
+                  Private trade ledger, zero ad tracking.
+                </h3>
+                <p className="mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-[#6e6e73]">
+                  Your intraday trades, price alerts, and Gemini audit prompts stay isolated in your local session database with instant CSV & JSON export anytime.
+                </p>
               </div>
             </div>
-          </section>
 
-          {/* SECTION 5: PRIVACY & CONTROL STRIP */}
-          <section id="privacy" className="scroll-mt-16 bg-transparent">
-            <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-              <div className="border-t border-black/[0.08] py-14 sm:py-16 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-                <div className="flex items-start gap-3.5">
-                  <Lock className="w-5 h-5 mt-0.5 shrink-0 text-[#1d1d1f]" />
-                  <div>
-                    <h3 className="text-base font-semibold tracking-[-0.02em] text-[#1d1d1f]">
-                      Private trade ledger, zero ad tracking.
-                    </h3>
-                    <p className="mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-[#6e6e73]">
-                      Your intraday trades, price alerts, and Gemini audit prompts stay isolated in your local session database with instant CSV & JSON export anytime.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0">
-                  <Button variant="outline" size="sm" onClick={() => onOpenLegal('privacy')}>
-                    Privacy
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => onOpenLegal('cookies')}>
-                    Cookies
-                  </Button>
-                </div>
-              </div>
+            <div className="flex items-center gap-3 shrink-0">
+              <Button variant="outline" size="sm" onClick={() => onOpenLegal('privacy')}>
+                Privacy
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => onOpenLegal('cookies')}>
+                Cookies
+              </Button>
             </div>
-          </section>
+          </div>
+        </div>
+      </section>
 
-          {afterStoryContent}
+      {afterStoryContent}
         </div>
       </div>
     </div>

@@ -103,6 +103,77 @@ function betaAgainstBenchmark(stockBars, benchBars) {
   return round(cov / bVar, 3);
 }
 
+function computeEmaSeries(closes, period = 20) {
+  if (!closes || closes.length < period) return [];
+  const k = 2 / (period + 1);
+  let ema = closes.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  const series = Array(period - 1).fill(null);
+  series.push(round(ema, 2));
+  for (let i = period; i < closes.length; i++) {
+    ema = (closes[i] - ema) * k + ema;
+    series.push(round(ema, 2));
+  }
+  return series;
+}
+
+function computeMacd(closes, fast = 12, slow = 26, signal = 9) {
+  if (!closes || closes.length < slow + signal) return null;
+  const kf = 2 / (fast + 1);
+  const ks = 2 / (slow + 1);
+  let ef = closes.slice(0, fast).reduce((a, b) => a + b, 0) / fast;
+  let es = closes.slice(0, slow).reduce((a, b) => a + b, 0) / slow;
+  const macdVals = [];
+  for (let i = 0; i < closes.length; i++) {
+    const c = closes[i];
+    if (i > fast - 1) ef = (c - ef) * kf + ef;
+    if (i > slow - 1) es = (c - es) * ks + es;
+    if (i >= slow - 1) macdVals.push(ef - es);
+  }
+  if (macdVals.length < signal) return null;
+  const ksig = 2 / (signal + 1);
+  let sigVal = macdVals.slice(0, signal).reduce((a, b) => a + b, 0) / signal;
+  for (let i = signal; i < macdVals.length; i++) {
+    sigVal = (macdVals[i] - sigVal) * ksig + sigVal;
+  }
+  const macdLine = macdVals[macdVals.length - 1];
+  const hist = macdLine - sigVal;
+  const trend =
+    hist > 0 && macdLine > 0
+      ? 'bullish'
+      : hist < 0 && macdLine < 0
+        ? 'bearish'
+        : hist > 0
+          ? 'bullish_crossover'
+          : hist < 0
+            ? 'bearish_crossover'
+            : 'neutral';
+  return {
+    macdLine: round(macdLine, 2),
+    signalLine: round(sigVal, 2),
+    histogram: round(hist, 2),
+    trend,
+  };
+}
+
+function computeVarCvar(closes, confidence = 0.95) {
+  if (!closes || closes.length < 21) return { var95: null, cvar95: null, count: 0 };
+  const rets = [];
+  for (let i = 1; i < closes.length; i++) {
+    if (closes[i - 1] > 0) rets.push((closes[i] - closes[i - 1]) / closes[i - 1]);
+  }
+  if (rets.length < 20) return { var95: null, cvar95: null, count: rets.length };
+  rets.sort((a, b) => a - b);
+  const tailIdx = Math.max(0, Math.min(rets.length - 1, Math.floor((1 - confidence) * rets.length)));
+  const varVal = rets[tailIdx];
+  const tailSlice = rets.slice(0, tailIdx + 1);
+  const cvarVal = tailSlice.reduce((a, b) => a + b, 0) / tailSlice.length;
+  return {
+    var95: round(Math.abs(varVal) * 100, 2),
+    cvar95: round(Math.abs(cvarVal) * 100, 2),
+    count: rets.length,
+  };
+}
+
 export function computeQuantAnalyticsFallback(payload) {
   const computedAt = new Date().toISOString();
   const symbol = String(payload?.symbol || 'UNKNOWN').toUpperCase();
@@ -142,6 +213,7 @@ export function computeQuantAnalyticsFallback(payload) {
   const lastClose = n ? closes[n - 1] : null;
   const latestDate = n ? stockBars[n - 1].date : null;
 
+  const ret1d = pctReturn(closes, 1);
   const ret5d = pctReturn(closes, 5);
   const ret20d = pctReturn(closes, 20);
   const ret60d = pctReturn(closes, 60);
@@ -167,11 +239,32 @@ export function computeQuantAnalyticsFallback(payload) {
 
   const sma20 = sma(closes, 20);
   const sma50 = sma(closes, 50);
+  const ema20Series = computeEmaSeries(closes, 20);
+  const ema20Val = ema20Series.length ? ema20Series[ema20Series.length - 1] : null;
+  const macdVal = computeMacd(closes);
+  const { var95, cvar95, count: retCount } = computeVarCvar(closes, 0.95);
   const rsi14 = wilderRsi(closes, 14);
   const volStats20 = volatilityStats(closes, 20);
   const volStats60 = volatilityStats(closes, 60);
   const mdd = maxDrawdown(closes);
   const beta = betaAgainstBenchmark(stockBars, benchBars);
+
+  let supportResistance = null;
+  if (n >= 5) {
+    const recent20 = stockBars.slice(-20);
+    const recent60 = stockBars.slice(-60);
+    const lastB = stockBars[n - 1];
+    const pivot = round((lastB.high + lastB.low + lastB.close) / 3, 2);
+    supportResistance = {
+      support20d: round(Math.min(...recent20.map((b) => b.low)), 2),
+      resistance20d: round(Math.max(...recent20.map((b) => b.high)), 2),
+      support60d: round(Math.min(...recent60.map((b) => b.low)), 2),
+      resistance60d: round(Math.max(...recent60.map((b) => b.high)), 2),
+      pivot,
+      s1: round(2 * pivot - lastB.high, 2),
+      r1: round(2 * pivot - lastB.low, 2),
+    };
+  }
 
   const validVols = volumes.filter((v) => v > 0);
   let volumeVs20d = { value: null, sufficient: false, limitation: 'Insufficient non-zero volume history for 20D baseline.' };
@@ -190,20 +283,59 @@ export function computeQuantAnalyticsFallback(payload) {
     };
   }
 
+  const rollingByDate = new Map();
+  for (let i = 0; i < stockBars.length; i++) {
+    const s20 = i >= 19 ? round(closes.slice(i - 19, i + 1).reduce((a, b) => a + b, 0) / 20, 2) : null;
+    const s50 = i >= 49 ? round(closes.slice(i - 49, i + 1).reduce((a, b) => a + b, 0) / 50, 2) : null;
+    const e20 = i < ema20Series.length ? ema20Series[i] : null;
+    rollingByDate.set(stockBars[i].date, { sma20: s20, sma50: s50, ema20: e20 });
+  }
+
   const chartSeries = [];
   if (alignedDates.length > 0) {
     const s0 = stockByDate.get(alignedDates[0]).close;
     const b0 = benchByDate.get(alignedDates[0]).close;
-    for (const d of alignedDates) {
+    for (let i = 0; i < alignedDates.length; i++) {
+      const d = alignedDates[i];
       const sb = stockByDate.get(d);
       const bb = benchByDate.get(d);
+      const ma = rollingByDate.get(d) || {};
+      const prevC = i > 0 ? stockByDate.get(alignedDates[i - 1]).close : null;
       chartSeries.push({
         date: d,
+        high: sb.high,
+        low: sb.low,
         close: sb.close,
         volume: Math.round(sb.volume),
+        dailyChange: prevC ? round(sb.close - prevC, 2) : null,
+        dailyReturnPct: prevC ? round(((sb.close - prevC) / prevC) * 100, 4) : null,
+        sma20: ma.sma20 ?? null,
+        sma50: ma.sma50 ?? null,
+        ema20: ma.ema20 ?? null,
         benchmarkClose: bb.close,
         stockIndexed: round((sb.close / s0) * 100, 2),
         benchmarkIndexed: round((bb.close / b0) * 100, 2),
+      });
+    }
+  } else {
+    for (let i = 0; i < stockBars.length; i++) {
+      const sb = stockBars[i];
+      const ma = rollingByDate.get(sb.date) || {};
+      const prevC = i > 0 ? stockBars[i - 1].close : null;
+      chartSeries.push({
+        date: sb.date,
+        high: sb.high,
+        low: sb.low,
+        close: sb.close,
+        volume: Math.round(sb.volume),
+        dailyChange: prevC ? round(sb.close - prevC, 2) : null,
+        dailyReturnPct: prevC ? round(((sb.close - prevC) / prevC) * 100, 4) : null,
+        sma20: ma.sma20 ?? null,
+        sma50: ma.sma50 ?? null,
+        ema20: ma.ema20 ?? null,
+        benchmarkClose: null,
+        stockIndexed: closes[0] ? round((sb.close / closes[0]) * 100, 2) : 100,
+        benchmarkIndexed: null,
       });
     }
   }
@@ -212,17 +344,21 @@ export function computeQuantAnalyticsFallback(payload) {
 
   const metrics = {
     lastClose: round(lastClose, 2),
-    returnsPct: { '5d': ret5d, '20d': ret20d, '60d': ret60d },
+    returnsPct: { '1d': ret1d, '5d': ret5d, '20d': ret20d, '60d': ret60d },
     benchmarkReturnsPct: { '20d': alignedBench20 },
     excessReturnVsNifty20dPct: excess20d,
     sma20,
     sma50,
+    ema20: ema20Val !== null ? { value: { ema: ema20Val, priceVsEmaPct: round((lastClose - ema20Val) / ema20Val, 4) }, sufficient: true, observations: 20 } : { value: null, sufficient: false, observations: n },
+    macd: macdVal !== null ? { value: macdVal, sufficient: true, observations: n } : { value: null, sufficient: false, observations: n },
+    varCvar: var95 !== null ? { value: { var95DailyPct: var95, cvar95DailyPct: cvar95 }, sufficient: true, observations: retCount } : { value: null, sufficient: false, observations: retCount },
     rsi14,
     annualizedVolatility20dPct: volStats20.annualizedPct,
     annualizedVolatility60dPct: volStats60.annualizedPct,
     maxDrawdownPct: mdd,
     betaVsNifty50: beta,
     // Full nested v2 structured entries for UI + skills compatibility
+    return1d: { value: ret1d !== null ? round(ret1d / 100, 4) : null, sufficient: ret1d !== null, observations: n },
     return5d: { value: ret5d !== null ? round(ret5d / 100, 4) : null, sufficient: ret5d !== null, observations: n },
     return20d: { value: ret20d !== null ? round(ret20d / 100, 4) : null, sufficient: ret20d !== null, observations: n },
     return60d: { value: ret60d !== null ? round(ret60d / 100, 4) : null, sufficient: ret60d !== null, observations: n },
@@ -273,6 +409,7 @@ export function computeQuantAnalyticsFallback(payload) {
     latestClose: round(lastClose, 2),
     latestDate,
     dailyVol20d: volStats20.dailyVol,
+    supportResistance,
     metrics,
     corporateActionWarnings: [],
     chartSeries,

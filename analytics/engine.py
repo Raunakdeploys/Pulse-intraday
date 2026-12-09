@@ -44,6 +44,77 @@ def compute_rsi_wilder(closes, period=14):
     return round(100.0 - (100.0 / (1.0 + rs)), 2)
 
 
+def compute_ema_series(closes, period=20):
+    if len(closes) < period:
+        return []
+    k = 2.0 / (period + 1)
+    ema = sum(closes[:period]) / period
+    series = [None] * (period - 1) + [round(ema, 2)]
+    for price in closes[period:]:
+        ema = (price - ema) * k + ema
+        series.append(round(ema, 2))
+    return series
+
+
+def compute_macd(closes, fast=12, slow=26, signal=9):
+    if len(closes) < slow + signal:
+        return None
+    ema_fast = []
+    ema_slow = []
+    kf = 2.0 / (fast + 1)
+    ks = 2.0 / (slow + 1)
+    ef = sum(closes[:fast]) / fast
+    es = sum(closes[:slow]) / slow
+    for i, c in enumerate(closes):
+        if i < fast - 1:
+            ema_fast.append(None)
+        elif i == fast - 1:
+            ema_fast.append(ef)
+        else:
+            ef = (c - ef) * kf + ef
+            ema_fast.append(ef)
+
+        if i < slow - 1:
+            ema_slow.append(None)
+        elif i == slow - 1:
+            ema_slow.append(es)
+        else:
+            es = (c - es) * ks + es
+            ema_slow.append(es)
+
+    macd_vals = []
+    for f_v, s_v in zip(ema_fast, ema_slow):
+        if f_v is not None and s_v is not None:
+            macd_vals.append(f_v - s_v)
+    if len(macd_vals) < signal:
+        return None
+
+    ksig = 2.0 / (signal + 1)
+    sig_val = sum(macd_vals[:signal]) / signal
+    for m in macd_vals[signal:]:
+        sig_val = (m - sig_val) * ksig + sig_val
+    macd_line = macd_vals[-1]
+    hist = macd_line - sig_val
+    trend = "bullish" if hist > 0 and macd_line > 0 else "bearish" if hist < 0 and macd_line < 0 else "bullish_crossover" if hist > 0 else "bearish_crossover" if hist < 0 else "neutral"
+    return {
+        "macdLine": round(macd_line, 2),
+        "signalLine": round(sig_val, 2),
+        "histogram": round(hist, 2),
+        "trend": trend,
+    }
+
+
+def compute_var_cvar(daily_returns, confidence=0.95):
+    rets = sorted(x["ret"] for x in daily_returns if x.get("ret") is not None)
+    if len(rets) < 20:
+        return None, None
+    tail_idx = max(0, min(len(rets) - 1, int(math.floor((1.0 - confidence) * len(rets)))))
+    var_val = rets[tail_idx]
+    tail_slice = rets[: tail_idx + 1]
+    cvar_val = sum(tail_slice) / len(tail_slice)
+    return round(abs(var_val) * 100, 2), round(abs(cvar_val) * 100, 2)
+
+
 def compute_max_drawdown(bars):
     if len(bars) < 2:
         return None, None, None
@@ -197,6 +268,51 @@ def compute_analytics(payload):
 
     sma_20 = sma_metric(20)
     sma_50 = sma_metric(50)
+
+    ema20_series = compute_ema_series(closes, 20)
+    if ema20_series and ema20_series[-1] is not None:
+        ema_val = ema20_series[-1]
+        ema_dist = (closes[-1] - ema_val) / ema_val if ema_val > 0 else 0.0
+        ema_20 = _metric({"ema": ema_val, "priceVsEmaPct": round(ema_dist, 4)}, "EMA-20", 20, computed_at, True)
+    else:
+        ema_20 = _metric(None, "EMA-20", n, computed_at, False, f"Need 20 closing prices; only {n} available.")
+
+    macd_val = compute_macd(closes)
+    macd_metric = (
+        _metric(macd_val, "MACD (12, 26, 9)", n, computed_at, True)
+        if macd_val is not None
+        else _metric(None, "MACD (12, 26, 9)", n, computed_at, False, f"Need 35 closing prices; only {n} available.")
+    )
+
+    var95_pct, cvar95_pct = compute_var_cvar(daily_returns, 0.95)
+    var_cvar_metric = (
+        _metric(
+            {"var95DailyPct": var95_pct, "cvar95DailyPct": cvar95_pct},
+            f"Historical 95% 1-Day VaR & CVaR ({len(daily_returns)} sessions)",
+            len(daily_returns),
+            computed_at,
+            True,
+        )
+        if var95_pct is not None
+        else _metric(None, "Historical 95% 1-Day VaR & CVaR", len(daily_returns), computed_at, False, f"Need 20 daily returns; only {len(daily_returns)} available.")
+    )
+
+    if n >= 5:
+        recent20 = stock_bars[-20:]
+        recent60 = stock_bars[-60:]
+        last_b = stock_bars[-1]
+        pivot = round((last_b["high"] + last_b["low"] + last_b["close"]) / 3.0, 2)
+        support_resistance = {
+            "support20d": round(min(b["low"] for b in recent20), 2),
+            "resistance20d": round(max(b["high"] for b in recent20), 2),
+            "support60d": round(min(b["low"] for b in recent60), 2),
+            "resistance60d": round(max(b["high"] for b in recent60), 2),
+            "pivot": pivot,
+            "s1": round(2 * pivot - last_b["high"], 2),
+            "r1": round(2 * pivot - last_b["low"], 2),
+        }
+    else:
+        support_resistance = None
 
     # RSI-14
     rsi_val = compute_rsi_wilder(closes, 14)
@@ -365,6 +481,14 @@ def compute_analytics(payload):
     else:
         sector_rel_20d = None
 
+    # Precompute rolling SMA-20, SMA-50, and EMA-20 lookup by date
+    rolling_by_date = {}
+    for idx, sb in enumerate(stock_bars):
+        s20_val = round(sum(closes[idx - 19 : idx + 1]) / 20.0, 2) if idx >= 19 else None
+        s50_val = round(sum(closes[idx - 49 : idx + 1]) / 50.0, 2) if idx >= 49 else None
+        e20_val = ema20_series[idx] if idx < len(ema20_series) else None
+        rolling_by_date[sb["date"]] = {"sma20": s20_val, "sma50": s50_val, "ema20": e20_val}
+
     # Normalized chart series (indexed to 100 at first aligned date)
     chart_series = []
     if aligned_dates:
@@ -376,13 +500,19 @@ def compute_analytics(payload):
             prev_c = stock_by_date[aligned_dates[i - 1]]["close"] if i > 0 else None
             d_chg = round(sb["close"] - prev_c, 2) if prev_c else None
             d_ret_pct = round(((sb["close"] - prev_c) / prev_c) * 100.0, 4) if prev_c else None
+            ma = rolling_by_date.get(d, {})
             chart_series.append({
                 "date": d,
+                "high": sb["high"],
+                "low": sb["low"],
                 "close": sb["close"],
                 "volume": int(sb["volume"]),
                 "turnover": sb["turnover"],
                 "dailyChange": d_chg,
                 "dailyReturnPct": d_ret_pct,
+                "sma20": ma.get("sma20"),
+                "sma50": ma.get("sma50"),
+                "ema20": ma.get("ema20"),
                 "benchmarkClose": bb["close"],
                 "stockIndexed": round((sb["close"] / s0) * 100.0, 2),
                 "benchmarkIndexed": round((bb["close"] / b0) * 100.0, 2),
@@ -392,13 +522,19 @@ def compute_analytics(payload):
             prev_c = stock_bars[i - 1]["close"] if i > 0 else None
             d_chg = round(sb["close"] - prev_c, 2) if prev_c else None
             d_ret_pct = round(((sb["close"] - prev_c) / prev_c) * 100.0, 4) if prev_c else None
+            ma = rolling_by_date.get(sb["date"], {})
             chart_series.append({
                 "date": sb["date"],
+                "high": sb["high"],
+                "low": sb["low"],
                 "close": sb["close"],
                 "volume": int(sb["volume"]),
                 "turnover": sb["turnover"],
                 "dailyChange": d_chg,
                 "dailyReturnPct": d_ret_pct,
+                "sma20": ma.get("sma20"),
+                "sma50": ma.get("sma50"),
+                "ema20": ma.get("ema20"),
                 "benchmarkClose": None,
                 "stockIndexed": round((sb["close"] / closes[0]) * 100.0, 2) if closes else 100.0,
                 "benchmarkIndexed": None,
@@ -436,6 +572,7 @@ def compute_analytics(payload):
         "latestClose": closes[-1] if closes else None,
         "latestDate": stock_bars[-1]["date"] if stock_bars else None,
         "dailyVol20d": round(daily_vol_20d, 6) if daily_vol_20d is not None else None,
+        "supportResistance": support_resistance,
         "metrics": {
             "return1d": ret_1d,
             "return5d": ret_5d,
@@ -446,9 +583,12 @@ def compute_analytics(payload):
             "volatility60d": vol_60d,
             "sma20": sma_20,
             "sma50": sma_50,
+            "ema20": ema_20,
+            "macd": macd_metric,
             "rsi14": rsi_14,
             "volumeVs20d": volume_metric,
             "maxDrawdown": max_drawdown,
+            "varCvar": var_cvar_metric,
             "benchmarkRelative20d": benchmark_rel_20d,
             "betaVsNifty50": beta_metric,
             "sectorRelative20d": sector_rel_20d,

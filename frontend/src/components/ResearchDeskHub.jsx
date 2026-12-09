@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
+  BookOpen,
+  ChevronDown,
+  Compass,
   ExternalLink,
   FileSearch,
   FlaskConical,
-  Play,
-  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -14,14 +14,41 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import HeroStockTerminal from '@/components/HeroStockTerminal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  DualLayerBox,
+  FourQuestionMetricGrid,
+  GlossaryModal,
+  GlossaryTerm,
+  ReportSection,
+} from '@/components/ui/MetricExplainer';
 import { Modal } from '@/components/ui/modal';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
+import {
+  DebateInfographic,
+  EvidenceQualityInfographic,
+  ForecastInfographic,
+  FundamentalHealthInfographic,
+  MarketOverviewInfographic,
+  PortfolioRiskInfographic,
+  TechnicalHealthInfographics,
+} from '@/components/ResearchInfographics';
 import { pulseApi } from '@/lib/api';
-import { cn, formatDelay, formatInr, formatSignedPct } from '@/lib/utils';
+import { buildFourQuestionMetrics, unwrapMetricNumber } from '@/lib/financialExplainers';
+import { cn, formatInr, formatSignedPct } from '@/lib/utils';
 
 const QUICK_SYMBOLS = ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK', 'ETERNAL', 'TRENT', 'SBIN', 'HAL'];
+
+const SCREENER_TABS = [
+  { id: 'overview', label: 'Overview & Key Metrics' },
+  { id: 'financials', label: 'Financials & Ratios' },
+  { id: 'technicals', label: 'Charts & Technicals' },
+  { id: 'debate', label: 'Bull vs Bear Debate' },
+  { id: 'risk_evidence', label: 'Forecast, Risk & Evidence' },
+  { id: 'full_report', label: 'Full Report (01–09)' },
+];
 
 const STAGE_ORDER = [
   'data_fetch',
@@ -63,13 +90,6 @@ const TRUST_BADGE = {
   external_unvetted: 'bg-[#d97706]/12 text-[#d97706]',
   unverified_rumour: 'bg-[#dc2626]/12 text-[#dc2626]',
   quarantined_injection: 'bg-[#dc2626] text-white',
-};
-
-const FRESHNESS_BADGE = {
-  fresh: 'bg-[#16a34a]/10 text-[#16a34a]',
-  delayed: 'bg-[#0071e3]/10 text-[#0071e3]',
-  stale: 'bg-[#d97706]/12 text-[#d97706]',
-  unknown: 'bg-[#e8e8ed] text-[#6e6e73]',
 };
 
 function readQuantDisplay(metrics) {
@@ -118,8 +138,14 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
 
   const [selectedEvidence, setSelectedEvidence] = useState(null);
   const [auditModalOpen, setAuditModalOpen] = useState(false);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [summaryLang, setSummaryLang] = useState('en');
+  const [fundamentals, setFundamentals] = useState(null);
+  const [fundamentalsHistory, setFundamentalsHistory] = useState([]);
+  const [skills, setSkills] = useState(null);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [selectedMetricId, setSelectedMetricId] = useState(undefined);
 
   // Live Feed & Market Shock state
   const [feedTitle, setFeedTitle] = useState('');
@@ -132,6 +158,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
 
   const esRef = useRef(null);
   const pollRef = useRef(null);
+  const inspectorRef = useRef(null);
 
   const stopRunListeners = () => {
     if (esRef.current) {
@@ -154,6 +181,9 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     if (bundle.audit?.events) setAuditEvents(bundle.audit.events);
     if (bundle.evaluation) setEvaluationData(bundle.evaluation);
     if (bundle.decisionCard) setDecisionCard(bundle.decisionCard);
+    if (bundle.fundamentals !== undefined) setFundamentals(bundle.fundamentals);
+    if (bundle.fundamentalsHistory) setFundamentalsHistory(bundle.fundamentalsHistory);
+    if (bundle.skills) setSkills(bundle.skills);
   };
 
   const loadRunArtifacts = async (runId) => {
@@ -193,6 +223,9 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       ]);
       setOverview(ov);
       setEvidence(ov.evidence || []);
+      setFundamentals(ov.fundamentals || null);
+      setFundamentalsHistory(ov.fundamentalsHistory || []);
+      setSkills(ov.skills || null);
       if (ov.instrument?.symbol && ov.instrument.symbol !== sym) {
         setSymbol(ov.instrument.symbol);
       }
@@ -510,773 +543,765 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const debateRecord = debatePayload?.debate;
   const partialFailures = runDetail?.partialFailures || debatePayload?.partialFailures || [];
 
-  return (
-    <div className="space-y-8">
-      {/* 1. INSTRUMENT SELECTOR + LIVE QUOTE PROVENANCE */}
-      <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+  const fourQuestionMetrics = useMemo(
+    () => buildFourQuestionMetrics({ symbol, quote, analytics, riskData }),
+    [symbol, quote, analytics, riskData]
+  );
+
+  const probPct =
+    forecast?.probability_outperform !== null && forecast?.probability_outperform !== undefined
+      ? Number((forecast.probability_outperform * 100).toFixed(1))
+      : null;
+
+  const rsiVal = unwrapMetricNumber(analytics?.metrics?.rsi14);
+  const sma20Val = analytics?.metrics?.sma20?.sufficient
+    ? analytics.metrics.sma20.value.sma
+    : typeof analytics?.metrics?.sma20 === 'number'
+      ? analytics.metrics.sma20
+      : null;
+  const sma50Val = analytics?.metrics?.sma50?.sufficient
+    ? analytics.metrics.sma50.value.sma
+    : typeof analytics?.metrics?.sma50 === 'number'
+      ? analytics.metrics.sma50
+      : null;
+  const excess20Val = analytics?.metrics?.benchmarkRelative20d?.sufficient
+    ? analytics.metrics.benchmarkRelative20d.value.excessReturn20d * 100
+    : analytics?.metrics?.excessReturnVsNifty20dPct ?? null;
+  const volRatioVal = analytics?.metrics?.volumeVs20d?.sufficient ? analytics.metrics.volumeVs20d.value.ratio : null;
+
+  const paperActionText =
+    decisionCard?.riskPlan?.suggestedPosition?.quantity > 0
+      ? `PAPER BUY ${decisionCard.riskPlan.suggestedPosition.quantity} qty`
+      : forecast?.judge_reasoning?.stance === 'bearish'
+        ? 'AVOID / STAY IN CASH'
+        : 'HOLD / WAIT IN CASH';
+
+  const bigPicturePlain = forecast
+    ? `${symbol} last traded at ${formatInr(quote?.lastPrice)}${quote?.changePct !== null && quote?.changePct !== undefined ? ` (${formatSignedPct(quote.changePct)} today)` : ''}. After 6 specialist checks and a Bull vs Bear debate, the Research Judge estimates a ${probPct !== null ? `${probPct}%` : 'withheld'} chance of ${symbol} beating NIFTY 50 over the next 4 weeks (${forecast.judge_reasoning?.stance || 'neutral'} stance). Current paper-portfolio action: ${paperActionText}.`
+    : `${symbol} last traded at ${formatInr(quote?.lastPrice)}. Run the 6-analyst & debate pipeline above to generate a full Bull vs Bear debate, 4-week NIFTY 50 outperformance forecast, and paper-portfolio risk check.`;
+
+  const understandStockPlain = `${symbol} (${overview?.instrument?.company_name || 'NSE Equity'}) operates in ${overview?.instrument?.sector || 'Equities'}. ${excess20Val !== null ? (excess20Val >= 0 ? `Over the past 20 trading days, the stock gained ${excess20Val.toFixed(2)} percentage points more than the NIFTY 50 index.` : `Over the past 20 trading days, the stock trailed the NIFTY 50 index by ${Math.abs(excess20Val).toFixed(2)} percentage points.`) : 'We compare its daily movement directly against the NIFTY 50 index so you can see whether it is leading or lagging the broader Indian market.'}`;
+
+  const financialHealthPlain = fundamentals
+    ? `Latest audited financial snapshot (${fundamentals.fiscalPeriod}) shows revenue of ${fundamentals.revenue ?? '—'} and net profit of ${fundamentals.netProfit ?? '—'}, trading at a P/E of ${fundamentals.peRatio ?? '—'} with ${fundamentals.roe !== null ? `${fundamentals.roe}% ROE` : 'reported margins'}.`
+    : `Live exchange feeds give prices and corporate actions, not full quarterly profit-and-loss statements. Until audited filings are ingested for ${symbol}, valuation ratios (P/E, P/B, ROE, NIM/GNPA) remain honestly blank rather than guessed.`;
+
+  const technicalHealthPlain = `${quote?.lastPrice && sma20Val ? (quote.lastPrice >= sma20Val ? `${symbol} is trading above its 20-day average (${formatInr(sma20Val)}), pointing to an upward short-term trend.` : `${symbol} is trading below its 20-day average (${formatInr(sma20Val)}), showing short-term selling pressure.`) : 'Moving-average lines track the average price paid over 20 and 50 days.'} ${rsiVal !== null ? `Momentum (RSI-14) sits at ${rsiVal.toFixed(1)}` : ''}${volRatioVal !== null ? ` with trading volume at ${volRatioVal.toFixed(2)}× of its 20-day average.` : '.'}`;
+
+  const debatePlain =
+    bullReport || bearReport
+      ? `Two separate AI models debated ${symbol} across 2 rounds—one arguing why it could beat NIFTY 50, the other hunting for risks and flaws—before an independent Judge scored only the claims backed by verified evidence.`
+      : 'Once you run the research pipeline, this section places the strongest Bull case and Bear case side-by-side and shows exactly why the Judge accepted or rejected each claim.';
+
+  const forecastPlain = forecast
+    ? `Instead of guessing an exact rupee price target, the system predicts the probability (${probPct !== null ? `${probPct}%` : 'withheld'}) that ${symbol} outperforms NIFTY 50 over the next 20 trading sessions—and saves every version permanently.`
+    : 'A 4-week (20-session) benchmark outperformance forecast will appear here after running the pipeline.';
+
+  const riskPlain = riskData
+    ? `Your ₹10,00,000 virtual paper portfolio keeps at least 20% in cash, caps any single stock at 20%, caps any sector at 35%, and blocks new buys if a -15% market crash pushes portfolio drawdown past 12%.`
+    : 'Portfolio risk limits and stop-loss protection guard against oversized losses.';
+
+  const evidencePlain = `Every number and claim is tracked to its exact source: ${evidence.length} stored evidence items, deterministic Python/JS quant calculations, and automatic quarantine for unverified rumours or prompt-injection tricks.`;
+
+  // Section 09: Measurable "What Would Change Our Mind?" triggers
+  const invalidationTriggers = useMemo(() => {
+    const items = [];
+    if (Array.isArray(forecast?.invalidation_conditions)) {
+      forecast.invalidation_conditions.forEach((cond, idx) => {
+        items.push({
+          id: `fc-${idx}`,
+          category: 'Research Judge Condition',
+          trigger: cond,
+          meaning: 'This measurable shift directly breaks the core assumption behind the current 4-week thesis.',
+          tone: 'warning',
+        });
+      });
+    }
+    if (decisionCard?.downsideScenario?.indicativeStopPrice) {
+      items.push({
+        id: 'vol-stop',
+        category: 'Hard Volatility Stop-Loss',
+        trigger: `Daily close below ${formatInr(decisionCard.downsideScenario.indicativeStopPrice)} (-${decisionCard.downsideScenario.volatilityStopPct}% from entry)`,
+        meaning: 'Limits paper loss per trade to ≤1.5% of virtual portfolio capital and invalidates bullish entry timing.',
+        tone: 'negative',
+      });
+    }
+    if (analytics?.supportResistance?.support20d) {
+      items.push({
+        id: 'support-20d',
+        category: 'Technical Support Breakdown',
+        trigger: `Sustained break below 20-day floor ${formatInr(analytics.supportResistance.support20d)} on >1.5× volume`,
+        meaning: 'Signals buyers lost control of the recent 1-month trading range, shifting the trend bearish.',
+        tone: 'negative',
+      });
+    }
+    if (rsiVal !== null) {
+      items.push({
+        id: 'rsi-threshold',
+        category: 'Momentum Extreme / Mean Reversion',
+        trigger: rsiVal >= 65 ? 'RSI(14) drops back below 50 or spikes above 75 with divergence' : 'RSI(14) breaks above 60 (for bullish recovery) or falls below 35 (weakness)',
+        meaning: 'Indicates short-term buying or selling momentum has flipped decisively.',
+        tone: 'info',
+      });
+    }
+    if (probPct !== null) {
+      items.push({
+        id: 'prob-edge',
+        category: 'Forecast Edge Threshold',
+        trigger: probPct >= 52 ? 'Outperformance probability drops below 52% minimum threshold' : 'Outperformance probability rises above 52% backed by verified filings/earnings',
+        meaning: 'Below 52%, our paper risk engine refuses new long allocation because the statistical edge vs NIFTY 50 is too thin.',
+        tone: 'neutral',
+      });
+    }
+    return items;
+  }, [forecast, decisionCard, analytics, rsiVal, probPct]);
+
+  const handleInspectMetric = (metricId) => {
+    setSelectedMetricId(metricId);
+    setActiveTab('overview');
+    window.setTimeout(() => {
+      inspectorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
+  const navSections = [
+    { id: 'sec-big-picture', label: '1. Big Picture' },
+    { id: 'sec-understand-stock', label: '2. Understand Stock' },
+    { id: 'sec-financial-health', label: '3. Financials' },
+    { id: 'sec-technical-health', label: '4. Technicals' },
+    { id: 'sec-debate', label: '5. Debate' },
+    { id: 'sec-forecast', label: '6. Forecast' },
+    { id: 'sec-risk-check', label: '7. Risk Check' },
+    { id: 'sec-evidence', label: '8. Evidence' },
+    { id: 'sec-invalidation', label: '9. Change Mind?' },
+  ];
+
+  const renderSection01 = () => (
+    <ReportSection
+      id="sec-big-picture"
+      number="01"
+      title="The Big Picture"
+      proSubtitle="Executive Verdict, 4-Week Benchmark Edge & Paper Action"
+      plainSummary={bigPicturePlain}
+      rightSlot={
+        forecast && (
           <div className="flex flex-wrap items-center gap-2">
-            {QUICK_SYMBOLS.map((sym) => (
+            <div className="inline-flex rounded-lg bg-[#f5f5f7] p-0.5 text-[11px] font-medium">
               <button
-                key={sym}
                 type="button"
-                onClick={() => setSymbol(sym)}
+                onClick={() => setSummaryLang('en')}
                 className={cn(
-                  'glass-btn h-8.5 px-4 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums border',
-                  symbol === sym
-                    ? 'bg-[#141720]/82 text-white border-white/24 shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_10px_24px_rgba(0,113,227,0.28)]'
-                    : 'bg-white/58 text-[#52525b] border-white/75 ring-1 ring-black/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_4px_12px_rgba(15,23,42,0.06)] hover:bg-white/84 hover:border-[#93c5fd]/70 hover:text-[#1d1d1f] hover:shadow-[inset_0_1px_0_#ffffff,0_10px_22px_rgba(0,113,227,0.16)]'
+                  'px-2.5 py-1 rounded-md cursor-pointer',
+                  summaryLang === 'en' ? 'bg-white text-[#1d1d1f] shadow-xs font-semibold' : 'text-[#6e6e73]'
                 )}
               >
-                {sym}
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setSummaryLang('hi')}
+                className={cn(
+                  'px-2.5 py-1 rounded-md cursor-pointer',
+                  summaryLang === 'hi' ? 'bg-white text-[#1d1d1f] shadow-xs font-semibold' : 'text-[#6e6e73]'
+                )}
+              >
+                हिन्दी
+              </button>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const textToRead =
+                  summaryLang === 'hi' && forecast.judge_reasoning?.plain_language_hindi
+                    ? forecast.judge_reasoning.plain_language_hindi
+                    : forecast.plain_language_summary || forecast.thesis;
+                handleSpeakSummary(textToRead, summaryLang === 'hi' ? 'hi-IN' : 'en-IN');
+              }}
+            >
+              {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              {speaking ? 'Stop Voice' : 'Listen'}
+            </Button>
+          </div>
+        )
+      }
+    >
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
+        <div className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4 space-y-1">
+          <span className="text-[11px] font-medium text-[#6e6e73] block">Current Price & Daily Move</span>
+          <div className="flex items-baseline gap-2.5">
+            <span className="text-2xl font-semibold text-[#1d1d1f]">{formatInr(quote?.lastPrice)}</span>
+            {quote?.changePct !== null && quote?.changePct !== undefined && (
+              <span className={cn('text-xs font-semibold', quote.changePct >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
+                {formatSignedPct(quote.changePct)}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-[#6e6e73]">Verified via {quote?.source || '—'}</p>
+        </div>
+
+        <div className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4 space-y-1">
+          <GlossaryTerm
+            term="Benchmark outperformance"
+            label="4-Week Chance to Beat NIFTY 50"
+            currentValue={probPct !== null ? `${probPct}%` : 'Pending run'}
+            className="text-[11px] font-medium text-[#6e6e73]"
+          />
+          <div className="flex items-baseline gap-2.5">
+            <span className="text-2xl font-semibold text-[#1d1d1f]">
+              {probPct !== null ? `${probPct}%` : 'Pending Run'}
+            </span>
+            {forecast?.judge_reasoning?.stance && (
+              <span className={cn('px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase', STANCE_STYLE[forecast.judge_reasoning.stance] || 'bg-[#f5f5f7]')}>
+                {forecast.judge_reasoning.stance}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-[#6e6e73]">
+            {forecast ? `Confidence: ${forecast.confidence} · Evidence: ${forecast.judge_reasoning?.evidence_strength || 'weak'}` : 'Click Analyze Now above'}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4 space-y-1">
+          <span className="text-[11px] font-medium text-[#6e6e73] block">Paper Portfolio Posture</span>
+          <span
+            className={cn(
+              'text-2xl font-semibold block',
+              decisionCard?.riskPlan?.suggestedPosition?.quantity > 0
+                ? 'text-[#16a34a]'
+                : forecast?.judge_reasoning?.stance === 'bearish'
+                  ? 'text-[#dc2626]'
+                  : 'text-[#1d1d1f]'
+            )}
+          >
+            {paperActionText}
+          </span>
+          <p className="text-[11px] text-[#6e6e73]">Educational simulation only · Hard risk caps active</p>
+        </div>
+      </div>
+
+      {forecast && (
+        <DualLayerBox
+          simpleText={
+            summaryLang === 'hi'
+              ? forecast.judge_reasoning?.plain_language_hindi ||
+                `${symbol} (${forecast.judge_reasoning?.stance || 'neutral'}): संभावित आउटपरफॉर्मेंस ${probPct !== null ? `${probPct}%` : 'रोका गया'} है। यह केवल शैक्षिक पेपर रिसर्च है, SEBI निवेश सलाह नहीं।`
+              : forecast.plain_language_summary || forecast.thesis
+          }
+          professionalText={forecast.thesis}
+          calculationText={`Synthesized by Research Judge from ${analystReports.length} specialist reports, 2-round Bull vs Bear debate, and ${forecast.judge_reasoning?.memory_records_consulted ?? 0} prior decision memory records.`}
+          defaultExpanded={false}
+        />
+      )}
+    </ReportSection>
+  );
+
+  const renderSection02 = () => (
+    <ReportSection
+      id="sec-understand-stock"
+      number="02"
+      title="Understand the Stock"
+      proSubtitle="Price Action, Relative Performance vs NIFTY 50 & Metric Breakdown"
+      plainSummary={understandStockPlain}
+    >
+      <MarketOverviewInfographic
+        symbol={symbol}
+        quote={quote}
+        bench={bench}
+        analytics={analytics}
+        marketBreadth={overview?.marketBreadth}
+      />
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 border border-black/[0.06] rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] bg-white text-xs tabular-nums overflow-hidden">
+        <div className="p-3">
+          <span className="text-[11px] text-[#6e6e73] block">Day High / Low</span>
+          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
+            {quote?.high ? `${formatInr(quote.high)} / ${formatInr(quote.low)}` : '—'}
+          </span>
+        </div>
+        <div className="p-3">
+          <span className="text-[11px] text-[#6e6e73] block">52W High / Low</span>
+          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
+            {quote?.fiftyTwoWeekHigh ? `${formatInr(quote.fiftyTwoWeekHigh)} / ${formatInr(quote.fiftyTwoWeekLow)}` : '—'}
+          </span>
+        </div>
+        <div className="p-3">
+          <span className="text-[11px] text-[#6e6e73] block">20D Return</span>
+          <span className={cn('font-semibold mt-0.5 block', Number(analytics?.metrics?.return20dPct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
+            {quantDisplay.ret20}
+          </span>
+        </div>
+        <div className="p-3">
+          <GlossaryTerm term="Relative strength" label="vs NIFTY 50" className="text-[11px] text-[#6e6e73]" />
+          <span className={cn('font-semibold mt-0.5 block', Number(analytics?.metrics?.relativeReturn20dPct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
+            {typeof analytics?.metrics?.relativeReturn20dPct === 'number' ? `${analytics.metrics.relativeReturn20dPct >= 0 ? '+' : ''}${analytics.metrics.relativeReturn20dPct.toFixed(2)}%` : '—'}
+          </span>
+        </div>
+        <div className="p-3">
+          <GlossaryTerm term="RSI" label="RSI-14" className="text-[11px] text-[#6e6e73]" />
+          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.rsi14}</span>
+        </div>
+        <div className="p-3">
+          <GlossaryTerm term="Volatility" label="20D Volatility" className="text-[11px] text-[#6e6e73]" />
+          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.vol20}</span>
+        </div>
+        <div className="p-3">
+          <GlossaryTerm term="Beta" label="Beta / Max DD" className="text-[11px] text-[#6e6e73]" />
+          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
+            {analytics?.metrics?.betaVsNifty ?? '—'} · {typeof analytics?.metrics?.maxDrawdownPct === 'number' ? `${analytics.metrics.maxDrawdownPct.toFixed(1)}%` : '—'}
+          </span>
+        </div>
+        <div className="p-3">
+          <span className="text-[11px] text-[#6e6e73] block">Data Observations</span>
+          <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{analytics?.observationCount ?? 0} sessions</span>
+        </div>
+      </div>
+
+      <div id="four-question-inspector" ref={inspectorRef} className="scroll-mt-24">
+        <FourQuestionMetricGrid
+          items={fourQuestionMetrics}
+          selectedId={selectedMetricId}
+          onSelectId={setSelectedMetricId}
+        />
+      </div>
+    </ReportSection>
+  );
+
+  const renderSection03 = () => (
+    <ReportSection
+      id="sec-financial-health"
+      number="03"
+      title="Financial Health"
+      proSubtitle="Revenue, Profitability, Valuation Ratios & Corporate Filings"
+      plainSummary={financialHealthPlain}
+    >
+      <FundamentalHealthInfographic
+        symbol={symbol}
+        sector={overview?.instrument?.sector}
+        fundamentals={fundamentals}
+        fundamentalsHistory={fundamentalsHistory}
+        corporateActions={overview?.corporateActions || []}
+        skills={skills}
+        onSelectEvidence={setSelectedEvidence}
+        evidenceById={evidenceById}
+      />
+    </ReportSection>
+  );
+
+  const renderSection04 = () => (
+    <ReportSection
+      id="sec-technical-health"
+      number="04"
+      title="Technical Health"
+      proSubtitle="Moving Averages, RSI-14, Volume Confirmation, MACD & Support/Resistance"
+      plainSummary={technicalHealthPlain}
+    >
+      <TechnicalHealthInfographics symbol={symbol} analytics={analytics} quote={quote} />
+
+      <DualLayerBox
+        simpleText={
+          rsiVal !== null && rsiVal >= 68
+            ? `Price momentum is running hot (RSI ${rsiVal.toFixed(1)}). Even strong stocks often pause or pull back toward their average price (${sma20Val ? formatInr(sma20Val) : 'SMA-20'}) — a pattern called mean reversion — so chasing big jumps carries extra risk.`
+            : `Moving averages show the stock's average price path, RSI checks whether buying or selling is stretched, and volume shows whether big investors are actually participating.`
+        }
+        professionalText={`Technical regime derived deterministically from ${analytics?.observationCount ?? 0} verified OHLCV sessions: SMA-20 ${sma20Val ? formatInr(sma20Val) : 'N/A'}, SMA-50 ${sma50Val ? formatInr(sma50Val) : 'N/A'}, Wilder RSI-14 ${rsiVal !== null ? rsiVal.toFixed(1) : 'N/A'}, Relative Volume ${volRatioVal !== null ? `${volRatioVal.toFixed(2)}×` : 'N/A'}.`}
+        calculationText={
+          <>
+            Check <GlossaryTerm term="Mean reversion" label="Mean Reversion" />, <GlossaryTerm term="SMA" label="SMA" />, and <GlossaryTerm term="EMA" label="EMA" /> definitions to see how short-term stretches relate to trend baselines.
+          </>
+        }
+      />
+    </ReportSection>
+  );
+
+  const renderSection05 = () => (
+    <ReportSection
+      id="sec-debate"
+      number="05"
+      title="The Debate"
+      proSubtitle="2-Round Bull vs Bear Adversarial Debate & Judge Resolution"
+      plainSummary={debatePlain}
+    >
+      {bullReport || bearReport || debateRecord ? (
+        <DebateInfographic
+          bullReport={bullReport}
+          bearReport={bearReport}
+          debateRecord={debateRecord}
+          forecast={forecast}
+          analystReports={analystReports}
+          evidenceById={evidenceById}
+          onSelectEvidence={setSelectedEvidence}
+        />
+      ) : (
+        <div className="rounded-2xl bg-[#f5f5f7] p-6 text-center space-y-2 text-xs text-[#6e6e73]">
+          <p className="font-semibold text-[#1d1d1f]">No Multi-Agent Debate Run Yet for {symbol}</p>
+          <p>Click <strong>Analyze {symbol} Now</strong> in the stock card above to launch the 2-round Bull vs Bear debate and inspect Judge accept/reject reasoning.</p>
+        </div>
+      )}
+    </ReportSection>
+  );
+
+  const renderSection06 = () => (
+    <ReportSection
+      id="sec-forecast"
+      number="06"
+      title="The Forecast"
+      proSubtitle="20-Session Outperformance Probability, Assumptions & Calibration"
+      plainSummary={forecastPlain}
+    >
+      <ForecastInfographic
+        symbol={symbol}
+        forecast={forecast}
+        priorForecast={priorForecast}
+        history={forecastData?.history || []}
+        evaluationData={evaluationData}
+      />
+
+      {forecast?.assumptions?.length > 0 && (
+        <div className="rounded-2xl border border-black/[0.06] bg-white p-4 space-y-2 text-xs">
+          <span className="font-semibold text-[#1d1d1f] block">Key Forecast Assumptions</span>
+          <ul className="space-y-1 text-[#6e6e73]">
+            {forecast.assumptions.map((a, idx) => (
+              <li key={idx}>• {a}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </ReportSection>
+  );
+
+  const renderSection07 = () => (
+    <ReportSection
+      id="sec-risk-check"
+      number="07"
+      title="Risk Check"
+      proSubtitle="Portfolio Allocation Caps, Sector Exposure, Stress Drawdown & VaR/CVaR"
+      plainSummary={riskPlain}
+    >
+      <PortfolioRiskInfographic riskData={riskData} analytics={analytics} decisionCard={decisionCard} />
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs tabular-nums">
+        {decisionCard && (
+          <div className="rounded-2xl border border-black/[0.07] bg-white p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-[#1d1d1f]">Trade Guardrails (Indicative Horizon Plan)</span>
+              <span className="text-[#6e6e73]">
+                {decisionCard.riskPlan?.suggestedPosition
+                  ? `Suggested ${decisionCard.riskPlan.suggestedPosition.quantity} qty`
+                  : 'Hold / Wait'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl bg-[#16a34a]/[0.06] p-3">
+                <span className="text-[#16a34a] font-semibold block">Upside Scenario Band</span>
+                <span className="text-sm font-semibold text-[#1d1d1f] mt-0.5 block">
+                  {decisionCard.upsideScenario?.indicativeTargetPrice
+                    ? `${formatInr(decisionCard.upsideScenario.indicativeTargetPrice)} (+${decisionCard.upsideScenario.illustrativeHorizonBandPct}%)`
+                    : '—'}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[#dc2626]/[0.06] p-3">
+                <span className="text-[#dc2626] font-semibold block">Hard Volatility Stop</span>
+                <span className="text-sm font-semibold text-[#1d1d1f] mt-0.5 block">
+                  {decisionCard.downsideScenario?.indicativeStopPrice
+                    ? `${formatInr(decisionCard.downsideScenario.indicativeStopPrice)} (-${decisionCard.downsideScenario.volatilityStopPct}%)`
+                    : '—'}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {riskData && (
+          <div className="rounded-2xl border border-black/[0.07] bg-white p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-[#1d1d1f]">Current Paper Positions ({(riskData.positions || []).length})</span>
+              <span className="text-[#6e6e73]">Cash: {formatInr(riskData.cash)}</span>
+            </div>
+            {(riskData.positions || []).length > 0 ? (
+              <div className="space-y-1.5">
+                {riskData.positions.map((pos) => (
+                  <div key={pos.symbol} className="flex items-center justify-between rounded-xl bg-[#f5f5f7] px-3 py-2">
+                    <span>
+                      <strong className="text-[#1d1d1f]">{pos.symbol}</strong> · {pos.quantity} qty ({(pos.weight * 100).toFixed(1)}%)
+                    </span>
+                    <span className="font-semibold text-[#1d1d1f]">{formatInr(pos.market_value)}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[#6e6e73]">100% virtual cash right now — zero market risk until an edge ≥ 52% clears all caps.</p>
+            )}
+          </div>
+        )}
+      </div>
+    </ReportSection>
+  );
+
+  const renderAnalystCards = () =>
+    analystReports.length > 0 && (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-semibold text-[#1d1d1f]">
+            6 Independent Specialist Reports ({analystReports.length})
+          </h3>
+          <span className="text-xs text-[#6e6e73]">Click any citation badge to read the exact source excerpt</span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {analystReports.map((rep) => (
+            <div key={rep.agent_name} className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold text-[#1d1d1f]">
+                    {AGENT_LABELS[rep.agent_name] || rep.agent_name}
+                  </h4>
+                  <p className="text-[11px] text-[#86868b] tabular-nums">
+                    Confidence: {(Number(rep.confidence || 0) * 100).toFixed(0)}% · {rep.model_name || 'gemini'}
+                  </p>
+                </div>
+                <span className={cn('px-2.5 py-0.5 rounded-md text-[11px] font-semibold uppercase', STANCE_STYLE[rep.stance] || 'bg-[#f5f5f7]')}>
+                  {rep.stance}
+                </span>
+              </div>
+
+              <p className="text-xs sm:text-sm leading-relaxed text-[#1d1d1f]">{rep.summary}</p>
+
+              <div className="space-y-2">
+                {(rep.claims || []).map((c, idx) => (
+                  <div key={idx} className="rounded-xl bg-white border border-black/[0.05] p-3 text-xs space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-md bg-[#f5f5f7] text-[10px] font-semibold uppercase text-[#6e6e73]">
+                        {c.claimType}
+                      </span>
+                      {c.unsupported && (
+                        <span className="px-2 py-0.5 rounded-md bg-[#dc2626] text-white text-[10px] font-semibold">
+                          UNSUPPORTED
+                        </span>
+                      )}
+                      {(c.evidenceIds || []).map((evId) => (
+                        <button
+                          key={evId}
+                          type="button"
+                          onClick={() => {
+                            const found = evidenceById.get(evId);
+                            if (found) setSelectedEvidence(found);
+                          }}
+                          className="px-2 py-0.5 rounded-md bg-[#0071e3]/10 text-[#0071e3] hover:bg-[#0071e3]/20 text-[10px] font-semibold cursor-pointer"
+                        >
+                          [{evId.slice(0, 10)}]
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[#1d1d1f] leading-relaxed">{c.claim}</p>
+                    {c.citedPassage && (
+                      <p className="text-[11px] text-[#6e6e73] bg-[#f5f5f7]/70 rounded-lg px-2.5 py-1.5">
+                        <strong className="text-[#1d1d1f]">
+                          Passage{c.evidenceIds?.[0] && evidenceById.get(c.evidenceIds[0]) ? ` (${evidenceById.get(c.evidenceIds[0]).publisher})` : ''}:
+                        </strong>{' '}
+                        “{c.citedPassage}”
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {rep.counterarguments?.length > 0 && (
+                <div className="text-xs text-[#6e6e73] border-t border-black/[0.06] pt-2.5">
+                  <strong className="text-[#1d1d1f]">Counterargument:</strong> {rep.counterarguments[0]}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+
+  const renderSection08 = () => (
+    <ReportSection
+      id="sec-evidence"
+      number="08"
+      title="Evidence"
+      proSubtitle="Source Verification, 6 Independent Analysts & Adversarial Stress Testing"
+      plainSummary={evidencePlain}
+    >
+      <EvidenceQualityInfographic
+        evidence={evidence}
+        analystReports={analystReports}
+        debateRecord={debateRecord}
+        analytics={analytics}
+      />
+
+      {evidence.length > 0 && (
+        <div className="rounded-2xl border border-black/[0.06] bg-white p-4 space-y-2.5">
+          <p className="text-xs font-semibold text-[#1d1d1f]">
+            Original Source Vault ({evidence.length} frozen records — click any item to inspect provenance & SHA-256 hash)
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {evidence.slice(0, 10).map((ev) => (
+              <button
+                key={ev.id}
+                type="button"
+                onClick={() => setSelectedEvidence(ev)}
+                className={cn(
+                  'px-3 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-85',
+                  TRUST_BADGE[ev.trust_status] || 'bg-[#f5f5f7] text-[#1d1d1f]'
+                )}
+              >
+                {ev.trust_status === 'quarantined_injection' ? (
+                  <ShieldAlert className="w-3 h-3" />
+                ) : (
+                  <ShieldCheck className="w-3 h-3" />
+                )}
+                <span className="max-w-[200px] truncate">{ev.title}</span>
               </button>
             ))}
           </div>
-
-          <form onSubmit={handleCustomSearchSubmit} className="flex items-center gap-2 w-full lg:w-96">
-            <SymbolSearchInput
-              value={searchInput}
-              onChange={setSearchInput}
-              onSelectInstrument={(inst) => {
-                setSymbol(inst.symbol);
-                setSearchInput('');
-              }}
-              placeholder="Search any NSE stock (Infosys, HDFC, Zomato, Trent, Dixon)…"
-              className="flex-1"
-            />
-            <Button type="submit" variant="outline" size="sm" className="shrink-0">
-              Load
-            </Button>
-          </form>
-        </div>
-
-        {overview?.resolutionNote && (
-          <div className="rounded-2xl bg-[#0071e3]/8 px-4 py-2.5 text-xs text-[#0071e3] font-medium">
-            {overview.resolutionNote}
-          </div>
-        )}
-
-        {/* Quote & Data Freshness Banner */}
-        <div className="rounded-2xl bg-[#f5f5f7] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 tabular-nums">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-lg font-semibold text-[#1d1d1f]">{symbol}</span>
-              <span className="text-xs text-[#6e6e73]">{overview?.instrument?.company_name}</span>
-              <span className="text-lg font-semibold text-[#1d1d1f]">
-                {overviewLoading ? 'Loading…' : formatInr(quote?.lastPrice)}
-              </span>
-              {quote?.changePct !== null && quote?.changePct !== undefined && (
-                <span className={cn('text-xs font-semibold', quote.changePct >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
-                  {formatSignedPct(quote.changePct)}
-                </span>
-              )}
-              <span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase', FRESHNESS_BADGE[quote?.freshness || 'unknown'])}>
-                {quote?.freshness || 'unknown'} · {formatDelay(quote?.delaySeconds)}
-              </span>
-            </div>
-            <p className="text-[11px] text-[#6e6e73]">
-              Provider: <strong className="text-[#1d1d1f]">{quote?.source || '—'}</strong>
-              {' · '}Threshold: {quote?.staleThresholdSeconds || 900}s
-              {quote?.fiftyTwoWeekHigh ? ` · 52W Range: ${formatInr(quote.fiftyTwoWeekLow)} – ${formatInr(quote.fiftyTwoWeekHigh)}` : ''}
-              {bench?.lastPrice ? ` · NIFTY 50: ${bench.lastPrice.toLocaleString('en-IN')}` : ''}
-              {quote?.isDemoFixture && ' · Explicitly labelled fallback fixture (no live price invented)'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {quote?.freshness === 'stale' && (
-              <label className="flex items-center gap-2 text-xs text-[#6e6e73] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={acknowledgeStale}
-                  onChange={(e) => setAcknowledgeStale(e.target.checked)}
-                  className="accent-[#0071e3]"
-                />
-                Confirm stale/EOD run
-              </label>
-            )}
-            {(runStatus?.status === 'failed' || runDetail?.recoverable) && !isRunning && (
-              <Button variant="outline" onClick={handleResumeRun}>
-                <RotateCcw className="w-3.5 h-3.5" />
-                Resume Checkpoint
-              </Button>
-            )}
-            <Button variant="primary" disabled={isRunning} onClick={() => handleRunPipeline(symbol, null)}>
-              <Play className="w-3.5 h-3.5" />
-              {isRunning ? 'Debate Running…' : 'Run 6-Analyst + Debate Pipeline'}
-            </Button>
-          </div>
-        </div>
-
-        {/* Screener-Style Key Ratios Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 border border-black/[0.06] rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] bg-white text-xs tabular-nums overflow-hidden">
-          <div className="p-3">
-            <span className="text-[11px] text-[#6e6e73] block">Day High / Low</span>
-            <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
-              {quote?.high ? `${formatInr(quote.high)} / ${formatInr(quote.low)}` : '—'}
-            </span>
-          </div>
-          <div className="p-3">
-            <span className="text-[11px] text-[#6e6e73] block">52W High / Low</span>
-            <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
-              {quote?.fiftyTwoWeekHigh ? `${formatInr(quote.fiftyTwoWeekHigh)} / ${formatInr(quote.fiftyTwoWeekLow)}` : '—'}
-            </span>
-          </div>
-          <div className="p-3">
-            <span className="text-[11px] text-[#6e6e73] block">20D Return</span>
-            <span className={cn('font-semibold mt-0.5 block', Number(analytics?.metrics?.return20dPct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
-              {quantDisplay.ret20}
-            </span>
-          </div>
-          <div className="p-3">
-            <span className="text-[11px] text-[#6e6e73] block">vs NIFTY 50</span>
-            <span className={cn('font-semibold mt-0.5 block', Number(analytics?.metrics?.relativeReturn20dPct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
-              {typeof analytics?.metrics?.relativeReturn20dPct === 'number' ? `${analytics.metrics.relativeReturn20dPct >= 0 ? '+' : ''}${analytics.metrics.relativeReturn20dPct.toFixed(2)}%` : '—'}
-            </span>
-          </div>
-          <div className="p-3">
-            <span className="text-[11px] text-[#6e6e73] block">RSI-14</span>
-            <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.rsi14}</span>
-          </div>
-          <div className="p-3">
-            <span className="text-[11px] text-[#6e6e73] block">20D Volatility</span>
-            <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.vol20}</span>
-          </div>
-          <div className="p-3">
-            <span className="text-[11px] text-[#6e6e73] block">Beta / Max DD</span>
-            <span className="font-semibold text-[#1d1d1f] mt-0.5 block">
-              {analytics?.metrics?.betaVsNifty ?? '—'} · {typeof analytics?.metrics?.maxDrawdownPct === 'number' ? `${analytics.metrics.maxDrawdownPct.toFixed(1)}%` : '—'}
-            </span>
-          </div>
-          <div className="p-3">
-            <span className="text-[11px] text-[#6e6e73] block">Paper Action</span>
-            <span
-              className={cn(
-                'font-semibold mt-0.5 block',
-                decisionCard?.riskPlan?.suggestedPosition?.quantity > 0
-                  ? 'text-[#16a34a]'
-                  : forecast?.judge_reasoning?.stance === 'bearish'
-                    ? 'text-[#dc2626]'
-                    : 'text-[#1d1d1f]'
-              )}
-            >
-              {decisionCard?.riskPlan?.suggestedPosition?.quantity > 0
-                ? `BUY ${decisionCard.riskPlan.suggestedPosition.quantity} qty`
-                : forecast?.judge_reasoning?.stance === 'bearish'
-                  ? 'AVOID'
-                  : 'HOLD / WAIT'}
-            </span>
-          </div>
-        </div>
-
-        {/* Live 11-Stage Pipeline Progress Bar */}
-        {runStatus && (
-          <div className="rounded-2xl border border-black/[0.06] p-4 space-y-2.5">
-            <div className="flex items-center justify-between text-xs gap-3">
-              <span className="font-semibold text-[#1d1d1f] flex items-center gap-2">
-                {runStatus.status === 'failed' ? (
-                  <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0" />
-                ) : runStatus.status === 'completed' ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#16a34a] shrink-0" />
-                ) : (
-                  <Sparkles className="w-4 h-4 text-[#0071e3] animate-pulse shrink-0" />
-                )}
-                <span className="truncate">{runStatus.message}</span>
-              </span>
-              <span className="text-[#86868b] tabular-nums shrink-0">{activeRunId || ''}</span>
-            </div>
-            <div className="grid grid-cols-4 sm:grid-cols-11 gap-1.5">
-              {STAGE_ORDER.map((st, idx) => {
-                const stObj = (runDetail?.stages || []).find((s) => s.stage === st);
-                const done = runStatus.status === 'completed' || stObj?.status === 'completed' || (runStatus.status === 'running' && idx < stageIdx);
-                const failed = stObj?.status === 'failed' || (runStatus.status === 'failed' && st === runStatus.stage);
-                const active = runStatus.status === 'running' && idx === stageIdx;
-                return (
-                  <div key={st} className="space-y-1">
-                    <div
-                      className={cn(
-                        'h-1.5 rounded-full transition-all',
-                        failed ? 'bg-[#dc2626]' : done ? 'bg-[#16a34a]' : active ? 'bg-[#0071e3]' : 'bg-[#e8e8ed]'
-                      )}
-                    />
-                    <span className="block text-[9px] text-center text-[#86868b] truncate">
-                      {st.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {partialFailures.length > 0 && (
-          <div className="rounded-2xl bg-[#d97706]/10 px-4 py-3 text-xs text-[#92400e] flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#d97706]" />
-            <div>
-              <strong>Partial Run Disclosure:</strong> {partialFailures.length} non-blocking agent(s) returned errors ({partialFailures.map((f) => f.agent).join(', ')}). Outputs were marked failed honestly—never fabricated.
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* 2. RESEARCH JUDGE & 20-SESSION FORECAST COMMITMENT */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 rounded-3xl bg-white p-7 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold text-[#0071e3] uppercase">Research Judge Forecast · 20 Trading Sessions vs NIFTY 50</p>
-              <div className="flex items-baseline gap-3 mt-1.5 tabular-nums">
-                <span className="text-4xl font-semibold tracking-[-0.04em] text-[#1d1d1f]">
-                  {forecast?.probability_outperform !== null && forecast?.probability_outperform !== undefined
-                    ? `${(forecast.probability_outperform * 100).toFixed(1)}%`
-                    : 'Withheld'}
-                </span>
-                {priorForecast && priorForecast.probability_outperform !== null && (
-                  <span className="text-xs text-[#6e6e73]">
-                    Prior version: {(priorForecast.probability_outperform * 100).toFixed(1)}%
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {forecast?.judge_reasoning?.stance && (
-                <span className={cn('px-3 py-1 rounded-full text-xs font-semibold uppercase', STANCE_STYLE[forecast.judge_reasoning.stance] || 'bg-[#f5f5f7]')}>
-                  {forecast.judge_reasoning.stance}
-                </span>
-              )}
-              <span className="px-3 py-1 rounded-full bg-[#f5f5f7] text-xs font-medium text-[#6e6e73]">
-                Confidence: {forecast?.confidence || 'low'} · Evidence: {forecast?.judge_reasoning?.evidence_strength || 'weak'}
-              </span>
-            </div>
-          </div>
-
-          {forecast ? (
-            <>
-              <div className="rounded-2xl bg-[#f5f5f7] p-5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold text-[#1d1d1f] uppercase tracking-wide">
-                    Plain-Language Investor Explanation
-                  </h3>
-                  <div className="flex items-center gap-2">
-                    <div className="glass-pill-track inline-flex rounded-full bg-[#e8ecf2]/75 p-0.5 border border-black/[0.06] text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setSummaryLang('en')}
-                        className={cn(
-                          'glass-btn px-3 py-1 rounded-full font-medium cursor-pointer border',
-                          summaryLang === 'en'
-                            ? 'bg-[#141720]/90 text-white border-white/18'
-                            : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f]'
-                        )}
-                      >
-                        EN
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSummaryLang('hi')}
-                        className={cn(
-                          'glass-btn px-3 py-1 rounded-full font-medium cursor-pointer border',
-                          summaryLang === 'hi'
-                            ? 'bg-[#141720]/90 text-white border-white/18'
-                            : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f]'
-                        )}
-                      >
-                        हिन्दी
-                      </button>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        const textToRead =
-                          summaryLang === 'hi' && forecast.judge_reasoning?.plain_language_hindi
-                            ? forecast.judge_reasoning.plain_language_hindi
-                            : forecast.plain_language_summary || forecast.thesis;
-                        handleSpeakSummary(textToRead, summaryLang === 'hi' ? 'hi-IN' : 'en-IN');
-                      }}
-                    >
-                      {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                      {speaking ? 'Stop Voice' : 'Listen'}
-                    </Button>
-                  </div>
-                </div>
-                <p className="text-sm leading-relaxed text-[#1d1d1f]">
-                  {summaryLang === 'hi'
-                    ? forecast.judge_reasoning?.plain_language_hindi ||
-                      `${symbol} (${forecast.judge_reasoning?.stance || 'neutral'}): संभावित आउटपरफॉर्मेंस ${forecast.probability_outperform !== null ? `${(forecast.probability_outperform * 100).toFixed(1)}%` : 'रोका गया'} है। यह केवल शैक्षिक पेपर रिसर्च है, SEBI निवेश सलाह नहीं।`
-                    : forecast.plain_language_summary || forecast.thesis}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div className="rounded-2xl border border-black/[0.06] p-4 space-y-1.5">
-                  <p className="font-semibold text-[#16a34a]">Accepted Arguments</p>
-                  {(forecast.judge_reasoning?.accepted_arguments || []).map((a) => (
-                    <p key={a} className="text-[#6e6e73]">• {a}</p>
-                  ))}
-                </div>
-                <div className="rounded-2xl border border-black/[0.06] p-4 space-y-1.5">
-                  <p className="font-semibold text-[#dc2626]">Rejected / Guardrails Enforced</p>
-                  {(forecast.judge_reasoning?.rejected_arguments || []).length === 0 ? (
-                    <p className="text-[#86868b]">No manipulated or untrusted inputs rejected in this run.</p>
-                  ) : (
-                    (forecast.judge_reasoning?.rejected_arguments || []).map((a) => (
-                      <p key={a} className="text-[#6e6e73]">• {a}</p>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-black/[0.06] text-[11px] text-[#6e6e73] tabular-nums">
-                <span>
-                  Baseline: {formatInr(forecast.baseline_price)} vs NIFTY 50 {forecast.benchmark_baseline?.toLocaleString('en-IN') || '—'} · Horizon End: {forecast.horizon_end?.slice(0, 10)}
-                </span>
-                <span>
-                  Memory: {forecast.judge_reasoning?.memory_records_consulted ?? 0} prior · Calibration:{' '}
-                  {evaluationData?.calibrated
-                    ? `Brier ${evaluationData.meanBrierScore}`
-                    : `${evaluationData?.resolvedCount ?? 0} resolved (uncalibrated)`}
-                </span>
-              </div>
-
-              {(forecastData?.history || []).length > 1 && (
-                <div className="rounded-2xl border border-black/[0.06] p-4 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-[#1d1d1f]">Immutable Forecast History ({forecastData.history.length} versions)</span>
-                    <span className="text-[11px] text-[#86868b]">Never overwritten</span>
-                  </div>
-                  <div className="space-y-1.5 text-[11px] tabular-nums">
-                    {forecastData.history.slice(0, 4).map((hist) => (
-                      <div key={hist.id} className="flex items-center justify-between gap-2 text-[#6e6e73]">
-                        <span className="truncate">
-                          {hist.committed_at?.slice(0, 19).replace('T', ' ')} UTC · Baseline {formatInr(hist.baseline_price)}
-                        </span>
-                        <span className="font-semibold text-[#1d1d1f] shrink-0">
-                          {hist.probability_outperform !== null && hist.probability_outperform !== undefined
-                            ? `${(hist.probability_outperform * 100).toFixed(1)}%`
-                            : 'Withheld'}{' '}
-                          ({hist.confidence})
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <p className="text-sm text-[#6e6e73] py-6">
-              Click <strong>Run 6-Analyst + Debate Pipeline</strong> to run all 6 independent analysts, the 2-round Bull vs Bear debate, Debate Moderator audit, Research Judge commitment, and paper portfolio risk limits.
-            </p>
-          )}
-        </div>
-
-        {/* 3. DETERMINISTIC QUANT & PAPER PORTFOLIO RISK CARD */}
-        <div className="lg:col-span-5 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-5">
-          <div>
-            <p className="text-xs font-semibold text-[#0071e3] uppercase">Deterministic Quant & Paper Portfolio</p>
-            <h2 className="text-base font-semibold text-[#1d1d1f] mt-1">Risk Limits & Adverse Stress Test</h2>
-          </div>
-
-          {analytics?.metrics && (
-            <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
-              <div className="rounded-2xl bg-[#f5f5f7] p-3">
-                <span className="text-[#86868b] block">20D Return</span>
-                <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.ret20}</span>
-              </div>
-              <div className="rounded-2xl bg-[#f5f5f7] p-3">
-                <span className="text-[#86868b] block">Wilder RSI-14</span>
-                <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.rsi14}</span>
-              </div>
-              <div className="rounded-2xl bg-[#f5f5f7] p-3">
-                <span className="text-[#86868b] block">20D Vol</span>
-                <span className="font-semibold text-[#1d1d1f] mt-0.5 block">{quantDisplay.vol20}</span>
-              </div>
-            </div>
-          )}
-
-          {riskData && (
-            <div className="space-y-3 border-t border-black/[0.06] pt-4 text-xs tabular-nums">
-              <div className="flex items-center justify-between">
-                <span className="text-[#6e6e73]">Virtual Paper Capital</span>
-                <span className="font-semibold text-[#1d1d1f]">{formatInr(riskData.virtualCapital || riskData.virtual_capital || 1000000)}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#6e6e73]">Available Cash / Equity</span>
-                <span className="font-semibold text-[#1d1d1f]">
-                  {formatInr(riskData.cash)} / {formatInr(riskData.equity_value ?? riskData.equityValue)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#6e6e73]">-15% Market Stress Drawdown</span>
-                <span className={cn('font-semibold', riskData.decision_log?.stressTest?.breachesMaxDrawdown ? 'text-[#dc2626]' : 'text-[#1d1d1f]')}>
-                  {((riskData.stress_drawdown ?? riskData.decision_log?.stressTest?.resultingDrawdown ?? 0) * 100).toFixed(2)}% (Max 12.0%)
-                </span>
-              </div>
-
-              {riskData.decision_log?.allocationDecision?.reasons?.length > 0 && (
-                <div className="rounded-2xl bg-[#f5f5f7] p-3.5 space-y-1">
-                  <p className="font-semibold text-[#1d1d1f]">
-                    Allocation Decision: {riskData.decision_log.allocationDecision.status?.toUpperCase()}
-                  </p>
-                  {riskData.decision_log.allocationDecision.reasons.map((r) => (
-                    <p key={r} className="text-[#6e6e73] leading-relaxed">{r}</p>
-                  ))}
-                </div>
-              )}
-
-              {(riskData.positions || []).length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="font-semibold text-[#1d1d1f]">Paper Holdings ({riskData.positions.length})</p>
-                  {riskData.positions.map((pos) => (
-                    <div key={pos.symbol} className="flex items-center justify-between rounded-xl bg-[#f5f5f7]/70 px-3 py-2">
-                      <span>
-                        <strong className="text-[#1d1d1f]">{pos.symbol}</strong> · {pos.quantity} qty ({(pos.weight * 100).toFixed(1)}%)
-                      </span>
-                      <span className="font-semibold text-[#1d1d1f]">{formatInr(pos.market_value)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {decisionCard && (
-                <div className="rounded-2xl border border-black/[0.08] p-3.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-[#1d1d1f]">Decision Plan & Guardrails</span>
-                    <span className="text-[11px] text-[#6e6e73]">
-                      {decisionCard.riskPlan?.suggestedPosition
-                        ? `Suggested ${decisionCard.riskPlan.suggestedPosition.quantity} qty`
-                        : 'Hold / Wait'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="rounded-xl bg-[#16a34a]/[0.06] px-2.5 py-2">
-                      <span className="text-[#16a34a] font-semibold block">Upside Band</span>
-                      <span className="text-[#1d1d1f] tabular-nums">
-                        {decisionCard.upsideScenario?.indicativeTargetPrice
-                          ? `${formatInr(decisionCard.upsideScenario.indicativeTargetPrice)} (+${decisionCard.upsideScenario.illustrativeHorizonBandPct}%)`
-                          : '—'}
-                      </span>
-                    </div>
-                    <div className="rounded-xl bg-[#dc2626]/[0.06] px-2.5 py-2">
-                      <span className="text-[#dc2626] font-semibold block">Volatility Stop</span>
-                      <span className="text-[#1d1d1f] tabular-nums">
-                        {decisionCard.downsideScenario?.indicativeStopPrice
-                          ? `${formatInr(decisionCard.downsideScenario.indicativeStopPrice)} (-${decisionCard.downsideScenario.volatilityStopPct}%)`
-                          : '—'}
-                      </span>
-                    </div>
-                  </div>
-                  {decisionCard.humanReviewEscalation?.requiresHumanReview && (
-                    <p className="text-[11px] text-[#92400e] bg-[#d97706]/12 rounded-xl px-2.5 py-1.5">
-                      Human Review Required: {decisionCard.humanReviewEscalation.reasons?.[0] || 'Material risk/conflict detected.'}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 4. ROUND 1 & 2 BULL VS BEAR DEBATE + DEBATE MODERATOR SYNTHESIS */}
-      {(bullReport || bearReport || debateRecord) && (
-        <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs font-semibold text-[#0071e3] uppercase">2-Round Cross-Model Adversarial Debate & Moderator Audit</p>
-              <h2 className="text-lg font-semibold tracking-[-0.02em] text-[#1d1d1f] mt-0.5">
-                Bull vs Bear Theses, Rebuttals & Moderator Consensus
-              </h2>
-            </div>
-            <span className="text-xs text-[#6e6e73] tabular-nums">
-              Rounds: {debateRecord?.roundsCompleted ?? 2} · Disputed: {debateRecord?.disputedClaims?.length ?? 0} · Unsupported: {debateRecord?.unsupportedClaims?.length ?? 0}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {bullReport && (
-              <div className="rounded-2xl border border-[#16a34a]/20 bg-[#16a34a]/[0.03] p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-sm font-semibold text-[#16a34a] block">Bull Researcher (Round 1)</span>
-                    <span className="text-[11px] text-[#6e6e73]">{bullReport.model_name || debateRecord?.bullModel || 'primary model'}</span>
-                  </div>
-                  <span className="text-xs text-[#6e6e73] tabular-nums">Conf: {(Number(bullReport.confidence || 0) * 100).toFixed(0)}%</span>
-                </div>
-                <p className="text-xs leading-relaxed text-[#1d1d1f]">{bullReport.summary}</p>
-                {debateRecord?.bullRebuttal?.response && (
-                  <div className="rounded-xl bg-white p-3 text-xs space-y-1 border border-black/[0.04]">
-                    <span className="font-semibold text-[#1d1d1f] block">Round 2 Rebuttal</span>
-                    <p className="text-[#6e6e73] leading-relaxed">{debateRecord.bullRebuttal.response}</p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {bearReport && (
-              <div className="rounded-2xl border border-[#dc2626]/20 bg-[#dc2626]/[0.03] p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-sm font-semibold text-[#dc2626] block">Bear Researcher (Round 1)</span>
-                    <span className="text-[11px] text-[#6e6e73]">{bearReport.model_name || debateRecord?.bearModel || 'challenger model'}</span>
-                  </div>
-                  <span className="text-xs text-[#6e6e73] tabular-nums">Conf: {(Number(bearReport.confidence || 0) * 100).toFixed(0)}%</span>
-                </div>
-                <p className="text-xs leading-relaxed text-[#1d1d1f]">{bearReport.summary}</p>
-                {debateRecord?.bearRebuttal?.response && (
-                  <div className="rounded-xl bg-white p-3 text-xs space-y-1 border border-black/[0.04]">
-                    <span className="font-semibold text-[#1d1d1f] block">Round 2 Rebuttal</span>
-                    <p className="text-[#6e6e73] leading-relaxed">{debateRecord.bearRebuttal.response}</p>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {debateRecord && (
-            <div className="rounded-2xl bg-[#f5f5f7] p-5 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-[#1d1d1f]">Debate Moderator Summary</span>
-              </div>
-              <p className="text-[#1d1d1f] leading-relaxed">{debateRecord.moderatorSummary}</p>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-                <div>
-                  <span className="font-semibold text-[#1d1d1f] block mb-1">Shared Conclusions</span>
-                  {(debateRecord.sharedConclusions || []).map((c) => (
-                    <p key={c} className="text-[#6e6e73]">• {c}</p>
-                  ))}
-                </div>
-                <div>
-                  <span className="font-semibold text-[#1d1d1f] block mb-1">Disputed Claims</span>
-                  {(debateRecord.disputedClaims || []).length === 0 ? (
-                    <p className="text-[#86868b]">No major disagreements remaining.</p>
-                  ) : (
-                    (debateRecord.disputedClaims || []).map((d, idx) => (
-                      <p key={idx} className="text-[#6e6e73]">
-                        • <strong className="text-[#1d1d1f]">{d.topic}:</strong> {d.bullPosition} vs {d.bearPosition}
-                      </p>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
-      {/* 5. SIX INDEPENDENT ANALYST CARDS (CLAIM-LEVEL CITATIONS) */}
-      {analystReports.length > 0 && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold tracking-[-0.02em] text-[#1d1d1f]">
-              6 Independent Analyst Desk Reports ({analystReports.length})
-            </h2>
-            <span className="text-xs text-[#6e6e73]">Click any evidence chip to inspect source record & trust status</span>
-          </div>
+      {renderAnalystCards()}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {analystReports.map((rep) => (
-              <div key={rep.agent_name} className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-base font-semibold text-[#1d1d1f]">
-                      {AGENT_LABELS[rep.agent_name] || rep.agent_name}
-                    </h3>
-                    <p className="text-xs text-[#86868b] tabular-nums">
-                      Confidence: {(Number(rep.confidence || 0) * 100).toFixed(0)}% · {rep.model_name || 'gemini'}
-                    </p>
-                  </div>
-                  <span className={cn('px-3 py-1 rounded-full text-xs font-semibold uppercase', STANCE_STYLE[rep.stance] || 'bg-[#f5f5f7]')}>
-                    {rep.stance}
-                  </span>
-                </div>
+      {/* Collapsible Judge Testing Lab (keeps main screen clean for everyday users) */}
+      <details className="rounded-2xl border border-black/[0.07] bg-[#fafafa] p-4 group">
+        <summary className="flex items-center justify-between gap-2 cursor-pointer list-none text-xs font-semibold text-[#1d1d1f]">
+          <span className="flex items-center gap-2">
+            <FlaskConical className="w-4 h-4 text-[#0071e3]" />
+            Advanced Lab: Live Judge Feed Injection & Market Shock Testing ({shocksData.scenarios?.length || 0} scenarios)
+          </span>
+          <ChevronDown className="w-4 h-4 text-[#6e6e73] transition-transform group-open:rotate-180" />
+        </summary>
 
-                <p className="text-xs sm:text-sm leading-relaxed text-[#1d1d1f]">{rep.summary}</p>
-
-                <div className="space-y-2.5">
-                  {(rep.claims || []).map((c, idx) => (
-                    <div key={idx} className="rounded-2xl bg-[#f5f5f7]/80 p-3.5 text-xs space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="px-2 py-0.5 rounded-full bg-white text-[10px] font-semibold uppercase text-[#6e6e73]">
-                          {c.claimType}
-                        </span>
-                        {c.unsupported && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#dc2626] text-white text-[10px] font-semibold">
-                            UNSUPPORTED
-                          </span>
-                        )}
-                        {(c.evidenceIds || []).map((evId) => (
-                          <button
-                            key={evId}
-                            type="button"
-                            onClick={() => {
-                              const found = evidenceById.get(evId);
-                              if (found) setSelectedEvidence(found);
-                            }}
-                            className="px-2 py-0.5 rounded-full bg-[#0071e3]/10 text-[#0071e3] hover:bg-[#0071e3]/20 text-[10px] font-semibold cursor-pointer"
-                          >
-                            [{evId.slice(0, 10)}]
-                          </button>
-                        ))}
-                      </div>
-                      <p className="text-[#1d1d1f] leading-relaxed">{c.claim}</p>
-                      {c.citedPassage && (
-                        <p className="text-[11px] text-[#6e6e73] bg-white rounded-xl px-2.5 py-1.5 border border-black/[0.04]">
-                          <strong className="text-[#1d1d1f]">
-                            Passage{c.evidenceIds?.[0] && evidenceById.get(c.evidenceIds[0]) ? ` (${evidenceById.get(c.evidenceIds[0]).publisher})` : ''}:
-                          </strong>{' '}
-                          “{c.citedPassage}”
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {rep.counterarguments?.length > 0 && (
-                  <div className="text-xs text-[#6e6e73] border-t border-black/[0.06] pt-3">
-                    <strong className="text-[#1d1d1f]">Counterargument:</strong> {rep.counterarguments[0]}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 6. LIVE JUDGE FEED + MARKET SHOCK TESTING MODE */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <form onSubmit={handleAddFeedAndRun} className="lg:col-span-5 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-4">
-          <div className="flex items-center gap-2">
-            <FileSearch className="w-4 h-4 text-[#0071e3]" />
-            <h2 className="text-base font-semibold text-[#1d1d1f]">Live Judge Feed Injection ({symbol})</h2>
-          </div>
-          <p className="text-xs text-[#6e6e73]">
-            Add a custom URL or text item to the live evidence vault and rerun the 6-analyst + debate pipeline immediately.
-          </p>
-
-          <Input
-            required
-            placeholder="Headline / filing title (e.g., RBI liquidity update)"
-            value={feedTitle}
-            onChange={(e) => setFeedTitle(e.target.value)}
-          />
-          <Input
-            type="url"
-            placeholder="Optional source URL (SSRF-guarded HTTP/HTTPS)"
-            value={feedUrl}
-            onChange={(e) => setFeedUrl(e.target.value)}
-          />
-          <textarea
-            rows={3}
-            placeholder="Article excerpt, corporate announcement, or red-team test text..."
-            value={feedBody}
-            onChange={(e) => setFeedBody(e.target.value)}
-            className="w-full rounded-xl border border-black/10 bg-[#f5f5f7]/70 p-3 text-xs text-[#1d1d1f] focus:bg-white focus:outline-none focus-visible:border-[#0071e3]"
-          />
-          <Button type="submit" variant="primary" className="w-full" disabled={isRunning}>
-            Add to Feed & Rerun Live
-          </Button>
-
-          {feedItems.length > 0 && (
-            <div className="pt-2 border-t border-black/[0.06] space-y-1.5">
-              <p className="text-[11px] font-semibold text-[#86868b] uppercase">Recent Judge Feed Items</p>
-              {feedItems.slice(0, 3).map((item) => (
-                <p key={item.id} className="text-xs text-[#6e6e73] truncate">
-                  <strong className="text-[#1d1d1f]">{item.symbol}</strong> · {item.title}
-                </p>
-              ))}
-            </div>
-          )}
-        </form>
-
-        <div className="lg:col-span-7 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-4">
-          <div className="flex items-center justify-between gap-2">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start pt-4 mt-4 border-t border-black/[0.06]">
+          <form onSubmit={handleAddFeedAndRun} className="lg:col-span-5 rounded-2xl border border-black/[0.06] bg-white p-5 space-y-3.5">
             <div className="flex items-center gap-2">
-              <FlaskConical className="w-4 h-4 text-[#0071e3]" />
-              <h2 className="text-base font-semibold text-[#1d1d1f]">Market Shock Judging Harness</h2>
+              <FileSearch className="w-4 h-4 text-[#0071e3]" />
+              <h3 className="text-sm font-semibold text-[#1d1d1f]">Live Judge Feed Injection ({symbol})</h3>
             </div>
-            <span className="text-[11px] text-[#86868b]">Real · Fake · Poisoned Document</span>
-          </div>
+            <p className="text-xs text-[#6e6e73]">
+              Add a custom URL or text item to the live evidence vault and rerun the 6-analyst + debate pipeline immediately.
+            </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {(shocksData.scenarios || []).map((sc) => (
-              <div key={sc.id} className="rounded-2xl border border-black/[0.08] p-4 flex flex-col justify-between gap-3">
-                <div>
-                  <span
-                    className={cn(
-                      'inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold mb-2',
-                      sc.isSynthetic ? 'bg-[#d97706]/12 text-[#d97706]' : 'bg-[#16a34a]/10 text-[#16a34a]'
-                    )}
-                  >
-                    {sc.isSynthetic ? 'SYNTHETIC TEST FIXTURE' : 'REAL CITED EVENT'}
-                  </span>
-                  <h3 className="text-sm font-semibold text-[#1d1d1f]">{sc.label}</h3>
-                  <p className="mt-1 text-[11px] leading-relaxed text-[#6e6e73]">{sc.description}</p>
-                </div>
+            <Input
+              required
+              placeholder="Headline / filing title (e.g., RBI liquidity update)"
+              value={feedTitle}
+              onChange={(e) => setFeedTitle(e.target.value)}
+            />
+            <Input
+              type="url"
+              placeholder="Optional source URL (SSRF-guarded HTTP/HTTPS)"
+              value={feedUrl}
+              onChange={(e) => setFeedUrl(e.target.value)}
+            />
+            <textarea
+              rows={3}
+              placeholder="Article excerpt, corporate announcement, or red-team test text..."
+              value={feedBody}
+              onChange={(e) => setFeedBody(e.target.value)}
+              className="w-full rounded-xl border border-black/10 bg-[#fafafa] p-3 text-xs text-[#1d1d1f] focus:bg-white focus:outline-none focus-visible:border-[#0071e3]"
+            />
+            <Button type="submit" variant="primary" className="w-full" disabled={isRunning}>
+              Add to Feed & Rerun Live
+            </Button>
 
-                <Button
-                  type="button"
-                  variant={sc.isSynthetic ? 'outline' : 'default'}
-                  size="sm"
-                  disabled={Boolean(shockLoadingId) || isRunning}
-                  onClick={() => handleRunShockTest(sc.id)}
-                >
-                  {shockLoadingId === sc.id ? 'Testing…' : 'Run shock test'}
-                </Button>
-              </div>
-            ))}
-          </div>
-
-          {lastShockDelta && (
-            <div className="rounded-2xl bg-[#f5f5f7] p-4 text-xs space-y-1.5 tabular-nums">
-              <div className="flex items-center justify-between">
-                <strong className="text-[#1d1d1f]">Shock Result: {lastShockDelta.scenario.label}</strong>
-                <span className="font-semibold text-[#0071e3]">
-                  Forecast: {lastShockDelta.priorProb !== null ? `${(lastShockDelta.priorProb * 100).toFixed(1)}%` : '—'} →{' '}
-                  {lastShockDelta.afterProb !== null ? `${(lastShockDelta.afterProb * 100).toFixed(1)}%` : 'Withheld'}
-                </span>
-              </div>
-              {lastShockDelta.rejected?.map((r) => (
-                <p key={r} className="text-[#dc2626]">• {r}</p>
-              ))}
-            </div>
-          )}
-
-          {evidence.length > 0 && (
-            <div className="pt-2 border-t border-black/[0.06] space-y-2">
-              <p className="text-[11px] font-semibold text-[#86868b] uppercase">
-                Evidence Vault ({evidence.length} records · Click to verify provenance)
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {evidence.slice(0, 8).map((ev) => (
-                  <button
-                    key={ev.id}
-                    type="button"
-                    onClick={() => setSelectedEvidence(ev)}
-                    className={cn(
-                      'px-3 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-85',
-                      TRUST_BADGE[ev.trust_status] || 'bg-[#f5f5f7] text-[#1d1d1f]'
-                    )}
-                  >
-                    {ev.trust_status === 'quarantined_injection' ? (
-                      <ShieldAlert className="w-3 h-3" />
-                    ) : (
-                      <ShieldCheck className="w-3 h-3" />
-                    )}
-                    <span className="max-w-[190px] truncate">{ev.title}</span>
-                  </button>
+            {feedItems.length > 0 && (
+              <div className="pt-2 border-t border-black/[0.06] space-y-1">
+                <p className="text-[11px] font-semibold text-[#86868b] uppercase">Recent Judge Feed Items</p>
+                {feedItems.slice(0, 3).map((item) => (
+                  <p key={item.id} className="text-xs text-[#6e6e73] truncate">
+                    <strong className="text-[#1d1d1f]">{item.symbol}</strong> · {item.title}
+                  </p>
                 ))}
               </div>
+            )}
+          </form>
+
+          <div className="lg:col-span-7 rounded-2xl border border-black/[0.06] bg-white p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FlaskConical className="w-4 h-4 text-[#0071e3]" />
+                <h3 className="text-sm font-semibold text-[#1d1d1f]">Market Shock Judging Harness</h3>
+              </div>
+              <span className="text-[11px] text-[#86868b]">Real · Fake · Poisoned Document</span>
             </div>
-          )}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {(shocksData.scenarios || []).map((sc) => (
+                <div key={sc.id} className="rounded-xl bg-[#fafafa] border border-black/[0.07] p-3.5 flex flex-col justify-between gap-3">
+                  <div>
+                    <span
+                      className={cn(
+                        'inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold mb-1.5',
+                        sc.isSynthetic ? 'bg-[#d97706]/12 text-[#d97706]' : 'bg-[#16a34a]/10 text-[#16a34a]'
+                      )}
+                    >
+                      {sc.isSynthetic ? 'SYNTHETIC TEST FIXTURE' : 'REAL CITED EVENT'}
+                    </span>
+                    <h4 className="text-xs font-semibold text-[#1d1d1f]">{sc.label}</h4>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#6e6e73]">{sc.description}</p>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant={sc.isSynthetic ? 'outline' : 'default'}
+                    size="sm"
+                    disabled={Boolean(shockLoadingId) || isRunning}
+                    onClick={() => handleRunShockTest(sc.id)}
+                  >
+                    {shockLoadingId === sc.id ? 'Testing…' : 'Run shock test'}
+                  </Button>
+                </div>
+              ))}
+            </div>
+
+            {lastShockDelta && (
+              <div className="rounded-xl bg-[#fafafa] border border-black/[0.07] p-3.5 text-xs space-y-1 tabular-nums">
+                <div className="flex items-center justify-between">
+                  <strong className="text-[#1d1d1f]">Shock Result: {lastShockDelta.scenario.label}</strong>
+                  <span className="font-semibold text-[#0071e3]">
+                    Forecast: {lastShockDelta.priorProb !== null ? `${(lastShockDelta.priorProb * 100).toFixed(1)}%` : '—'} →{' '}
+                    {lastShockDelta.afterProb !== null ? `${(lastShockDelta.afterProb * 100).toFixed(1)}%` : 'Withheld'}
+                  </span>
+                </div>
+                {lastShockDelta.rejected?.map((r) => (
+                  <p key={r} className="text-[#dc2626]">• {r}</p>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
+      </details>
+    </ReportSection>
+  );
+
+  const renderSection09 = () => (
+    <ReportSection
+      id="sec-invalidation"
+      number="09"
+      title="What Would Change Our Mind?"
+      proSubtitle="Measurable Invalidation Conditions & Thesis Flip Triggers"
+      plainSummary="Good research states upfront what exact numbers or events would prove it wrong. If any trigger below happens, our stance and paper allocation automatically update."
+    >
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+        {invalidationTriggers.length > 0 ? (
+          invalidationTriggers.map((item) => (
+            <div key={item.id} className="rounded-2xl border border-black/[0.07] bg-[#fafafa] p-4 space-y-1.5">
+              <span className="font-semibold text-[#0071e3] flex items-center gap-1.5">
+                <Compass className="w-3.5 h-3.5" />
+                {item.category}
+              </span>
+              <p className="text-sm font-semibold text-[#1d1d1f] tabular-nums">{item.trigger}</p>
+              <p className="text-[#6e6e73] leading-relaxed">{item.meaning}</p>
+            </div>
+          ))
+        ) : (
+          <p className="text-[#6e6e73]">Run the AI research pipeline to compute exact price, volatility stop, and thesis invalidation thresholds for {symbol}.</p>
+        )}
       </div>
 
-      {/* 7. GUARDRAILS & EDUCATION DISCLAIMER */}
-      <div className="rounded-2xl bg-white p-5 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#6e6e73]">
+      <div className="rounded-2xl bg-[#f5f5f7] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#6e6e73]">
         <span>
           <strong className="text-[#1d1d1f]">Research & Educational Simulation Only:</strong> Paper portfolio only—no real orders, no broker keys, no promised returns, not SEBI investment advice.
         </span>
@@ -1291,6 +1316,216 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           </button>
         </div>
       </div>
+    </ReportSection>
+  );
+
+  return (
+    <div className="space-y-5">
+      {/* TOP BAR: CLEAN WATCHLIST + SEARCH + GLOSSARY */}
+      <div className="rounded-2xl bg-white px-4 py-3 border border-black/[0.06] space-y-2.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
+            {QUICK_SYMBOLS.map((sym) => (
+              <button
+                key={sym}
+                type="button"
+                onClick={() => setSymbol(sym)}
+                className={cn(
+                  'h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums transition-colors border',
+                  symbol === sym
+                    ? 'bg-[#1d1d1f] text-white border-[#1d1d1f] font-semibold'
+                    : 'bg-[#f5f5f7] text-[#52525b] border-transparent hover:bg-[#e8e8ed] hover:text-[#1d1d1f]'
+                )}
+              >
+                {sym}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
+            <form onSubmit={handleCustomSearchSubmit} className="flex items-center gap-2 flex-1 lg:w-72">
+              <SymbolSearchInput
+                value={searchInput}
+                onChange={setSearchInput}
+                onSelectInstrument={(inst) => {
+                  setSymbol(inst.symbol);
+                  setSearchInput('');
+                }}
+                placeholder="Search NSE stock (TCS, HDFC, Trent)…"
+                className="flex-1"
+              />
+              <Button type="submit" variant="outline" size="sm" className="shrink-0">
+                Load
+              </Button>
+            </form>
+            <Button type="button" variant="outline" size="sm" onClick={() => setGlossaryOpen(true)}>
+              <BookOpen className="w-3.5 h-3.5 text-[#0071e3]" />
+              Glossary (17)
+            </Button>
+          </div>
+        </div>
+
+        {overview?.resolutionNote && (
+          <div className="rounded-xl bg-[#0071e3]/8 px-3.5 py-2 text-xs text-[#0071e3] font-medium">
+            {overview.resolutionNote}
+          </div>
+        )}
+      </div>
+
+      {/* LIVE 11-STAGE PROGRESS BAR (ONLY WHILE RUNNING OR FAILED) */}
+      {(isRunning || runStatus?.status === 'failed') && (
+        <div className="rounded-2xl bg-white border border-black/[0.06] p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs gap-3">
+            <span className="font-semibold text-[#1d1d1f] flex items-center gap-2">
+              {runStatus.status === 'failed' ? (
+                <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-[#0071e3] animate-pulse shrink-0" />
+              )}
+              <span className="truncate">{runStatus.message}</span>
+            </span>
+            <span className="text-[#86868b] tabular-nums shrink-0">{activeRunId || ''}</span>
+          </div>
+          <div className="grid grid-cols-4 sm:grid-cols-11 gap-1.5">
+            {STAGE_ORDER.map((st, idx) => {
+              const stObj = (runDetail?.stages || []).find((s) => s.stage === st);
+              const done = stObj?.status === 'completed' || (runStatus.status === 'running' && idx < stageIdx);
+              const failed = stObj?.status === 'failed' || (runStatus.status === 'failed' && st === runStatus.stage);
+              const active = runStatus.status === 'running' && idx === stageIdx;
+              return (
+                <div key={st} className="space-y-1">
+                  <div
+                    className={cn(
+                      'h-1.5 rounded-full transition-all',
+                      failed ? 'bg-[#dc2626]' : done ? 'bg-[#16a34a]' : active ? 'bg-[#0071e3]' : 'bg-[#e8e8ed]'
+                    )}
+                  />
+                  <span className="block text-[9px] text-center text-[#86868b] truncate">
+                    {st.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {partialFailures.length > 0 && (
+        <div className="rounded-2xl bg-[#d97706]/10 px-4 py-3 text-xs text-[#92400e] flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#d97706]" />
+          <div>
+            <strong>Partial Run Disclosure:</strong> {partialFailures.length} non-blocking agent(s) returned errors ({partialFailures.map((f) => f.agent).join(', ')}). Outputs were marked failed honestly—never fabricated.
+          </div>
+        </div>
+      )}
+
+      {/* ABOVE THE FOLD: GROWW / SCREENER HERO STOCK TERMINAL */}
+      <HeroStockTerminal
+        symbol={symbol}
+        instrument={overview?.instrument}
+        quote={quote}
+        bench={bench}
+        analytics={analytics}
+        forecast={forecast}
+        decisionCard={decisionCard}
+        overviewLoading={overviewLoading}
+        isRunning={isRunning}
+        runStatus={runStatus}
+        runDetail={runDetail}
+        acknowledgeStale={acknowledgeStale}
+        onToggleAcknowledgeStale={setAcknowledgeStale}
+        onRunPipeline={() => handleRunPipeline(symbol, null)}
+        onResumeRun={handleResumeRun}
+        summaryLang={summaryLang}
+        onChangeSummaryLang={setSummaryLang}
+        speaking={speaking}
+        onSpeakSummary={handleSpeakSummary}
+        onInspectMetric={handleInspectMetric}
+      />
+
+      {/* SCREENER-STYLE PROGRESSIVE DISCLOSURE TABS */}
+      <div
+        role="tablist"
+        aria-label="Stock research sections"
+        className="rounded-2xl bg-white border border-black/[0.06] p-1.5 flex items-center gap-1 overflow-x-auto"
+      >
+        {SCREENER_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={cn(
+              'h-9 px-4 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors',
+              activeTab === tab.id
+                ? 'bg-[#1d1d1f] text-white font-semibold'
+                : 'text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#f5f5f7]'
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* TABBED CONTENT */}
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          {renderSection02()}
+          {renderSection09()}
+        </div>
+      )}
+
+      {activeTab === 'financials' && <div className="space-y-6">{renderSection03()}</div>}
+
+      {activeTab === 'technicals' && <div className="space-y-6">{renderSection04()}</div>}
+
+      {activeTab === 'debate' && (
+        <div className="space-y-6">
+          {renderSection05()}
+          {analystReports.length > 0 && (
+            <div className="rounded-3xl bg-white border border-black/[0.06] p-6 sm:p-7">
+              {renderAnalystCards()}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'risk_evidence' && (
+        <div className="space-y-6">
+          {renderSection06()}
+          {renderSection07()}
+          {renderSection08()}
+        </div>
+      )}
+
+      {activeTab === 'full_report' && (
+        <div className="space-y-6">
+          <nav
+            aria-label="Full report reading order"
+            className="rounded-2xl bg-white border border-black/[0.06] px-4 py-2.5 flex items-center gap-1.5 overflow-x-auto"
+          >
+            {navSections.map((sec) => (
+              <a
+                key={sec.id}
+                href={`#${sec.id}`}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] whitespace-nowrap shrink-0 transition-colors"
+              >
+                {sec.label}
+              </a>
+            ))}
+          </nav>
+          {renderSection01()}
+          {renderSection02()}
+          {renderSection03()}
+          {renderSection04()}
+          {renderSection05()}
+          {renderSection06()}
+          {renderSection07()}
+          {renderSection08()}
+          {renderSection09()}
+        </div>
+      )}
 
       {/* Source Citation Inspector Modal */}
       <Modal
@@ -1362,6 +1597,9 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           )}
         </div>
       </Modal>
+
+      {/* Financial Glossary Modal (17 Terms) */}
+      <GlossaryModal open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
     </div>
   );
 }
