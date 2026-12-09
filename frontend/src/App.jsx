@@ -7,6 +7,7 @@ import { AuthCardContent, AuthModal, InlineWorkspaceGate } from '@/components/Au
 import ScrollStoryShowcase from '@/components/ScrollStoryShowcase';
 import { ImportReviewModal, LegalModal, LogTradeModal, TradeInspectorDrawer } from '@/components/TradeOverlays';
 import { AiAnalyzerView, AlertsView, JournalView, OverviewView, SettingsView } from '@/components/WorkspaceViews';
+import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { Button } from '@/components/ui/button';
 import { getStoredToken, pulseApi, setStoredToken } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -225,7 +226,7 @@ function PulseAppShell() {
       {/* TOP STICKY 3-ZONE FROSTED NAVBAR */}
       <header className="sticky top-0 z-40 border-b border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
         <div className="mx-auto max-w-[1280px] h-14 px-6 lg:px-10 flex items-center justify-between gap-4">
-          {/* Left: lowercase wordmark */}
+          {/* Left: sculpted wordmark */}
           <button
             type="button"
             onClick={() => {
@@ -233,9 +234,10 @@ function PulseAppShell() {
               navigate('/');
               window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
             }}
-            className="text-lg font-semibold tracking-[-0.03em] text-[#1d1d1f] whitespace-nowrap cursor-pointer"
+            aria-label="pulse intraday home"
+            className="group inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
           >
-            pulse intraday
+            <BrandWordmark size="md" />
           </button>
 
           {/* Center: 5 clean single-line text links */}
@@ -449,7 +451,7 @@ function PulseAppShell() {
       <footer className="border-t border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
         <div className="mx-auto max-w-[1280px] px-6 py-8 lg:px-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm font-semibold tracking-[-0.03em] text-[#1d1d1f]">pulse intraday</span>
+            <BrandWordmark size="sm" />
             <span className="text-xs text-[#86868b]">Minimalist Indian equities journal & live NSE workspace</span>
           </div>
           <div className="flex flex-wrap items-center gap-5 text-xs text-[#6e6e73]">
