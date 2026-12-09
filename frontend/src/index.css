@@ -2,7 +2,6 @@
 
 @theme inline {
   --font-sans: "Plus Jakarta Sans Variable", -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
-  --font-brand: "Syne Variable", "Plus Jakarta Sans Variable", system-ui, sans-serif;
   --color-canvas: #f5f5f7;
   --color-surface: #ffffff;
   --color-ink: #1d1d1f;
@@ -32,29 +31,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-.brand-wordmark {
-  font-family: var(--font-brand);
-  letter-spacing: -0.045em;
-  line-height: 1;
+.reveal-block {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition:
+    opacity 540ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 620ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
 }
 
-.brand-wordmark-pulse {
-  font-weight: 800;
-  color: #1d1d1f;
-}
-
-.brand-wordmark-intraday {
-  display: inline-block;
-  font-weight: 500;
-  color: #0071e3;
-  letter-spacing: -0.025em;
-  transform: skewX(-9deg);
-  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
-}
-
-.group:hover .brand-wordmark-intraday {
-  transform: skewX(-11deg) translateX(1px);
-  color: #005bb8;
+.reveal-block[data-visible="true"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
 }
 
 .no-scrollbar::-webkit-scrollbar {

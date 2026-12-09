@@ -10,6 +10,7 @@ export function SymbolSearchInput({
   onSelectInstrument,
   placeholder = 'Search any NSE stock or company (e.g., Infosys, Trent, HDFC, ETERNAL)…',
   required = false,
+  dark = false,
   className,
 }) {
   const [open, setOpen] = useState(false);
@@ -47,7 +48,7 @@ export function SymbolSearchInput({
   return (
     <div ref={containerRef} className={cn('relative', className)}>
       <div className="relative">
-        <Search className="w-3.5 h-3.5 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className={cn('w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none', dark ? 'text-[#8e8e93]' : 'text-[#86868b]')} />
         <Input
           required={required}
           placeholder={placeholder}
@@ -57,14 +58,24 @@ export function SymbolSearchInput({
             onChange(e.target.value.toUpperCase());
             setOpen(true);
           }}
-          className="pl-9"
+          className={cn(
+            'pl-9',
+            dark && 'bg-white/[0.06] border-white/15 text-white placeholder:text-[#8e8e93] focus:bg-white/[0.10] focus-visible:border-[#2997ff]'
+          )}
         />
       </div>
 
       {open && (searching || results.length > 0) && (
-        <div className="absolute left-0 right-0 top-11 z-30 rounded-2xl bg-white border border-black/[0.08] shadow-xl max-h-64 overflow-y-auto p-1.5">
+        <div
+          className={cn(
+            'absolute left-0 right-0 top-11 z-30 rounded-2xl shadow-xl max-h-64 overflow-y-auto p-1.5 border',
+            dark ? 'bg-[#121218] border-white/15 text-white' : 'bg-white border-black/[0.08] text-[#1d1d1f]'
+          )}
+        >
           {searching && results.length === 0 ? (
-            <p className="px-3 py-2.5 text-xs text-[#86868b]">Searching NSE equities…</p>
+            <p className={cn('px-3 py-2.5 text-xs', dark ? 'text-[#8e8e93]' : 'text-[#86868b]')}>
+              Searching NSE equities…
+            </p>
           ) : (
             results.slice(0, 12).map((inst) => (
               <button
@@ -75,18 +86,25 @@ export function SymbolSearchInput({
                   onSelectInstrument?.(inst);
                   setOpen(false);
                 }}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#f5f5f7] flex items-center justify-between gap-2 text-xs cursor-pointer"
+                className={cn(
+                  'w-full text-left px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-xs cursor-pointer',
+                  dark ? 'hover:bg-white/[0.08]' : 'hover:bg-[#f5f5f7]'
+                )}
               >
                 <div className="min-w-0">
-                  <span className="font-semibold text-[#1d1d1f] tabular-nums">{inst.symbol}</span>
+                  <span className={cn('font-semibold tabular-nums', dark ? 'text-white' : 'text-[#1d1d1f]')}>
+                    {inst.symbol}
+                  </span>
                   {inst.aliasMatchedFrom && (
-                    <span className="ml-1.5 text-[10px] text-[#0071e3]">
+                    <span className="ml-1.5 text-[10px] text-[#2997ff]">
                       (from {inst.aliasMatchedFrom})
                     </span>
                   )}
-                  <span className="block text-[11px] text-[#6e6e73] truncate">{inst.company_name}</span>
+                  <span className={cn('block text-[11px] truncate', dark ? 'text-[#a1a1a6]' : 'text-[#6e6e73]')}>
+                    {inst.company_name}
+                  </span>
                 </div>
-                <span className="text-[10px] text-[#86868b] shrink-0">{inst.sector || 'NSE'}</span>
+                <span className="text-[10px] text-[#8e8e93] shrink-0">{inst.sector || 'NSE'}</span>
               </button>
             ))
           )}

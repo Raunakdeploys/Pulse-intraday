@@ -329,7 +329,7 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
 
 export function InlineWorkspaceGate({ onAuthenticated }) {
   return (
-    <section id="workspace-gate" className="bg-transparent pb-24">
+    <section id="workspace-gate" className="scroll-mt-16 bg-transparent pb-24">
       <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
         <div className="border-t border-black/[0.08] pt-16 sm:pt-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-4">
