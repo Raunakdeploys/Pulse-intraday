@@ -241,6 +241,43 @@ export function initDatabase(dbPath = process.env.SQLITE_DB_PATH || DEFAULT_DB_P
     CREATE INDEX IF NOT EXISTS idx_audit_run_time ON audit_events(run_id, created_at ASC);
   `);
 
+  const ensureColumn = (table, column, definition) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    if (!cols.includes(column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+    }
+  };
+
+  // v2.0 TradingAgents-inspired schema extensions (reusing existing tables)
+  ensureColumn('analysis_runs', 'stages_json', 'TEXT');
+  ensureColumn('analysis_runs', 'evidence_packet_json', 'TEXT');
+  ensureColumn('analysis_runs', 'evidence_packet_hash', 'TEXT');
+  ensureColumn('analysis_runs', 'debate_json', 'TEXT');
+  ensureColumn('analysis_runs', 'parent_run_id', 'TEXT');
+  ensureColumn('analysis_runs', 'is_partial', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('analysis_runs', 'partial_failures_json', 'TEXT');
+
+  ensureColumn('agent_reports', 'role_group', "TEXT NOT NULL DEFAULT 'analyst'");
+  ensureColumn('agent_reports', 'supporting_arguments_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('agent_reports', 'assumptions_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('agent_reports', 'invalidation_conditions_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('agent_reports', 'latency_ms', 'INTEGER');
+  ensureColumn('agent_reports', 'token_usage_json', 'TEXT');
+  ensureColumn('agent_reports', 'model_provider', 'TEXT');
+  ensureColumn('agent_reports', 'model_name', 'TEXT');
+  ensureColumn('agent_reports', 'prompt_version', 'TEXT');
+  ensureColumn('agent_reports', 'created_at', 'TEXT');
+
+  ensureColumn('forecasts', 'evidence_packet_hash', 'TEXT');
+  ensureColumn('forecasts', 'revision_reason', 'TEXT');
+  ensureColumn('forecasts', 'resolved_at', 'TEXT');
+  ensureColumn('forecasts', 'outcome_notes', 'TEXT');
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_runs_parent ON analysis_runs(parent_run_id);
+    CREATE INDEX IF NOT EXISTS idx_forecasts_status_time ON forecasts(status, committed_at DESC);
+  `);
+
   const now = new Date().toISOString();
   const upsertInst = db.prepare(`
     INSERT INTO instruments (id, symbol, company_name, exchange, sector, instrument_key, active, created_at)

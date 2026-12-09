@@ -1,9 +1,11 @@
 import express from 'express';
 import { createId, ensureInstrument, logAuditEvent } from '../db/database.js';
 import { persistMarketObservation } from '../providers/marketData.js';
+import { getDecisionMemory } from '../services/decisionMemory.js';
+import { getAggregateForecastEvaluation } from '../services/evaluation.js';
 import { formatEvidenceRow, gatherSymbolEvidence, ingestUserSubmittedEvidence } from '../services/evidence.js';
 import { getForecastHistoryForSymbol } from '../services/forecastLedger.js';
-import { runEmitter, startAnalysisRun } from '../services/pipeline.js';
+import { loadRunStages, resumeAnalysisRun, runEmitter, startAnalysisRun } from '../services/pipeline.js';
 import { runPythonScript } from '../services/pythonBridge.js';
 import { prepareShockInput, SHOCK_SCENARIOS } from '../services/shocks.js';
 
@@ -98,7 +100,7 @@ export function createApiRouter({ db, marketAdapter }) {
       }
 
       const runs = db
-        .prepare('SELECT id, symbol, started_at, completed_at, status, current_stage, trigger_type, model_name, error FROM analysis_runs WHERE symbol = ? ORDER BY started_at DESC LIMIT 10')
+        .prepare('SELECT id, symbol, started_at, completed_at, status, current_stage, trigger_type, model_name, is_partial, parent_run_id, evidence_packet_hash, error FROM analysis_runs WHERE symbol = ? ORDER BY started_at DESC LIMIT 10')
         .all(symbol);
 
       const forecastLedger = getForecastHistoryForSymbol(db, symbol);
@@ -124,6 +126,23 @@ export function createApiRouter({ db, marketAdapter }) {
     } catch (err) {
       res.status(502).json({ error: err.message });
     }
+  });
+
+  router.get('/instruments/:symbol/memory', (req, res) => {
+    const symbol = String(req.params.symbol || '').trim().toUpperCase();
+    if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
+      return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+    }
+    const rawLimit = req.query.limit !== undefined ? Number.parseInt(String(req.query.limit), 10) : 5;
+    if (Number.isNaN(rawLimit) || rawLimit < 1 || rawLimit > 10) {
+      return res.status(400).json({ error: 'Query parameter limit must be an integer between 1 and 10.' });
+    }
+    const asOf = req.query.asOf ? String(req.query.asOf) : new Date().toISOString();
+    if (Number.isNaN(Date.parse(asOf))) {
+      return res.status(400).json({ error: 'Invalid asOf timestamp.' });
+    }
+    const memory = getDecisionMemory(db, { symbol, asOf, limit: rawLimit });
+    res.json(memory);
   });
 
   router.get('/feed', (req, res) => {
@@ -224,12 +243,51 @@ export function createApiRouter({ db, marketAdapter }) {
     } catch {
       analytics = null;
     }
+    const stageState = loadRunStages(db, run.id);
     const forecast = db.prepare('SELECT * FROM forecasts WHERE run_id = ?').get(run.id);
+    const { evidence_packet_json: _omitPacket, stages_json: _omitStages, debate_json: _omitDebate, ...safeRun } = run;
     res.json({
-      ...run,
+      ...safeRun,
+      isPartial: Boolean(run.is_partial),
+      partialFailures: stageState?.partialFailures || [],
+      stages: stageState?.orderedStages || [],
+      recoverable: Boolean(stageState?.recoverable),
       analytics,
       forecastId: forecast?.id || null,
     });
+  });
+
+  router.get('/runs/:id/stages', (req, res) => {
+    const stageState = loadRunStages(db, req.params.id);
+    if (!stageState) {
+      return res.status(404).json({ error: 'Analysis run not found.' });
+    }
+    res.json({
+      runId: stageState.runId,
+      status: stageState.status,
+      currentStage: stageState.currentStage,
+      error: stageState.error,
+      isPartial: stageState.isPartial,
+      partialFailures: stageState.partialFailures,
+      parentRunId: stageState.parentRunId,
+      evidencePacketHash: stageState.evidencePacketHash,
+      hasCommittedForecast: stageState.hasCommittedForecast,
+      recoverable: stageState.recoverable,
+      stages: stageState.orderedStages,
+    });
+  });
+
+  router.post('/runs/:id/resume', rateLimitRuns, async (req, res) => {
+    try {
+      const { acknowledgeStale = false } = req.body || {};
+      const result = await resumeAnalysisRun(db, marketAdapter, req.params.id, {
+        acknowledgeStale: Boolean(acknowledgeStale),
+      });
+      const statusCode = result.alreadyRunning ? 409 : 202;
+      res.status(statusCode).json(result);
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
   });
 
   router.get('/runs/:id/events', (req, res) => {
@@ -300,13 +358,62 @@ export function createApiRouter({ db, marketAdapter }) {
     const rows = db.prepare('SELECT * FROM agent_reports WHERE run_id = ?').all(run.id);
     const reports = rows.map((r) => ({
       ...r,
+      role_group: r.role_group || 'analyst',
       claims: JSON.parse(r.claims_json || '[]'),
       evidence_ids: JSON.parse(r.evidence_ids_json || '[]'),
+      supporting_arguments: JSON.parse(r.supporting_arguments_json || '[]'),
       counterarguments: JSON.parse(r.counterarguments_json || '[]'),
       missing_evidence: JSON.parse(r.missing_evidence_json || '[]'),
+      assumptions: JSON.parse(r.assumptions_json || '[]'),
+      invalidation_conditions: JSON.parse(r.invalidation_conditions_json || '[]'),
+      limitations: JSON.parse(r.limitations_json || '[]'),
       raw_valid: Boolean(r.raw_valid),
     }));
-    res.json({ runId: run.id, symbol: run.symbol, reports });
+
+    let debate = null;
+    try {
+      debate = run.debate_json ? JSON.parse(run.debate_json) : null;
+    } catch {
+      debate = null;
+    }
+
+    let partialFailures = [];
+    try {
+      partialFailures = run.partial_failures_json ? JSON.parse(run.partial_failures_json) : [];
+    } catch {
+      partialFailures = [];
+    }
+
+    const forecast = db.prepare('SELECT judge_reasoning_json FROM forecasts WHERE run_id = ?').get(run.id);
+    let judgeReasoning = null;
+    try {
+      judgeReasoning = forecast?.judge_reasoning_json ? JSON.parse(forecast.judge_reasoning_json) : null;
+    } catch {
+      judgeReasoning = null;
+    }
+
+    res.json({
+      runId: run.id,
+      symbol: run.symbol,
+      evidencePacketHash: run.evidence_packet_hash || null,
+      isPartial: Boolean(run.is_partial),
+      partialFailures,
+      reports,
+      analystReports: reports.filter((r) => r.role_group === 'analyst'),
+      bullReport: reports.find((r) => r.agent_name === 'bull_researcher') || null,
+      bearReport: reports.find((r) => r.agent_name === 'bear_researcher') || null,
+      debate,
+      judgeReasoning,
+    });
+  });
+
+  router.get('/forecasts/evaluation', (req, res) => {
+    const asOf = req.query.asOf ? String(req.query.asOf) : null;
+    if (asOf && Number.isNaN(Date.parse(asOf))) {
+      return res.status(400).json({ error: 'Invalid asOf timestamp.' });
+    }
+    const evaluation = getAggregateForecastEvaluation(db, { asOf });
+    res.json(evaluation);
   });
 
   router.get('/runs/:id/forecast', (req, res) => {
