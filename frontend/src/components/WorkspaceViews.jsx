@@ -18,6 +18,7 @@ import { Input, Select } from '@/components/ui/input';
 import { DualLayerBox, GlossaryTerm } from '@/components/ui/MetricExplainer';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import ResearchDeskHub from '@/components/ResearchDeskHub';
+import { ActionAndScenariosInfographic, EpistemicBadge } from '@/components/ResearchInfographics';
 import StockCompareView from '@/components/StockCompareView';
 import { pulseApi, getStoredToken } from '@/lib/api';
 import { cn, formatIndex, formatInr, formatSignedPct } from '@/lib/utils';
@@ -894,17 +895,42 @@ export function AiAnalyzerView({ seedTrade }) {
                   </p>
 
                   {report.qualityGate && (
-                    <div className="rounded-2xl bg-[#f5f5f7] border border-black/[0.05] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#424245]">
-                      <span>
-                        <strong className="text-[#1d1d1f]">Quality Gate:</strong>{' '}
-                        {report.qualityGate.sectorFramework?.label || 'General Equity'} framework ·{' '}
-                        {report.qualityGate.newsAudit?.verifiedCount ?? 0} verified / {report.qualityGate.newsAudit?.quarantinedCount ?? 0} quarantined news
-                      </span>
-                      <span className="text-[11px] font-semibold text-[#16a34a]">
-                        9/9 False-Reasoning Checks Active
-                        {report.qualityGate.falseReasoningFixesCount > 0 && ` (${report.qualityGate.falseReasoningFixesCount} sanitized)`}
-                      </span>
+                    <div className="rounded-2xl bg-[#f5f5f7] border border-black/[0.05] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#424245]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="text-[#1d1d1f]">Quality Gate:</strong>
+                        {report.qualityGate.scorecard && (
+                          <span
+                            className={cn(
+                              'px-2 py-0.5 rounded-md font-bold tabular-nums',
+                              report.qualityGate.scorecard.totalScore >= 90
+                                ? 'bg-[#16a34a]/12 text-[#16a34a]'
+                                : 'bg-[#0071e3]/12 text-[#0071e3]'
+                            )}
+                          >
+                            {report.qualityGate.scorecard.totalScore}/100
+                          </span>
+                        )}
+                        <span>
+                          {report.qualityGate.sectorFramework?.label || 'General Equity'} framework ·{' '}
+                          {report.qualityGate.newsAudit?.verifiedCount ?? 0} verified / {report.qualityGate.newsAudit?.quarantinedCount ?? 0} quarantined news
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <EpistemicBadge label={report.qualityGate.scorecard?.criticalFailureOverride ? 'CONTESTED' : 'VERIFIED'} />
+                        <span className="text-[11px] font-semibold text-[#16a34a]">
+                          False-Reasoning Guardrails Active
+                          {report.qualityGate.falseReasoningFixesCount > 0 && ` (${report.qualityGate.falseReasoningFixesCount} sanitized)`}
+                        </span>
+                      </div>
                     </div>
+                  )}
+
+                  {report.actionSummary && (
+                    <ActionAndScenariosInfographic
+                      symbol={report.symbol}
+                      quote={report.quote}
+                      actionSummary={report.actionSummary}
+                    />
                   )}
 
                   {report.tradeReport && (

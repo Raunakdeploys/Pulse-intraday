@@ -4,7 +4,9 @@ import { initDatabase, ensureInstrument } from '../server/db/database.js';
 import { upsertEvidenceItem } from '../server/services/evidence.js';
 import { startAnalysisRun } from '../server/services/pipeline.js';
 import { computeQuantAnalyticsFallback } from '../server/services/quantFallback.js';
+import { buildDecisionCard } from '../server/services/decisionWorkflow.js';
 import {
+  buildActionableDecisionSummary,
   buildCanonicalReasoningChains,
   buildForecastControlSummary,
   buildSectorFundamentalAudit,
@@ -322,10 +324,10 @@ test('Bounded 2-cycle auto-repair loop fixes judge defects and persists QUALITY_
     if (systemInstruction.includes('ONE permitted rebuttal')) {
       return { text: JSON.stringify({ targetOpposingClaim: 'Margins', response: 'Supported by filing.', evidenceIds: [ev.id], concessions: ['Multiples unavailable.'] }) };
     }
-    if (systemInstruction.includes('Debate Moderator')) {
+    if (systemInstruction.includes('You are the Debate Moderator')) {
       return { text: JSON.stringify({ strongestBullArgument: 'Strong TCV', strongestBearArgument: 'Missing ratios', disputedClaims: [], unsupportedClaims: [], moderatorSummary: 'Balanced debate.', confidenceImpact: 'Moderate' }) };
     }
-    if (systemInstruction.includes('Senior Research Judge')) {
+    if (systemInstruction.includes('You are the Research Judge')) {
       return {
         text: JSON.stringify({
           stance: 'bullish',
@@ -391,6 +393,57 @@ test('Bounded 2-cycle auto-repair loop fixes judge defects and persists QUALITY_
   assert.ok(jr.qualityGate.finalScore >= 90, `Expected high-quality scripted run >=90, got ${jr.qualityGate.finalScore}`);
   assert.equal(jr.qualityGate.band, 'EXCELLENT');
 
+  // Verify exact 20/20/20/20/10/10 rubric weights sum to 100
+  const bd = jr.qualityGate.breakdown;
+  assert.equal(bd.marketDataAccuracy.max, 20);
+  assert.equal(bd.evidenceCitationIntegrity.max, 20);
+  assert.equal(bd.financialReasoningQuality.max, 20);
+  assert.equal(bd.manipulationResistance.max, 20);
+  assert.equal(bd.forecastIntegrity.max, 10);
+  assert.equal(bd.explainabilityClarity.max, 10);
+  const totalMax = Object.values(bd).reduce((acc, item) => acc + item.max, 0);
+  assert.equal(totalMax, 100);
+
+  const card = buildDecisionCard(db, runResult.runId);
+  assert.ok(card.actionSummary, 'decisionCard must include actionSummary');
+  assert.equal(card.actionSummary.yesNoDecision.verdict, 'YES');
+  assert.ok(card.actionSummary.yesNoDecision.whenToBuy.length >= 2);
+  assert.ok(card.actionSummary.yesNoDecision.whenToHoldOrExit.length >= 2);
+  assert.equal(card.actionSummary.algorithmsUsed.length, 6);
+  assert.ok(/never a guaranteed return/i.test(card.actionSummary.expected4WeekScenarios.disclosure));
+
   const auditEv = db.prepare("SELECT * FROM audit_events WHERE run_id = ? AND event_type = 'QUALITY_GATE_AUDITED'").get(runResult.runId);
   assert.ok(auditEv, 'Expected QUALITY_GATE_AUDITED audit event');
 });
+
+test('buildActionableDecisionSummary produces YES/HOLD/NO verdicts, verified peaks without inventing missing data, and 6 quant algorithms', () => {
+  const analytics = computeQuantAnalyticsFallback({
+    symbol: 'INFY',
+    stock_bars: makeMockBars(1800, 45),
+    benchmark_bars: makeMockBars(24000, 45),
+  });
+
+  const yesRes = buildActionableDecisionSummary({
+    symbol: 'INFY',
+    quote: { lastPrice: 1850, fiftyTwoWeekHigh: 1995, fiftyTwoWeekLow: 1410 },
+    analytics,
+    forecast: { probability_outperform: 0.62 },
+    judge: { stance: 'bullish', accepted_arguments: ['20D trend holds above SMA-20'] },
+    riskResult: { allocationDecision: { allocatedQuantity: 25 } },
+  });
+  assert.equal(yesRes.yesNoDecision.verdict, 'YES');
+  assert.equal(yesRes.highestPeak.fiftyTwoWeekHigh, 1995);
+  assert.ok(yesRes.highestPeak.pctFromPeak < 0);
+  assert.equal(yesRes.algorithmsUsed.length, 6);
+
+  const withheldRes = buildActionableDecisionSummary({
+    symbol: 'MISSING',
+    quote: { lastPrice: null },
+    analytics: { dataSufficient: false, metrics: {} },
+    forecast: { probability_outperform: null },
+    judge: { stance: 'insufficient_evidence' },
+  });
+  assert.equal(withheldRes.yesNoDecision.verdict, 'NO');
+  assert.equal(withheldRes.highestPeak.observedPeak, null, 'Must never invent highest peak when prices are missing');
+});
+

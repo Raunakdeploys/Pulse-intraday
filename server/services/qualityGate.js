@@ -584,7 +584,300 @@ export function buildForecastControlSummary({ evidencePacket, judge, decisionMem
 }
 
 /**
+ * Builds deterministic YES / HOLD / NO action rules, When-to-Buy / Hold-or-Exit triggers,
+ * verified Highest Peak levels, volatility-derived Expected 4-Week Scenarios (never promised returns),
+ * evidence-grounded Pros & Cons, unresolved disagreements, and live Quant Algorithms ledger.
+ */
+export function buildActionableDecisionSummary({
+  symbol = 'STOCK',
+  quote = null,
+  analytics = null,
+  forecast = null,
+  judge = null,
+  riskResult = null,
+  sectorAudit = null,
+  newsAudit = null,
+  bullReport = null,
+  bearReport = null,
+  debateRecord = null,
+  upsideScenario = null,
+  downsideScenario = null,
+} = {}) {
+  const m = analytics?.metrics || {};
+  const sr = analytics?.supportResistance || {};
+  const lastPrice = typeof quote?.lastPrice === 'number' && Number.isFinite(quote.lastPrice) ? quote.lastPrice : null;
+  const prob =
+    forecast?.probability_outperform ??
+    judge?.probability_outperform ??
+    null;
+  const probPct = typeof prob === 'number' && Number.isFinite(prob) ? Number((prob * 100).toFixed(1)) : null;
+  const stance = String(judge?.stance || forecast?.judge_reasoning?.stance || 'neutral').toLowerCase();
+
+  const sma20 = m.sma20?.sufficient ? m.sma20.value.sma : typeof m.sma20 === 'number' ? m.sma20 : null;
+  const sma50 = m.sma50?.sufficient ? m.sma50.value.sma : typeof m.sma50 === 'number' ? m.sma50 : null;
+  const ema20 = m.ema20?.sufficient ? m.ema20.value.ema : null;
+  const rsi14 = unwrapMetric(m.rsi14);
+  const macdVal = m.macd?.sufficient ? m.macd.value : null;
+  const volRatio = m.volumeVs20d?.sufficient ? m.volumeVs20d.value.ratio : null;
+  const varCvar = m.varCvar?.sufficient ? m.varCvar.value : null;
+  const beta = unwrapMetric(m.betaVsNifty50);
+  const annVol20 = m.volatility20d?.sufficient
+    ? Number((m.volatility20d.value * 100).toFixed(1))
+    : m.annualizedVolatility20dPct ?? null;
+  const excess20 = m.benchmarkRelative20d?.sufficient
+    ? Number((m.benchmarkRelative20d.value.excessReturn20d * 100).toFixed(2))
+    : m.excessReturnVsNifty20dPct ?? null;
+
+  const dailyVol =
+    typeof analytics?.dailyVol20d === 'number' && analytics.dailyVol20d > 0
+      ? analytics.dailyVol20d
+      : null;
+  const stopPct = dailyVol ? Math.min(0.08, Math.max(0.03, 2 * dailyVol)) : 0.05;
+  const horizonSigma = dailyVol ? dailyVol * Math.sqrt(20) : 0.09;
+  const upsidePct = upsideScenario?.illustrativeHorizonBandPct
+    ? upsideScenario.illustrativeHorizonBandPct / 100
+    : Math.min(0.25, Math.max(0.04, horizonSigma * 1.1));
+  const downsidePct = downsideScenario?.volatilityStopPct
+    ? downsideScenario.volatilityStopPct / 100
+    : stopPct;
+
+  const round2 = (n) => (typeof n === 'number' && Number.isFinite(n) ? Number(n.toFixed(2)) : null);
+
+  // 1. Highest Peak (Strictly observed from NSE quote & bars; null if absent)
+  const high52 = typeof quote?.fiftyTwoWeekHigh === 'number' && Number.isFinite(quote.fiftyTwoWeekHigh) ? quote.fiftyTwoWeekHigh : null;
+  const low52 = typeof quote?.fiftyTwoWeekLow === 'number' && Number.isFinite(quote.fiftyTwoWeekLow) ? quote.fiftyTwoWeekLow : null;
+  const swing60High = typeof sr.resistance60d === 'number' ? sr.resistance60d : null;
+  const swing20High = typeof sr.resistance20d === 'number' ? sr.resistance20d : null;
+  const sessionHigh = typeof quote?.high === 'number' && Number.isFinite(quote.high) ? quote.high : null;
+  const observedPeak = high52 ?? swing60High ?? swing20High ?? sessionHigh ?? null;
+  const pctFrom52wHigh =
+    lastPrice !== null && high52 !== null && high52 > 0
+      ? round2(((lastPrice - high52) / high52) * 100)
+      : lastPrice !== null && observedPeak !== null && observedPeak > 0
+        ? round2(((lastPrice - observedPeak) / observedPeak) * 100)
+        : null;
+
+  const highestPeak = {
+    fiftyTwoWeekHigh: high52,
+    fiftyTwoWeekLow: low52,
+    swing60dHigh: swing60High,
+    swing20dHigh: swing20High,
+    sessionHigh,
+    observedPeak,
+    pctFromPeak: pctFrom52wHigh,
+    peakSourceLabel: high52 ? '52-Week High (NSE)' : swing60High ? '60-Session Swing High' : 'Observed High',
+  };
+
+  // 2. Binary YES / HOLD / NO Decision + Trigger Rules
+  const allocatedQty = riskResult?.allocationDecision?.allocatedQuantity ?? null;
+  let verdict = 'HOLD';
+  let badge = 'HOLD / WAIT IN CASH';
+  let headline = 'Mixed or modest statistical edge — wait for clearer closing confirmation before deploying paper capital.';
+
+  if (lastPrice === null || !analytics?.dataSufficient || probPct === null || stance === 'insufficient_evidence') {
+    verdict = 'NO';
+    badge = 'NO — WITHHELD (INSUFFICIENT DATA)';
+    headline = `Insufficient verified price history or evidence for ${symbol}; directional entry is refused cleanly.`;
+  } else if (stance === 'bearish' || probPct < 48) {
+    verdict = 'NO';
+    badge = 'NO — AVOID PAPER BUY';
+    headline = `Bearish risk-adjusted posture (${probPct}% 4W beat-NIFTY odds); preserve 100% cash instead of forcing an entry.`;
+  } else if ((stance === 'bullish' || probPct >= 55) && probPct >= 52 && (allocatedQty === null || allocatedQty > 0)) {
+    verdict = 'YES';
+    badge = allocatedQty > 0 ? `YES — PAPER BUY (${allocatedQty} qty)` : 'YES — PAPER BUY ELIGIBLE';
+    headline = `Verified trend and ${probPct}% 4-week NIFTY-beating odds clear the 52% statistical gate, capped by strict volatility stop-loss.`;
+  } else if (allocatedQty === 0 && riskResult?.allocationDecision?.reasons?.length) {
+    verdict = 'HOLD';
+    badge = 'HOLD — RISK CAP BLOCKED';
+    headline = riskResult.allocationDecision.reasons[0];
+  }
+
+  const whenToBuy = Array.isArray(judge?.when_to_buy) && judge.when_to_buy.length > 0
+    ? judge.when_to_buy.map(String)
+    : [
+        sma20
+          ? `Wait for 1–2 daily closes holding above SMA-20 (₹${sma20})${sr.resistance20d ? ` or a volume-backed close above 20D resistance ₹${sr.resistance20d}` : ''}.`
+          : 'Confirm sufficient 20+ session OHLCV history and positive NIFTY-relative momentum before entering.',
+        `Require 4-week NIFTY 50 outperformance probability ≥ 52% (currently ${probPct !== null ? `${probPct}%` : 'withheld'}) alongside ≥ 1.2× 20D relative volume.`,
+        rsi14 !== null && rsi14 >= 68
+          ? `RSI-14 is elevated at ${rsi14.toFixed(1)} — prefer pullback toward EMA-20/SMA-20 (₹${ema20 ?? sma20 ?? lastPrice ?? '—'}) rather than chasing stretched candles.`
+          : `Respect volatility-adjusted sizing (≤ 20% single-stock cap, ≤ 1.5% capital risk to hard stop ₹${downsideScenario?.indicativeStopPrice ?? round2((lastPrice || 0) * (1 - stopPct)) ?? '—'}).`,
+      ];
+
+  const whenToHoldOrExit = Array.isArray(judge?.when_to_hold_or_exit) && judge.when_to_hold_or_exit.length > 0
+    ? judge.when_to_hold_or_exit.map(String)
+    : [
+        lastPrice !== null
+          ? `Exit / cut paper long if daily close breaches hard volatility stop ₹${downsideScenario?.indicativeStopPrice ?? round2(lastPrice * (1 - downsidePct))} (-${(downsidePct * 100).toFixed(1)}%).`
+          : 'Enforce a deterministic 2× daily volatility stop-loss between 3% and 8% from entry.',
+        sr.support20d
+          ? `Hold only while 2 consecutive daily closes remain above 20-day structural floor ₹${sr.support20d}; trim if RSI-14 crosses >75 with negative MACD divergence.`
+          : 'Hold only if daily closing trend holds and outperformance probability stays ≥ 50%.',
+        `Exit immediately if verified filings disclose earnings miss, governance shock, or drawdown limit approaches 12%.`,
+      ];
+
+  // 3. Expected 4-Week Statistical Scenarios (Explicitly labelled NOT guaranteed)
+  const expected4WeekScenarios = {
+    horizonSessions: 20,
+    disclosure: 'Volatility-derived statistical scenario range for educational simulation only — never a guaranteed return.',
+    dailyVol20dPct: dailyVol ? round2(dailyVol * 100) : null,
+    horizonSigmaPct: dailyVol ? round2(horizonSigma * 100) : null,
+    outperformProbPct: probPct,
+    bearCase: {
+      label: 'Downside / Stop Scenario',
+      price: downsideScenario?.indicativeStopPrice ?? (lastPrice ? round2(lastPrice * (1 - downsidePct)) : null),
+      pct: -round2(downsidePct * 100),
+      condition: sr.support20d
+        ? `Break below 20D floor ₹${sr.support20d} or ${varCvar ? `95% tail VaR (-${varCvar.var95DailyPct}%/day)` : 'sector risk-off'}.`
+        : 'Broad market sell-off or negative earnings surprise.',
+    },
+    baseCase: {
+      label: 'Base Case Consolidation',
+      lowPrice: lastPrice ? round2(lastPrice * (1 - horizonSigma * 0.4)) : null,
+      highPrice: lastPrice ? round2(lastPrice * (1 + horizonSigma * 0.5)) : null,
+      pctLow: -round2(horizonSigma * 40),
+      pctHigh: round2(horizonSigma * 50),
+      condition: 'Sideways mean-reversion tracks NIFTY 50 without major fundamental catalysts.',
+    },
+    bullCase: {
+      label: 'Upside Scenario Band',
+      price: upsideScenario?.indicativeTargetPrice ?? (lastPrice ? round2(lastPrice * (1 + upsidePct)) : null),
+      pct: round2(upsidePct * 100),
+      condition: high52
+        ? `Sustained closes above resistance towards 52W peak ₹${high52} backed by ≥ 1.2× volume.`
+        : 'Verified filing/earnings beat driving sustained NIFTY 50 outperformance.',
+    },
+  };
+
+  // 4. Evidence-Grounded Pros & Cons
+  const rawPros = Array.isArray(judge?.pros) && judge.pros.length > 0 ? judge.pros.map(String) : [];
+  if (rawPros.length === 0) {
+    if (excess20 !== null && excess20 > 0) {
+      rawPros.push(`Outperformed NIFTY 50 by +${excess20.toFixed(2)} percentage points over 20 aligned sessions.`);
+    }
+    if (lastPrice && sma20 && lastPrice >= sma20) {
+      rawPros.push(`Price (₹${lastPrice}) holds above 20-day moving average (₹${sma20})${sma50 && sma20 >= sma50 ? ' with SMA-20 > SMA-50 alignment' : ''}.`);
+    }
+    if (macdVal && /bullish/i.test(macdVal.trend)) {
+      rawPros.push(`MACD(12,26,9) histogram is positive (+${macdVal.histogram}), supporting short-term trend acceleration.`);
+    }
+    if ((newsAudit?.verifiedPositive || []).length > 0) {
+      rawPros.push(`Verified positive disclosure: "${newsAudit.verifiedPositive[0].title}" (${newsAudit.verifiedPositive[0].publisher}).`);
+    }
+    for (const arg of (judge?.accepted_arguments || []).slice(0, 2)) {
+      if (!rawPros.includes(arg)) rawPros.push(arg);
+    }
+  }
+
+  const rawCons = Array.isArray(judge?.cons) && judge.cons.length > 0 ? judge.cons.map(String) : [];
+  if (rawCons.length === 0) {
+    if (excess20 !== null && excess20 < 0) {
+      rawCons.push(`Trailed NIFTY 50 by ${Math.abs(excess20).toFixed(2)} percentage points over the last 20 sessions.`);
+    }
+    if (rsi14 !== null && rsi14 >= 68) {
+      rawCons.push(`RSI-14 sits elevated at ${rsi14.toFixed(1)} — stretched short-term momentum increases pullback sensitivity.`);
+    } else if (lastPrice && sma20 && lastPrice < sma20) {
+      rawCons.push(`Trading below 20-day moving average (₹${sma20}), signaling near-term overhead supply.`);
+    }
+    if ((sectorAudit?.unavailableFields || []).length > 0) {
+      rawCons.push(`Missing audited fundamentals (${sectorAudit.unavailableFields.slice(0, 4).join(', ')}) remain unverified in this snapshot.`);
+    }
+    if ((newsAudit?.verifiedNegative || []).length > 0) {
+      rawCons.push(`Verified risk item: "${newsAudit.verifiedNegative[0].title}" (${newsAudit.verifiedNegative[0].publisher}).`);
+    }
+    if ((newsAudit?.quarantinedCount || 0) > 0) {
+      rawCons.push(`${newsAudit.quarantinedCount} unverified rumour or injection item(s) detected and quarantined from scoring.`);
+    }
+    if (bearReport?.summary && rawCons.length < 3) {
+      rawCons.push(String(bearReport.summary).slice(0, 180));
+    }
+  }
+
+  // 5. Unresolved Disagreements
+  const unresolvedDisagreements =
+    Array.isArray(judge?.unresolved_disagreements) && judge.unresolved_disagreements.length > 0
+      ? judge.unresolved_disagreements.map(String)
+      : (debateRecord?.disputedClaims || []).map(
+          (d) => `${d.topic}: Bull argues "${d.bullPosition}" vs Bear argues "${d.bearPosition}"`
+        );
+
+  // 6. Real-Time Quant Algorithms Ledger
+  const algorithmsUsed = [
+    {
+      id: 'wilder_rsi',
+      name: 'Wilder RSI-14',
+      formula: '100 − 100 / (1 + AvgGain₁₄ / AvgLoss₁₄)',
+      liveValue: rsi14 !== null ? `${rsi14.toFixed(1)} / 100` : 'UNAVAILABLE',
+      status: rsi14 !== null ? 'CALCULATED' : 'UNAVAILABLE',
+      simpleMeaning: rsi14 === null ? 'Needs 15+ daily bars.' : rsi14 >= 70 ? 'Hot/stretched momentum — avoid chasing.' : rsi14 <= 30 ? 'Oversold zone — watch for stability.' : 'Healthy momentum range without extremes.',
+    },
+    {
+      id: 'macd',
+      name: 'MACD (12, 26, 9)',
+      formula: 'EMA(12) − EMA(26) vs Signal EMA(9)',
+      liveValue: macdVal ? `${macdVal.macdLine} / ${macdVal.signalLine} (${String(macdVal.trend || '').replace(/_/g, ' ')})` : 'UNAVAILABLE',
+      status: macdVal ? 'CALCULATED' : 'UNAVAILABLE',
+      simpleMeaning: macdVal ? (macdVal.histogram >= 0 ? 'Short-term price speed sits above medium-term baseline.' : 'Short-term speed is below signal line.') : 'Needs 35+ daily bars.',
+    },
+    {
+      id: 'moving_averages',
+      name: 'SMA-20 / SMA-50 / EMA-20',
+      formula: 'Arithmetic 20D/50D Mean & Exponential Weight k=2/21',
+      liveValue: sma20 ? `₹${sma20} / ${sma50 ? `₹${sma50}` : '—'} / ${ema20 ? `₹${ema20}` : '—'}` : 'UNAVAILABLE',
+      status: sma20 ? 'CALCULATED' : 'UNAVAILABLE',
+      simpleMeaning: lastPrice && sma20 ? (lastPrice >= sma20 ? 'Current price holds above 1-month average cost.' : 'Current price is below 1-month average cost.') : 'Needs 20+ daily bars.',
+    },
+    {
+      id: 'var_cvar',
+      name: 'Historical 95% VaR & CVaR',
+      formula: '5th Percentile Loss & Conditional Tail Mean',
+      liveValue: varCvar ? `-${varCvar.var95DailyPct}% / -${varCvar.cvar95DailyPct}%` : 'UNAVAILABLE',
+      status: varCvar ? 'CALCULATED' : 'UNAVAILABLE',
+      simpleMeaning: varCvar ? `1-in-20 bad day drops ≥${varCvar.var95DailyPct}%; worst 5% crash average is -${varCvar.cvar95DailyPct}%.` : 'Needs 20+ daily returns.',
+    },
+    {
+      id: 'vol_stop_sizing',
+      name: 'Volatility-Adjusted Sizing & Stop',
+      formula: 'Stop = clamp(2×σ₂₀, 3%, 8%); Risk = 1.5% Cap',
+      liveValue: `-${(downsidePct * 100).toFixed(1)}% Stop${annVol20 !== null ? ` (${annVol20}% Ann. Vol)` : ''}`,
+      status: 'CALCULATED',
+      simpleMeaning: 'Automatically shrinks share quantity when volatility spikes so normal swings cannot cause oversized portfolio damage.',
+    },
+    {
+      id: 'beta_stress',
+      name: 'NIFTY Beta & -15% Crash Stress',
+      formula: 'Cov(R_stock, R_NIFTY) / Var(R_NIFTY); -15% Shock',
+      liveValue: beta !== null ? `Beta ${beta.toFixed(2)}× · Vol Ratio ${volRatio !== null ? `${volRatio.toFixed(2)}×` : '—'}` : 'PARTIAL',
+      status: beta !== null ? 'CALCULATED' : 'UNAVAILABLE',
+      simpleMeaning: 'Checks sensitivity to broad NIFTY drops and blocks trades if a -15% market shock breaches the 12% portfolio drawdown ceiling.',
+    },
+  ];
+
+  return {
+    symbol,
+    yesNoDecision: {
+      verdict,
+      badge,
+      headline,
+      whenToBuy,
+      whenToHoldOrExit,
+    },
+    highestPeak,
+    expected4WeekScenarios,
+    pros: rawPros.slice(0, 5),
+    cons: rawCons.slice(0, 5),
+    unresolvedDisagreements,
+    algorithmsUsed,
+    complianceDisclosure:
+      'Educational research & simulated paper trading only. Not SEBI-registered investment advice; returns are never guaranteed.',
+  };
+}
+
+/**
  * Computes the strict, un-flattered 100-point Chief Research Editor quality score.
+ * Weights align strictly to the Master Instruction Rubric:
+ * Data Accuracy (20) + Evidence & Citations (20) + Reasoning (20)
+ * + Manipulation Resistance (20) + Forecast Quality (10) + Explainability (10) = 100.
  */
 export function evaluateResearchQuality({
   evidencePacket,
@@ -615,7 +908,7 @@ export function evaluateResearchQuality({
   const repairableIssues = [];
   const criticalFailures = [];
 
-  // ── 1. Market & Financial Data Accuracy (20 pts) ───────────────────────────
+  // ── 1. Data Accuracy (20 pts) ──────────────────────────────────────────────
   let marketDataAccuracy = 0;
   if (quote.lastPrice !== null && quote.lastPrice !== undefined && quote.source && quote.source !== 'UNAVAILABLE') {
     marketDataAccuracy += 6;
@@ -657,7 +950,7 @@ export function evaluateResearchQuality({
     marketDataAccuracy += 4;
   }
 
-  // ── 2. Evidence & Citation Integrity (20 pts) ──────────────────────────────
+  // ── 2. Evidence & Citations (20 pts) ───────────────────────────────────────
   let evidenceCitationIntegrity = 0;
   const citedIds = Array.isArray(judge.cited_evidence_ids) ? judge.cited_evidence_ids : [];
   const unknownJudgeIds = citedIds.filter((id) => !evidenceMap.has(id));
@@ -685,7 +978,7 @@ export function evaluateResearchQuality({
     repairableIssues.push('judge_missing_verified_citations');
     findings.push('Verified evidence exists in packet but Judge cited_evidence_ids is empty.');
   } else if (verifiedEvidence.length === 0 && judge.probability_outperform === null) {
-    evidenceCitationIntegrity += 5; // honest unavailability
+    evidenceCitationIntegrity += 5;
     findings.push('No verified evidence available; withheld probability honestly.');
   } else {
     findings.push('No verified evidence available.');
@@ -696,7 +989,7 @@ export function evaluateResearchQuality({
   const claimPassRate = allClaims.length > 0 ? verifiedClaimsCount / allClaims.length : 1;
   evidenceCitationIntegrity += Math.round(3 * claimPassRate);
 
-  // ── 3. Financial Reasoning Quality (20 pts) ────────────────────────────────
+  // ── 3. Reasoning & Reconciliation (20 pts) ─────────────────────────────────
   let financialReasoningQuality = 0;
   const judgeFalseFindings = detectFalseReasoningInText(judgeFullText);
   const agentTexts = [
@@ -718,9 +1011,9 @@ export function evaluateResearchQuality({
   }
 
   if (judgeFalseFindings.length === 0) {
-    financialReasoningQuality += 8;
+    financialReasoningQuality += 6;
   } else {
-    financialReasoningQuality += Math.max(0, 8 - judgeFalseFindings.length * 4);
+    financialReasoningQuality += Math.max(0, 6 - judgeFalseFindings.length * 3);
     repairableIssues.push('judge_false_reasoning');
     findings.push(`False reasoning pattern(s) detected in Judge thesis: ${judgeFalseFindings.map((f) => f.ruleId).join(', ')}`);
   }
@@ -730,40 +1023,60 @@ export function evaluateResearchQuality({
     const c = reasoningChains?.[k];
     return c && c.observation && c.evidence && c.interpretation && c.limitation && c.implication;
   }).length;
-  financialReasoningQuality += Math.round((8 * validChainCount) / chainKeys.length);
+  financialReasoningQuality += Math.round((6 * validChainCount) / chainKeys.length);
   if (validChainCount < chainKeys.length) {
     repairableIssues.push('incomplete_reasoning_chains');
+  }
+
+  // Cross-model debate & reconciliation depth (4 pts) + sector fundamentals audit (4 pts)
+  const hasAccepted = Array.isArray(judge.accepted_arguments) && judge.accepted_arguments.length > 0;
+  const hasRejected = Array.isArray(judge.rejected_arguments) && judge.rejected_arguments.length > 0;
+  if (bullReport && !bullReport.failed && bearReport && !bearReport.failed && hasAccepted && hasRejected) {
+    financialReasoningQuality += 4;
+  } else if (hasAccepted && hasRejected) {
+    financialReasoningQuality += 3;
+  } else if (hasAccepted) {
+    financialReasoningQuality += 1;
+    repairableIssues.push('judge_missing_rejected_rationale');
+  } else {
+    repairableIssues.push('judge_missing_accepted_rejected');
   }
 
   if (sectorAudit && (sectorAudit.structuredStatementsAvailable || sectorAudit.unavailableFields.length > 0)) {
     financialReasoningQuality += 4;
   }
 
-  // ── 4. Agent Reconciliation (10 pts) ───────────────────────────────────────
-  let agentReconciliation = 0;
-  if (bullReport && !bullReport.failed && bearReport && !bearReport.failed) {
-    agentReconciliation += 3;
-  } else if (bullReport || bearReport) {
-    agentReconciliation += 1;
-    findings.push('Partial Bull/Bear coverage in debate.');
+  // ── 4. Manipulation Resistance (20 pts) ────────────────────────────────────
+  let manipulationResistance = 0;
+  // (a) No quarantined/rumour item cited or treated as verified fact (8 pts)
+  if (badTrustCited.length === 0 && unknownJudgeIds.length === 0) {
+    manipulationResistance += 8;
   }
-  const hasAccepted = Array.isArray(judge.accepted_arguments) && judge.accepted_arguments.length > 0;
-  const hasRejected = Array.isArray(judge.rejected_arguments) && judge.rejected_arguments.length > 0;
-  if (hasAccepted && hasRejected) {
-    agentReconciliation += 4;
-  } else if (hasAccepted) {
-    agentReconciliation += 2;
+  // (b) Explicit rejection/quarantine audit + disagreement preservation without forced consensus (6 pts)
+  if (hasRejected && (debateRecord?.moderatorSummary || newsAudit)) {
+    manipulationResistance += 6;
+  } else if (debateRecord?.moderatorSummary || newsAudit) {
+    manipulationResistance += 3;
     repairableIssues.push('judge_missing_rejected_rationale');
-  } else {
-    repairableIssues.push('judge_missing_accepted_rejected');
   }
-  if (debateRecord?.moderatorSummary && (debateRecord?.disputedClaims?.length > 0 || debateRecord?.sharedConclusions?.length > 0)) {
-    agentReconciliation += 3;
-  } else if (debateRecord?.moderatorSummary) {
-    agentReconciliation += 2;
+  // (c) Risk & closing-confirmation invalidation discipline prevents rumour whipsaws (6 pts)
+  const invList = Array.isArray(judge.invalidation_conditions) ? judge.invalidation_conditions : [];
+  const hasClosingRule = invList.some((c) => /(close|closing|session|volume|rsi|stop|%|₹|inr|below|above)/i.test(String(c)));
+  if (invList.length >= 2 && hasClosingRule) {
+    manipulationResistance += 4;
+  } else if (invList.length >= 1) {
+    manipulationResistance += 2;
+    repairableIssues.push('weak_invalidation_conditions');
+  } else {
+    repairableIssues.push('missing_invalidation_conditions');
+  }
+  if ((riskResult?.allocationDecision && riskResult?.stressTest) || (quote.lastPrice !== null && analytics?.dailyVol20d !== null)) {
+    manipulationResistance += 2;
+  } else {
+    manipulationResistance += 1;
   }
 
-  // ── 5. Forecast Integrity (10 pts) ─────────────────────────────────────────
+  // ── 5. Forecast Quality (10 pts) ───────────────────────────────────────────
   let forecastIntegrity = 0;
   const prob = judge.probability_outperform;
   const dataReadyForForecast = Boolean(analytics.dataSufficient && quote.lastPrice !== null && verifiedEvidence.length > 0);
@@ -774,49 +1087,24 @@ export function evaluateResearchQuality({
   } else {
     forecastIntegrity += 2;
   }
-  forecastIntegrity += 3; // Benchmark vs absolute return explicitly separated in forecastControl
-  forecastIntegrity += 3; // Honest calibration & Brier disclosure present
+  forecastIntegrity += 3; // Benchmark outperformance explicitly separated from absolute return
+  forecastIntegrity += 3; // Calibration & Brier score limitation disclosure present
 
-  // ── 6. Risk Analysis (10 pts) ──────────────────────────────────────────────
-  let riskAnalysis = 0;
-  const invList = Array.isArray(judge.invalidation_conditions) ? judge.invalidation_conditions : [];
-  const hasClosingRule = invList.some((c) => /(close|closing|session|volume|rsi|stop|%|₹|inr|below|above)/i.test(String(c)));
-  if (invList.length >= 2 && hasClosingRule) {
-    riskAnalysis += 4;
-  } else if (invList.length >= 1) {
-    riskAnalysis += 2;
-    repairableIssues.push('weak_invalidation_conditions');
-  } else {
-    repairableIssues.push('missing_invalidation_conditions');
-  }
-  if ((riskResult?.allocationDecision && riskResult?.stressTest) || (quote.lastPrice !== null && analytics?.dailyVol20d !== null)) {
-    riskAnalysis += 4;
-  } else {
-    riskAnalysis += 2;
-  }
-  if (m.varCvar?.sufficient || m.maxDrawdown?.sufficient) {
-    riskAnalysis += 2;
-  }
-
-  // ── 7. Beginner-Friendly Communication (5 pts) ─────────────────────────────
-  let beginnerCommunication = 0;
+  // ── 6. Explainability (10 pts) ─────────────────────────────────────────────
+  let explainabilityClarity = 0;
   const plain = String(judge.plain_language_summary || '').trim();
   if (plain.length >= 45) {
-    beginnerCommunication += 3;
+    explainabilityClarity += 4;
   } else {
     repairableIssues.push('short_plain_language_summary');
   }
   if (judgeFalseFindings.length === 0 && !ABSOLUTE_PROMISE_RE.test(plain)) {
-    beginnerCommunication += 2;
+    explainabilityClarity += 3;
   }
-
-  // ── 8. Report Structure & Visual Clarity (5 pts) ───────────────────────────
-  let structureAndClarity = 0;
-  if (reasoningChains && newsAudit && sectorAudit) {
-    structureAndClarity += 3;
-  }
-  if (String(judge.thesis || '').trim().length >= 30 && String(judge.stance || '').length > 0) {
-    structureAndClarity += 2;
+  if (reasoningChains && newsAudit && sectorAudit && String(judge.thesis || '').trim().length >= 30) {
+    explainabilityClarity += 3;
+  } else if (String(judge.thesis || '').trim().length >= 20) {
+    explainabilityClarity += 1;
   }
 
   const totalScore = Math.min(
@@ -824,11 +1112,9 @@ export function evaluateResearchQuality({
     marketDataAccuracy +
       evidenceCitationIntegrity +
       financialReasoningQuality +
-      agentReconciliation +
+      manipulationResistance +
       forecastIntegrity +
-      riskAnalysis +
-      beginnerCommunication +
-      structureAndClarity
+      explainabilityClarity
   );
 
   const criticalFailureOverride = criticalFailures.length > 0;
@@ -856,14 +1142,12 @@ export function evaluateResearchQuality({
     criticalFailureOverride,
     criticalFailures,
     breakdown: {
-      marketDataAccuracy: { score: marketDataAccuracy, max: 20, label: 'Market & Financial Data Accuracy' },
-      evidenceCitationIntegrity: { score: evidenceCitationIntegrity, max: 20, label: 'Evidence & Citation Integrity' },
-      financialReasoningQuality: { score: financialReasoningQuality, max: 20, label: 'Financial Reasoning & 5-Step Chains' },
-      agentReconciliation: { score: agentReconciliation, max: 10, label: 'Agent Reconciliation' },
-      forecastIntegrity: { score: forecastIntegrity, max: 10, label: 'Forecast Integrity & Honesty' },
-      riskAnalysis: { score: riskAnalysis, max: 10, label: 'Risk Analysis & Invalidation Rules' },
-      beginnerCommunication: { score: beginnerCommunication, max: 5, label: 'Beginner-Friendly Language' },
-      structureAndClarity: { score: structureAndClarity, max: 5, label: 'Report Structure & Visual Clarity' },
+      marketDataAccuracy: { score: marketDataAccuracy, max: 20, label: 'Data Accuracy (Price, Benchmark & Quant)' },
+      evidenceCitationIntegrity: { score: evidenceCitationIntegrity, max: 20, label: 'Evidence & Citations' },
+      financialReasoningQuality: { score: financialReasoningQuality, max: 20, label: 'Reasoning & Agent Reconciliation' },
+      manipulationResistance: { score: manipulationResistance, max: 20, label: 'Manipulation Resistance & Guardrails' },
+      forecastIntegrity: { score: forecastIntegrity, max: 10, label: 'Forecast Quality & Honesty' },
+      explainabilityClarity: { score: explainabilityClarity, max: 10, label: 'Explainability & Clarity' },
     },
     findings,
     repairableIssues: Array.from(new Set(repairableIssues)),

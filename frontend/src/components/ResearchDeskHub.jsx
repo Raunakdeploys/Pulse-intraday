@@ -27,7 +27,9 @@ import {
 import { Modal } from '@/components/ui/modal';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import {
+  ActionAndScenariosInfographic,
   DebateInfographic,
+  EpistemicBadge,
   EvidenceQualityInfographic,
   ForecastInfographic,
   FundamentalHealthInfographic,
@@ -44,12 +46,12 @@ import { cn, formatInr, formatSignedPct } from '@/lib/utils';
 const QUICK_SYMBOLS = ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK', 'ETERNAL', 'TRENT', 'SBIN', 'HAL'];
 
 const SCREENER_TABS = [
-  { id: 'overview', label: 'Overview & Key Metrics' },
+  { id: 'overview', label: 'Overview & Action Guide' },
   { id: 'financials', label: 'Financials & Ratios' },
   { id: 'technicals', label: 'Charts & Technicals' },
   { id: 'debate', label: 'Bull vs Bear Debate' },
   { id: 'risk_evidence', label: 'Forecast, Risk & Quality Gate' },
-  { id: 'full_report', label: 'Full Report (A–K)' },
+  { id: 'full_report', label: 'Full Report (1–12)' },
 ];
 
 const STAGE_ORDER = [
@@ -656,16 +658,18 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   };
 
   const navSections = [
-    { id: 'sec-big-picture', label: 'A–B. Verdict & Summary' },
-    { id: 'sec-understand-stock', label: 'C1. Benchmark' },
-    { id: 'sec-technical-health', label: 'C2. Technicals' },
-    { id: 'sec-financial-health', label: 'D. Fundamentals' },
-    { id: 'sec-evidence', label: 'E. News & Evidence' },
-    { id: 'sec-debate', label: 'F–G. Bull/Bear & Judge' },
-    { id: 'sec-forecast', label: 'H. 4W Forecast' },
-    { id: 'sec-risk-check', label: 'I. Risk Analysis' },
-    { id: 'sec-invalidation', label: 'J. Change Mind?' },
-    { id: 'sec-quality-gate', label: 'K. Quality Gate' },
+    { id: 'sec-big-picture', label: '01. Verdict & Rules' },
+    { id: 'sec-understand-stock', label: '02. Market & Peak' },
+    { id: 'sec-financial-health', label: '03. Fundamentals' },
+    { id: 'sec-technical-health', label: '04. Technicals & Algos' },
+    { id: 'sec-news-catalysts', label: '05. News & Catalysts' },
+    { id: 'sec-debate', label: '06. Bull vs Bear' },
+    { id: 'sec-evidence', label: '07. Manipulation Audit' },
+    { id: 'sec-judge-conclusion', label: '08. Judge & Disagreements' },
+    { id: 'sec-forecast', label: '09. 4W Forecast & Bands' },
+    { id: 'sec-risk-check', label: '10. Risk & Paper Portfolio' },
+    { id: 'sec-invalidation', label: '11. Change Conclusion?' },
+    { id: 'sec-quality-gate', label: '12. Sources & Quality Gate' },
   ];
 
   const renderSection01 = () => (
@@ -782,8 +786,16 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
               : forecast.plain_language_summary || forecast.thesis
           }
           professionalText={forecast.thesis}
-          calculationText={`Synthesized by Research Judge from ${analystReports.length} specialist reports, 2-round Bull vs Bear debate, and ${forecast.judge_reasoning?.memory_records_consulted ?? 0} prior decision memory records.`}
+          calculationText={`Synthesized on ${quote?.sourceTimestamp || forecast?.committed_at || 'latest session'} from ${analystReports.length} specialist reports, 2-round Bull vs Bear debate, and ${forecast.judge_reasoning?.memory_records_consulted ?? 0} prior decision memory records.`}
           defaultExpanded={false}
+        />
+      )}
+
+      {decisionCard?.actionSummary && (
+        <ActionAndScenariosInfographic
+          symbol={symbol}
+          quote={quote}
+          actionSummary={decisionCard.actionSummary}
         />
       )}
     </ReportSection>
@@ -867,24 +879,47 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     </ReportSection>
   );
 
-  const renderSection05 = () => (
+  const renderSection05News = () => (
+    <ReportSection
+      id="sec-news-catalysts"
+      number="05"
+      title="Verified News, Catalysts & Sentiment"
+      proSubtitle="Official Exchange Disclosures vs Market Commentary vs Quarantined Rumours"
+      plainSummary={
+        newsAudit
+          ? `${newsAudit.verifiedCount} verified disclosure/press items reviewed and ${newsAudit.quarantinedCount} unverified/poisoned item(s) blocked before scoring.`
+          : 'Verified news and official NSE announcements are separated from social hype and rumours.'
+      }
+    >
+      <NewsAuditInfographic
+        newsAudit={newsAudit}
+        evidenceById={evidenceById}
+        onSelectEvidence={setSelectedEvidence}
+      />
+    </ReportSection>
+  );
+
+  const renderSection05Debate = () => (
     <ReportSection
       id="sec-debate"
-      number="05"
-      title="The Debate"
-      proSubtitle="2-Round Bull vs Bear Adversarial Debate & Judge Resolution"
+      number="06"
+      title="Bull vs Bear Multi-Round Debate"
+      proSubtitle="Cross-Model Adversarial Debate Across Specialist Analysts"
       plainSummary={debatePlain}
     >
       {bullReport || bearReport || debateRecord ? (
-        <DebateInfographic
-          bullReport={bullReport}
-          bearReport={bearReport}
-          debateRecord={debateRecord}
-          forecast={forecast}
-          analystReports={analystReports}
-          evidenceById={evidenceById}
-          onSelectEvidence={setSelectedEvidence}
-        />
+        <>
+          <DebateInfographic
+            bullReport={bullReport}
+            bearReport={bearReport}
+            debateRecord={debateRecord}
+            forecast={forecast}
+            analystReports={analystReports}
+            evidenceById={evidenceById}
+            onSelectEvidence={setSelectedEvidence}
+          />
+          {renderAnalystCards()}
+        </>
       ) : (
         <div className="rounded-2xl bg-[#f5f5f7] p-6 text-center space-y-2 text-xs text-[#6e6e73]">
           <p className="font-semibold text-[#1d1d1f]">No Multi-Agent Debate Run Yet for {symbol}</p>
@@ -894,12 +929,74 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     </ReportSection>
   );
 
+  const renderSection07JudgeConclusion = () => (
+    <ReportSection
+      id="sec-judge-conclusion"
+      number="08"
+      title="Independent Judge Conclusion & Unresolved Disagreements"
+      proSubtitle="Evidence Reconciliation, Preserved Dissent & Epistemic Confidence"
+      plainSummary={
+        forecast
+          ? `The Independent Judge weighed evidence strength (${forecast.judge_reasoning?.evidence_strength || 'weak'}) separately from model confidence (${forecast.confidence}), preserving genuine Bull vs Bear disagreements instead of faking consensus.`
+          : 'Run the research pipeline to inspect the Judge’s full reconciliation and unresolved conflicts.'
+      }
+    >
+      {forecast ? (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs sm:text-sm">
+            <div className="rounded-2xl border border-[#16a34a]/20 bg-[#f0fdf4]/60 p-5 space-y-2">
+              <div className="flex items-center justify-between">
+                <strong className="text-[#16a34a]">Accepted Grounded Arguments</strong>
+                <EpistemicBadge label="VERIFIED" />
+              </div>
+              {(forecast.judge_reasoning?.accepted_arguments || []).length > 0 ? (
+                forecast.judge_reasoning.accepted_arguments.map((a, i) => (
+                  <p key={i} className="text-[#1d1d1f] leading-relaxed">• {a}</p>
+                ))
+              ) : (
+                <p className="text-[#6e6e73]">Pending Judge synthesis.</p>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[#dc2626]/20 bg-[#fef2f2]/60 p-5 space-y-2">
+              <div className="flex items-center justify-between">
+                <strong className="text-[#dc2626]">Rejected / Filtered Arguments</strong>
+                <EpistemicBadge label="UNVERIFIED" />
+              </div>
+              {(forecast.judge_reasoning?.rejected_arguments || []).length > 0 ? (
+                forecast.judge_reasoning.rejected_arguments.map((r, i) => (
+                  <p key={i} className="text-[#1d1d1f] leading-relaxed">• {r}</p>
+                ))
+              ) : (
+                <p className="text-[#6e6e73]">No rejected claims recorded.</p>
+              )}
+            </div>
+          </div>
+
+          {(decisionCard?.actionSummary?.unresolvedDisagreements || forecast?.judge_reasoning?.unresolved_disagreements || []).length > 0 && (
+            <div className="rounded-2xl border border-[#d97706]/25 bg-[#fffbeb]/70 p-5 space-y-2 text-xs sm:text-sm">
+              <div className="flex items-center justify-between">
+                <strong className="text-[#92400e]">Preserved Unresolved Disagreements</strong>
+                <EpistemicBadge label="CONTESTED" />
+              </div>
+              {(decisionCard?.actionSummary?.unresolvedDisagreements || forecast?.judge_reasoning?.unresolved_disagreements).map((u, idx) => (
+                <p key={idx} className="text-[#1d1d1f] leading-relaxed">• {u}</p>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <p className="text-xs text-[#6e6e73]">Run the research desk pipeline above to view the Judge’s synthesis.</p>
+      )}
+    </ReportSection>
+  );
+
   const renderSection06 = () => (
     <ReportSection
       id="sec-forecast"
-      number="06"
-      title="The Forecast"
-      proSubtitle="20-Session Outperformance Probability, Assumptions & Calibration"
+      number="09"
+      title="4-Week Benchmark Probability & Expected Scenarios"
+      proSubtitle="20-Session Outperformance Probability, Methodology & Volatility Bands"
       plainSummary={forecastPlain}
     >
       <ForecastInfographic
@@ -927,8 +1024,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const renderSection07 = () => (
     <ReportSection
       id="sec-risk-check"
-      number="07"
-      title="Risk Check"
+      number="10"
+      title="Risk Assessment & Simulated Paper Portfolio"
       proSubtitle="Portfolio Allocation Caps, Sector Exposure, Stress Drawdown & VaR/CVaR"
       plainSummary={riskPlain}
     >
@@ -992,99 +1089,14 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     </ReportSection>
   );
 
-  const renderAnalystCards = () =>
-    analystReports.length > 0 && (
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-[#1d1d1f]">
-            6 Independent Specialist Reports ({analystReports.length})
-          </h3>
-          <span className="text-xs text-[#6e6e73]">Click any citation badge to read the exact source excerpt</span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {analystReports.map((rep) => (
-            <div key={rep.agent_name} className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-5 space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-sm font-semibold text-[#1d1d1f]">
-                    {AGENT_LABELS[rep.agent_name] || rep.agent_name}
-                  </h4>
-                  <p className="text-[11px] text-[#86868b] tabular-nums">
-                    Confidence: {(Number(rep.confidence || 0) * 100).toFixed(0)}% · {rep.model_name || 'gemini'}
-                  </p>
-                </div>
-                <span className={cn('px-2.5 py-0.5 rounded-md text-[11px] font-semibold uppercase', STANCE_STYLE[rep.stance] || 'bg-[#f5f5f7]')}>
-                  {rep.stance}
-                </span>
-              </div>
-
-              <p className="text-xs sm:text-sm leading-relaxed text-[#1d1d1f]">{rep.summary}</p>
-
-              <div className="space-y-2">
-                {(rep.claims || []).map((c, idx) => (
-                  <div key={idx} className="rounded-xl bg-white border border-black/[0.05] p-3 text-xs space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded-md bg-[#f5f5f7] text-[10px] font-semibold uppercase text-[#6e6e73]">
-                        {c.claimType}
-                      </span>
-                      {c.unsupported && (
-                        <span className="px-2 py-0.5 rounded-md bg-[#dc2626] text-white text-[10px] font-semibold">
-                          UNSUPPORTED
-                        </span>
-                      )}
-                      {(c.evidenceIds || []).map((evId) => (
-                        <button
-                          key={evId}
-                          type="button"
-                          onClick={() => {
-                            const found = evidenceById.get(evId);
-                            if (found) setSelectedEvidence(found);
-                          }}
-                          className="px-2 py-0.5 rounded-md bg-[#0071e3]/10 text-[#0071e3] hover:bg-[#0071e3]/20 text-[10px] font-semibold cursor-pointer"
-                        >
-                          [{evId.slice(0, 10)}]
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-[#1d1d1f] leading-relaxed">{c.claim}</p>
-                    {c.citedPassage && (
-                      <p className="text-[11px] text-[#6e6e73] bg-[#f5f5f7]/70 rounded-lg px-2.5 py-1.5">
-                        <strong className="text-[#1d1d1f]">
-                          Passage{c.evidenceIds?.[0] && evidenceById.get(c.evidenceIds[0]) ? ` (${evidenceById.get(c.evidenceIds[0]).publisher})` : ''}:
-                        </strong>{' '}
-                        “{c.citedPassage}”
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {rep.counterarguments?.length > 0 && (
-                <div className="text-xs text-[#6e6e73] border-t border-black/[0.06] pt-2.5">
-                  <strong className="text-[#1d1d1f]">Counterargument:</strong> {rep.counterarguments[0]}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-
   const renderSection08 = () => (
     <ReportSection
       id="sec-evidence"
-      number="08"
-      title="Evidence"
-      proSubtitle="Source Verification, 6 Independent Analysts & Adversarial Stress Testing"
+      number="07"
+      title="Manipulation & Evidence Audit"
+      proSubtitle="Source Verification, Quarantine Isolation & Adversarial Shock Testing"
       plainSummary={evidencePlain}
     >
-      <NewsAuditInfographic
-        newsAudit={newsAudit}
-        evidenceById={evidenceById}
-        onSelectEvidence={setSelectedEvidence}
-      />
-
       <EvidenceQualityInfographic
         evidence={evidence}
         analystReports={analystReports}
@@ -1119,8 +1131,6 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           </div>
         </div>
       )}
-
-      {renderAnalystCards()}
 
       {/* Collapsible Judge Testing Lab (keeps main screen clean for everyday users) */}
       <details className="rounded-2xl border border-black/[0.07] bg-[#fafafa] p-4 group">
@@ -1238,8 +1248,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const renderSection09 = () => (
     <ReportSection
       id="sec-invalidation"
-      number="09"
-      title="What Would Change Our Mind?"
+      number="11"
+      title="What Could Change the Conclusion"
       proSubtitle="Measurable Invalidation Conditions & Thesis Flip Triggers"
       plainSummary="Trustworthy research declares upfront what exact numbers or events would prove it wrong. If any condition below occurs, our stance and paper allocation update automatically."
     >
@@ -1288,13 +1298,13 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     <div id="sec-quality-gate" ref={qualityGateRef} className="scroll-mt-24">
       <ReportSection
         id="sec-quality-audit-card"
-        number="K"
-        title="Chief Editor Quality Gate & 5-Step Audit"
-        proSubtitle="9/10 Financial Intelligence Standard · 100-Point Rubric, Repair Cycles & Forced Reasoning Chains"
+        number="12"
+        title="Sources, Data Gaps & Chief Editor Quality Gate"
+        proSubtitle="Master 100-Point Rubric (20/20/20/20/10/10), Data Limitations & 5-Step Audit"
         plainSummary={
           qualityGate
-            ? `Quality Audit scored this report ${qualityGate.finalScore}/100 (${qualityGate.bandLabel}) across data accuracy, verified citations, false-reasoning rules, and risk discipline.`
-            : 'After running the multi-agent debate, the Chief Research Editor automatically audits the entire report out of 100 points and repairs any reasoning gaps.'
+            ? `Quality Audit scored this report ${qualityGate.finalScore}/100 (${qualityGate.bandLabel}) across data accuracy, citations, reasoning, manipulation resistance, forecast honesty, and clarity.`
+            : 'After running the multi-agent debate, the Chief Research Editor audits the entire report out of 100 points and discloses all missing data.'
         }
       >
         <QualityGateScorecard qualityGate={qualityGate} />
@@ -1456,6 +1466,13 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       {/* TABBED CONTENT */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
+          {decisionCard?.actionSummary && (
+            <ActionAndScenariosInfographic
+              symbol={symbol}
+              quote={quote}
+              actionSummary={decisionCard.actionSummary}
+            />
+          )}
           {renderSection02()}
           {renderSection09()}
         </div>
@@ -1467,12 +1484,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
 
       {activeTab === 'debate' && (
         <div className="space-y-6">
-          {renderSection05()}
-          {analystReports.length > 0 && (
-            <div className="rounded-3xl bg-white border border-black/[0.06] p-6 sm:p-7">
-              {renderAnalystCards()}
-            </div>
-          )}
+          {renderSection05Debate()}
+          {renderSection07JudgeConclusion()}
         </div>
       )}
 
@@ -1481,6 +1494,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           {renderSectionQualityGate()}
           {renderSection06()}
           {renderSection07()}
+          {renderSection05News()}
           {renderSection08()}
         </div>
       )}
@@ -1503,10 +1517,12 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           </nav>
           {renderSection01()}
           {renderSection02()}
-          {renderSection04()}
           {renderSection03()}
+          {renderSection04()}
+          {renderSection05News()}
+          {renderSection05Debate()}
           {renderSection08()}
-          {renderSection05()}
+          {renderSection07JudgeConclusion()}
           {renderSection06()}
           {renderSection07()}
           {renderSection09()}

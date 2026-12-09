@@ -3,6 +3,11 @@ import { sanitizeUntrustedText } from '../security/guard.js';
 import { deserializeEvidencePacket } from './evidencePacket.js';
 import { evaluateHumanReviewEscalation } from './escalation.js';
 import { formatForecastRow } from './forecastLedger.js';
+import {
+  buildActionableDecisionSummary,
+  buildSectorFundamentalAudit,
+  classifyNewsEvidence,
+} from './qualityGate.js';
 import { runPythonScript } from './pythonBridge.js';
 
 export const DECISION_CHOICES = Object.freeze([
@@ -91,6 +96,39 @@ export function buildDecisionCard(db, runId) {
       manipulationFlags: safeJsonParse(c.manipulation_flags_json, []),
     }));
 
+  const qGate = forecast?.judge_reasoning?.qualityGate || {};
+  const sectorAudit =
+    qGate.sectorAudit ||
+    buildSectorFundamentalAudit({
+      symbol: run.symbol,
+      sector: inst.sector,
+      fundamentals: packet?.skills?.valuation_review?.data?.fundamentals || null,
+      evidenceItems: packet?.evidenceItems || [],
+      corporateActions: packet?.marketObservation?.corporateActions || [],
+    });
+  const newsAudit =
+    qGate.newsAudit ||
+    classifyNewsEvidence(packet?.evidenceItems || [], packet?.conflicts || []);
+
+  const actionSummary = buildActionableDecisionSummary({
+    symbol: run.symbol,
+    quote,
+    analytics,
+    forecast,
+    judge: forecast?.judge_reasoning || {},
+    riskResult: {
+      allocationDecision: snapDecisionLog.allocationDecision || null,
+      stressTest: snapDecisionLog.stressTest || null,
+    },
+    sectorAudit,
+    newsAudit,
+    bullReport,
+    bearReport,
+    debateRecord: debate,
+    upsideScenario,
+    downsideScenario,
+  });
+
   return {
     runId: run.id,
     symbol: run.symbol,
@@ -109,6 +147,7 @@ export function buildDecisionCard(db, runId) {
       strongestBearArgument: debate?.strongestBearArgument || bearReport?.summary || null,
       disputedClaimsCount: debate?.disputedClaims?.length || 0,
       missingEvidence: debate?.missingEvidence || [],
+      unresolvedDisagreements: actionSummary.unresolvedDisagreements,
     },
     forecastSnapshot: forecast
       ? {
@@ -123,6 +162,7 @@ export function buildDecisionCard(db, runId) {
       : null,
     upsideScenario,
     downsideScenario,
+    actionSummary,
     riskPlan: {
       paperTradingOnly: true,
       allocationDecision: snapDecisionLog.allocationDecision || null,

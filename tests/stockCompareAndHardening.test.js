@@ -372,6 +372,11 @@ test('POST /api/analyze & /api/compare return Screener tradeReport, Hindi explan
     assert.ok(analyzeJson.tradeReport.suggestedShares > 0);
     assert.ok(analyzeJson.analysis.plainLanguageHindi.includes('RELIANCE'));
     assert.ok(analyzeJson.quantSnapshot?.metrics);
+    assert.equal(analyzeJson.actionSummary?.yesNoDecision?.verdict, 'YES');
+    assert.equal(analyzeJson.actionSummary?.algorithmsUsed?.length, 6);
+    assert.ok(analyzeJson.qualityGate?.scorecard?.totalScore >= 80);
+    assert.equal(analyzeJson.qualityGate?.scorecard?.breakdown?.manipulationResistance?.max, 20);
+    assert.equal(analyzeJson.qualityGate?.scorecard?.breakdown?.explainabilityClarity?.max, 10);
 
     const compareRes = await fetch(`${base}/compare`, {
       method: 'POST',

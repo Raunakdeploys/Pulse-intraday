@@ -14,23 +14,35 @@ import { cn, formatInr } from '@/lib/utils';
 
 const EPISTEMIC_BADGE_STYLE = {
   VERIFIED: 'bg-[#16a34a]/10 text-[#16a34a]',
+  'VERIFIED FACT': 'bg-[#16a34a]/10 text-[#16a34a]',
   CALCULATED: 'bg-[#0071e3]/10 text-[#0071e3]',
+  'VERIFIED CALCULATION': 'bg-[#0071e3]/10 text-[#0071e3]',
   'SUPPORTED INFERENCE': 'bg-[#0ea5e9]/10 text-[#0284c7]',
   UNVERIFIED: 'bg-[#d97706]/12 text-[#92400e]',
+  UNSUPPORTED: 'bg-[#d97706]/12 text-[#92400e]',
   CONTESTED: 'bg-[#dc2626]/10 text-[#dc2626]',
   UNAVAILABLE: 'bg-[#e5e7eb] text-[#6e6e73]',
+  UNVERIFIABLE: 'bg-[#e5e7eb] text-[#6e6e73]',
+};
+
+const EPISTEMIC_DISPLAY = {
+  VERIFIED: 'VERIFIED FACT',
+  CALCULATED: 'VERIFIED CALCULATION',
+  UNVERIFIED: 'UNSUPPORTED',
+  UNAVAILABLE: 'UNVERIFIABLE',
 };
 
 export function EpistemicBadge({ label }) {
-  const clean = String(label || 'UNAVAILABLE').toUpperCase();
+  const raw = String(label || 'UNAVAILABLE').toUpperCase();
+  const display = EPISTEMIC_DISPLAY[raw] || raw;
   return (
     <span
       className={cn(
         'inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide uppercase shrink-0',
-        EPISTEMIC_BADGE_STYLE[clean] || EPISTEMIC_BADGE_STYLE.UNAVAILABLE
+        EPISTEMIC_BADGE_STYLE[raw] || EPISTEMIC_BADGE_STYLE[display] || EPISTEMIC_BADGE_STYLE.UNAVAILABLE
       )}
     >
-      {clean}
+      {display}
     </span>
   );
 }
@@ -1139,6 +1151,26 @@ export function DebateInfographic({
             </div>
           </div>
 
+          {(forecast?.judge_reasoning?.unresolved_disagreements?.length > 0 ||
+            (debateRecord?.disputedClaims || []).length > 0) && (
+            <div className="rounded-2xl bg-white border border-[#d97706]/25 p-4 space-y-2">
+              <span className="text-xs font-bold text-[#92400e] flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-[#d97706]" />
+                Preserved Unresolved Disagreements (Not Flattened into Fake Consensus)
+              </span>
+              <ul className="space-y-1.5 text-xs text-[#1d1d1f]">
+                {(forecast?.judge_reasoning?.unresolved_disagreements?.length > 0
+                  ? forecast.judge_reasoning.unresolved_disagreements
+                  : debateRecord.disputedClaims.map(
+                      (d) => `${d.topic}: Bull — "${d.bullPosition}" vs Bear — "${d.bearPosition}"`
+                    )
+                ).map((item, idx) => (
+                  <li key={idx}>• {item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {(debateRecord?.disputedClaims || []).length > 0 && (
             <ReadMoreDisclosure label={`Read more: Inspect ${debateRecord.disputedClaims.length} specific disputed topic(s)`}>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
@@ -1678,7 +1710,7 @@ export function QualityGateScorecard({ qualityGate }) {
           </div>
         </div>
 
-        {/* 8-Category Rubric Progress Bars */}
+        {/* 6-Category Master Rubric Progress Bars (20/20/20/20/10/10) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
           {categories.map(([key, item]) => {
             const pct = item.max > 0 ? Math.round((item.score / item.max) * 100) : 0;
@@ -1791,6 +1823,309 @@ export function QualityGateScorecard({ qualityGate }) {
               ))}
             </div>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* 10. ACTIONABLE YES/HOLD/NO VERDICT, HIGHEST PEAK, 4W SCENARIOS, PROS/CONS & QUANT ALGORITHMS */
+export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) {
+  if (!actionSummary) return null;
+
+  const { yesNoDecision, highestPeak, expected4WeekScenarios, pros = [], cons = [], algorithmsUsed = [] } = actionSummary;
+  const lastPrice = typeof quote?.lastPrice === 'number' ? quote.lastPrice : null;
+
+  const verdictStyle =
+    yesNoDecision?.verdict === 'YES'
+      ? {
+          wrap: 'border-[#16a34a]/30 bg-gradient-to-br from-[#f0fdf4] via-white to-[#f8fafc]',
+          badge: 'bg-[#16a34a] text-white',
+          title: 'text-[#15803d]',
+        }
+      : yesNoDecision?.verdict === 'NO'
+        ? {
+            wrap: 'border-[#dc2626]/30 bg-gradient-to-br from-[#fef2f2] via-white to-[#f8fafc]',
+            badge: 'bg-[#dc2626] text-white',
+            title: 'text-[#b91c1c]',
+          }
+        : {
+            wrap: 'border-[#d97706]/30 bg-gradient-to-br from-[#fffbeb] via-white to-[#f8fafc]',
+            badge: 'bg-[#d97706] text-white',
+            title: 'text-[#92400e]',
+          };
+
+  // Visual horizontal range scale values (Stop -> Current -> Bull -> Highest Peak)
+  const stopP = expected4WeekScenarios?.bearCase?.price ?? null;
+  const bullP = expected4WeekScenarios?.bullCase?.price ?? null;
+  const peakP = highestPeak?.observedPeak ?? null;
+  const scaleNums = [stopP, lastPrice, bullP, peakP].filter((n) => typeof n === 'number' && Number.isFinite(n));
+  const minScale = scaleNums.length ? Math.min(...scaleNums) * 0.985 : 0;
+  const maxScale = scaleNums.length ? Math.max(...scaleNums) * 1.015 : 100;
+  const spanScale = Math.max(1, maxScale - minScale);
+  const posPct = (v) => (typeof v === 'number' ? Math.max(2, Math.min(98, ((v - minScale) / spanScale) * 100)) : null);
+
+  return (
+    <div className="space-y-6">
+      {/* A. YES / HOLD / NO DIRECT DECISION & WHEN-TO-BUY / HOLD-OR-EXIT RULES */}
+      {yesNoDecision && (
+        <div className={cn('rounded-3xl border p-6 sm:p-7 space-y-5', verdictStyle.wrap)}>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-black/[0.06]">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className={cn('px-3 py-1 rounded-xl text-xs font-bold tracking-wide uppercase', verdictStyle.badge)}>
+                  {yesNoDecision.badge}
+                </span>
+                <span className="text-xs font-medium text-[#6e6e73]">
+                  Direct Educational Action Guide for {symbol}
+                </span>
+              </div>
+              <h3 className={cn('text-lg sm:text-xl font-bold leading-snug', verdictStyle.title)}>
+                {yesNoDecision.headline}
+              </h3>
+            </div>
+            <EpistemicBadge label="SUPPORTED INFERENCE" />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="rounded-2xl bg-white/95 border border-[#16a34a]/20 p-5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wide text-[#16a34a]">
+                  When to Buy (Paper Entry Checklist)
+                </span>
+                <CheckCircle2 className="w-4 h-4 text-[#16a34a]" />
+              </div>
+              <ul className="space-y-2 text-xs sm:text-sm text-[#1d1d1f] leading-relaxed">
+                {(yesNoDecision.whenToBuy || []).map((rule, i) => (
+                  <li key={i}>• {rule}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="rounded-2xl bg-white/95 border border-[#dc2626]/20 p-5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wide text-[#dc2626]">
+                  When to Hold or Exit (Risk Discipline)
+                </span>
+                <ShieldAlert className="w-4 h-4 text-[#dc2626]" />
+              </div>
+              <ul className="space-y-2 text-xs sm:text-sm text-[#1d1d1f] leading-relaxed">
+                {(yesNoDecision.whenToHoldOrExit || []).map((rule, i) => (
+                  <li key={i}>• {rule}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* B. VERIFIED HIGHEST PEAK & EXPECTED 4-WEEK SCENARIO BANDS */}
+      {(highestPeak || expected4WeekScenarios) && (
+        <div className="rounded-3xl border border-black/[0.06] bg-white p-6 sm:p-7 space-y-6 tabular-nums">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base sm:text-lg font-bold text-[#1d1d1f]">
+                Verified Highest Peak & 4-Week Expected Range
+              </h3>
+              <p className="text-xs text-[#6e6e73]">
+                {expected4WeekScenarios?.disclosure || 'Volatility-derived statistical band for educational simulation only.'}
+              </p>
+            </div>
+            <EpistemicBadge label="CALCULATED" />
+          </div>
+
+          {/* Highlighted Peak Strip */}
+          {highestPeak && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 rounded-2xl bg-[#fafafa] border border-black/[0.06] p-4">
+              <div>
+                <span className="text-[11px] font-medium text-[#6e6e73] block">
+                  {highestPeak.peakSourceLabel || 'Highest Peak'}
+                </span>
+                <span className="text-xl font-bold text-[#1d1d1f] block mt-0.5">
+                  {highestPeak.observedPeak ? formatInr(highestPeak.observedPeak) : '—'}
+                </span>
+                {highestPeak.pctFromPeak !== null && (
+                  <span className={cn('text-[11px] font-semibold', highestPeak.pctFromPeak >= -3 ? 'text-[#16a34a]' : 'text-[#d97706]')}>
+                    {highestPeak.pctFromPeak.toFixed(1)}% vs peak
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="text-[11px] font-medium text-[#6e6e73] block">52W Low / Floor</span>
+                <span className="text-xl font-bold text-[#1d1d1f] block mt-0.5">
+                  {highestPeak.fiftyTwoWeekLow ? formatInr(highestPeak.fiftyTwoWeekLow) : '—'}
+                </span>
+                <span className="text-[11px] text-[#6e6e73]">Exchange reference</span>
+              </div>
+              <div>
+                <span className="text-[11px] font-medium text-[#6e6e73] block">60-Session Ceiling</span>
+                <span className="text-xl font-bold text-[#1d1d1f] block mt-0.5">
+                  {highestPeak.swing60dHigh ? formatInr(highestPeak.swing60dHigh) : '—'}
+                </span>
+                <span className="text-[11px] text-[#6e6e73]">3-month swing peak</span>
+              </div>
+              <div>
+                <span className="text-[11px] font-medium text-[#6e6e73] block">20-Session Ceiling</span>
+                <span className="text-xl font-bold text-[#1d1d1f] block mt-0.5">
+                  {highestPeak.swing20dHigh ? formatInr(highestPeak.swing20dHigh) : '—'}
+                </span>
+                <span className="text-[11px] text-[#6e6e73]">1-month resistance</span>
+              </div>
+            </div>
+          )}
+
+          {/* Visual Horizontal Price Map (Stop -> Current -> Bull -> Highest Peak) */}
+          {scaleNums.length >= 2 && (
+            <div className="space-y-2 pt-1">
+              <div className="relative h-8 rounded-2xl bg-[#f5f5f7] border border-black/[0.06] overflow-visible">
+                {stopP && bullP && (
+                  <div
+                    className="absolute top-2 bottom-2 rounded-full bg-gradient-to-r from-[#dc2626]/25 via-[#0071e3]/25 to-[#16a34a]/30"
+                    style={{
+                      left: `${posPct(stopP)}%`,
+                      width: `${Math.max(4, (posPct(bullP) || 50) - (posPct(stopP) || 10))}%`,
+                    }}
+                  />
+                )}
+                {[
+                  { label: 'Stop', val: stopP, color: 'bg-[#dc2626]' },
+                  { label: 'LTP', val: lastPrice, color: 'bg-[#1d1d1f]' },
+                  { label: '4W Bull', val: bullP, color: 'bg-[#16a34a]' },
+                  { label: 'Peak', val: peakP, color: 'bg-[#0071e3]' },
+                ]
+                  .filter((m) => m.val !== null)
+                  .map((m) => (
+                    <div
+                      key={m.label}
+                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex flex-col items-center"
+                      style={{ left: `${posPct(m.val)}%` }}
+                      title={`${m.label}: ${formatInr(m.val)}`}
+                    >
+                      <span className={cn('w-3.5 h-3.5 rounded-full border-2 border-white shadow-sm', m.color)} />
+                    </div>
+                  ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#6e6e73]">
+                {stopP && <span><strong className="text-[#dc2626]">● Stop:</strong> {formatInr(stopP)}</span>}
+                {lastPrice && <span><strong className="text-[#1d1d1f]">● Spot:</strong> {formatInr(lastPrice)}</span>}
+                {bullP && <span><strong className="text-[#16a34a]">● 4W Bull Band:</strong> {formatInr(bullP)}</span>}
+                {peakP && <span><strong className="text-[#0071e3]">● Highest Peak:</strong> {formatInr(peakP)}</span>}
+              </div>
+            </div>
+          )}
+
+          {/* 3 Expected 4-Week Scenario Cards */}
+          {expected4WeekScenarios && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="rounded-2xl border border-[#dc2626]/20 bg-[#fef2f2]/60 p-4 space-y-1.5">
+                <span className="text-[11px] font-bold uppercase text-[#dc2626]">
+                  {expected4WeekScenarios.bearCase?.label}
+                </span>
+                <p className="text-xl font-bold text-[#1d1d1f]">
+                  {expected4WeekScenarios.bearCase?.price ? formatInr(expected4WeekScenarios.bearCase.price) : '—'}{' '}
+                  <span className="text-xs font-semibold text-[#dc2626]">
+                    ({expected4WeekScenarios.bearCase?.pct}%)
+                  </span>
+                </p>
+                <p className="text-xs text-[#424245] leading-relaxed">{expected4WeekScenarios.bearCase?.condition}</p>
+              </div>
+
+              <div className="rounded-2xl border border-black/[0.08] bg-[#fafafa] p-4 space-y-1.5">
+                <span className="text-[11px] font-bold uppercase text-[#0071e3]">
+                  {expected4WeekScenarios.baseCase?.label}
+                </span>
+                <p className="text-xl font-bold text-[#1d1d1f]">
+                  {expected4WeekScenarios.baseCase?.lowPrice && expected4WeekScenarios.baseCase?.highPrice
+                    ? `${formatInr(expected4WeekScenarios.baseCase.lowPrice)} – ${formatInr(expected4WeekScenarios.baseCase.highPrice)}`
+                    : '—'}
+                </p>
+                <p className="text-xs text-[#424245] leading-relaxed">{expected4WeekScenarios.baseCase?.condition}</p>
+              </div>
+
+              <div className="rounded-2xl border border-[#16a34a]/20 bg-[#f0fdf4]/60 p-4 space-y-1.5">
+                <span className="text-[11px] font-bold uppercase text-[#16a34a]">
+                  {expected4WeekScenarios.bullCase?.label}
+                </span>
+                <p className="text-xl font-bold text-[#1d1d1f]">
+                  {expected4WeekScenarios.bullCase?.price ? formatInr(expected4WeekScenarios.bullCase.price) : '—'}{' '}
+                  <span className="text-xs font-semibold text-[#16a34a]">
+                    (+{expected4WeekScenarios.bullCase?.pct}%)
+                  </span>
+                </p>
+                <p className="text-xs text-[#424245] leading-relaxed">{expected4WeekScenarios.bullCase?.condition}</p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* C. EVIDENCE-GROUNDED PROS VS CONS */}
+      {(pros.length > 0 || cons.length > 0) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="rounded-3xl border border-[#16a34a]/20 bg-[#f0fdf4]/50 p-6 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-[#16a34a] flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4" /> Verified Strengths (Pros)
+              </span>
+              <EpistemicBadge label="VERIFIED" />
+            </div>
+            <ul className="space-y-2 text-xs sm:text-sm text-[#1d1d1f] leading-relaxed">
+              {pros.length > 0 ? (
+                pros.map((p, i) => <li key={i}>• {p}</li>)
+              ) : (
+                <li className="text-[#6e6e73]">No verified bullish fundamental or momentum advantages verified in current snapshot.</li>
+              )}
+            </ul>
+          </div>
+
+          <div className="rounded-3xl border border-[#dc2626]/20 bg-[#fef2f2]/50 p-6 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-[#dc2626] flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4" /> Risks & Data Gaps (Cons)
+              </span>
+              <EpistemicBadge label="CONTESTED" />
+            </div>
+            <ul className="space-y-2 text-xs sm:text-sm text-[#1d1d1f] leading-relaxed">
+              {cons.length > 0 ? (
+                cons.map((c, i) => <li key={i}>• {c}</li>)
+              ) : (
+                <li className="text-[#6e6e73]">No material downside or disclosure gap flagged in current snapshot.</li>
+              )}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* D. REAL-TIME QUANT ALGORITHMS USED */}
+      {algorithmsUsed.length > 0 && (
+        <div className="rounded-3xl border border-black/[0.06] bg-white p-6 sm:p-7 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-[#1d1d1f]">
+                Real-Time Quantitative & Risk Algorithms Used
+              </h3>
+              <p className="text-xs text-[#6e6e73]">
+                Reproducible mathematical models run by our Python/JS engine — never guessed by language models.
+              </p>
+            </div>
+            <EpistemicBadge label="CALCULATED" />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 tabular-nums">
+            {algorithmsUsed.map((alg) => (
+              <div key={alg.id} className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#1d1d1f]">{alg.name}</span>
+                  <EpistemicBadge label={alg.status} />
+                </div>
+                <p className="text-sm font-bold text-[#0071e3]">{alg.liveValue}</p>
+                <p className="text-[11px] font-mono text-[#6e6e73] bg-white rounded-lg px-2.5 py-1 border border-black/[0.04]">
+                  {alg.formula}
+                </p>
+                <p className="text-xs text-[#424245] leading-relaxed">{alg.simpleMeaning}</p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

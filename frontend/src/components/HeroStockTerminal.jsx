@@ -169,15 +169,18 @@ export default function HeroStockTerminal({
       ? Number((forecast.probability_outperform * 100).toFixed(1))
       : null;
   const stance = forecast?.judge_reasoning?.stance || null;
+  const actionDecision = decisionCard?.actionSummary?.yesNoDecision || null;
+  const highestPeak = decisionCard?.actionSummary?.highestPeak || null;
   const suggestedQty = decisionCard?.riskPlan?.suggestedPosition?.quantity || 0;
   const postureLabel =
-    suggestedQty > 0
-      ? `PAPER BUY · ${suggestedQty} qty`
+    actionDecision?.badge ||
+    (suggestedQty > 0
+      ? `YES — PAPER BUY (${suggestedQty} qty)`
       : stance === 'bearish'
-        ? 'AVOID · STAY IN CASH'
+        ? 'NO — AVOID / CASH'
         : forecast
           ? 'HOLD / WAIT IN CASH'
-          : 'READY TO ANALYZE';
+          : 'READY TO ANALYZE');
 
   const strokeColor = chart?.isPositive !== false ? '#16a34a' : '#dc2626';
 
@@ -644,15 +647,17 @@ export default function HeroStockTerminal({
               </div>
 
               <div className="text-right">
-                <span className="text-[11px] text-[#6e6e73] block">Paper Action</span>
+                <span className="text-[11px] text-[#6e6e73] block">Decision Verdict</span>
                 <span
                   className={cn(
-                    'text-sm font-bold block mt-0.5',
-                    suggestedQty > 0
-                      ? 'text-[#16a34a]'
-                      : stance === 'bearish'
-                        ? 'text-[#dc2626]'
-                        : 'text-[#1d1d1f]'
+                    'inline-block mt-1 px-2.5 py-0.5 rounded-lg text-xs font-bold',
+                    actionDecision?.verdict === 'YES' || suggestedQty > 0
+                      ? 'bg-[#16a34a] text-white'
+                      : actionDecision?.verdict === 'NO' || stance === 'bearish'
+                        ? 'bg-[#dc2626] text-white'
+                        : forecast
+                          ? 'bg-[#d97706] text-white'
+                          : 'bg-[#e5e7eb] text-[#1d1d1f]'
                   )}
                 >
                   {postureLabel}
@@ -672,11 +677,19 @@ export default function HeroStockTerminal({
               </div>
             )}
 
-            {/* Key Guardrail Numbers (Target Band / Volatility Stop) */}
+            {/* Key Guardrail Numbers (Target Band / Volatility Stop / Highest Peak) */}
             {decisionCard && (
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-black/[0.06] text-xs">
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-black/[0.06] text-xs">
                 <div>
-                  <span className="text-[10px] text-[#16a34a] font-semibold block">UPSIDE BAND</span>
+                  <span className="text-[10px] text-[#dc2626] font-semibold block">STOP FLOOR</span>
+                  <span className="font-bold text-[#1d1d1f]">
+                    {decisionCard.downsideScenario?.indicativeStopPrice
+                      ? formatInr(decisionCard.downsideScenario.indicativeStopPrice)
+                      : '—'}
+                  </span>
+                </div>
+                <div className="text-center">
+                  <span className="text-[10px] text-[#16a34a] font-semibold block">4W UPSIDE BAND</span>
                   <span className="font-bold text-[#1d1d1f]">
                     {decisionCard.upsideScenario?.indicativeTargetPrice
                       ? formatInr(decisionCard.upsideScenario.indicativeTargetPrice)
@@ -684,11 +697,9 @@ export default function HeroStockTerminal({
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] text-[#dc2626] font-semibold block">SAFETY STOP-LOSS</span>
+                  <span className="text-[10px] text-[#0071e3] font-semibold block">HIGHEST PEAK</span>
                   <span className="font-bold text-[#1d1d1f]">
-                    {decisionCard.downsideScenario?.indicativeStopPrice
-                      ? formatInr(decisionCard.downsideScenario.indicativeStopPrice)
-                      : '—'}
+                    {highestPeak?.observedPeak ? formatInr(highestPeak.observedPeak) : high52 ? formatInr(high52) : '—'}
                   </span>
                 </div>
               </div>

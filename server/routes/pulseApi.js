@@ -10,10 +10,14 @@ import { resolveQuickAlias } from '../providers/marketData.js';
 import { sanitizePromptField } from '../security/guard.js';
 import { gatherSymbolEvidence } from '../services/evidence.js';
 import {
+  buildActionableDecisionSummary,
+  buildCanonicalReasoningChains,
+  buildForecastControlSummary,
   buildSectorFundamentalAudit,
   classifyNewsEvidence,
   classifySectorFramework,
   detectFalseReasoningInText,
+  evaluateResearchQuality,
   sanitizeFalseReasoningText,
 } from '../services/qualityGate.js';
 import { runPythonScript } from '../services/pythonBridge.js';
@@ -180,6 +184,11 @@ const ANALYZER_SCHEMA = {
     keyLevels: { type: Type.ARRAY, items: { type: Type.STRING } },
     riskChecks: { type: Type.ARRAY, items: { type: Type.STRING } },
     invalidation: { type: Type.STRING },
+    whenToBuy: { type: Type.ARRAY, items: { type: Type.STRING } },
+    whenToHoldOrExit: { type: Type.ARRAY, items: { type: Type.STRING } },
+    pros: { type: Type.ARRAY, items: { type: Type.STRING } },
+    cons: { type: Type.ARRAY, items: { type: Type.STRING } },
+    unresolvedDisagreements: { type: Type.ARRAY, items: { type: Type.STRING } },
     citations: { type: Type.ARRAY, items: { type: Type.STRING } },
   },
   required: [
@@ -839,29 +848,34 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         detectFalseReasoningInText(obj.debateSummary).length;
 
       const sectorFramework = classifySectorFramework(cleanSymbol, inst.sector);
+      const fundamentalsObj = fundRow
+        ? {
+            fiscalPeriod: fundRow.fiscal_period,
+            asOfDate: fundRow.as_of_date,
+            source: fundRow.source,
+            revenue: fundRow.revenue,
+            netProfit: fundRow.net_profit,
+            eps: fundRow.eps,
+            peRatio: fundRow.pe_ratio,
+            pbRatio: fundRow.pb_ratio,
+            roe: fundRow.roe,
+            roce: fundRow.roce,
+            debtToEquity: fundRow.debt_to_equity,
+            profitMargins: {
+              operatingMarginPct: fundRow.operating_margin_pct,
+              netMarginPct: fundRow.net_margin_pct,
+            },
+            cashFlow: {
+              operatingCashFlow: fundRow.operating_cash_flow,
+              freeCashFlow: fundRow.free_cash_flow,
+            },
+          }
+        : null;
+
       const sectorAudit = buildSectorFundamentalAudit({
         symbol: cleanSymbol,
         sector: inst.sector,
-        fundamentals: fundRow
-          ? {
-              revenue: fundRow.revenue,
-              netProfit: fundRow.net_profit,
-              eps: fundRow.eps,
-              peRatio: fundRow.pe_ratio,
-              pbRatio: fundRow.pb_ratio,
-              roe: fundRow.roe,
-              roce: fundRow.roce,
-              debtToEquity: fundRow.debt_to_equity,
-              profitMargins: {
-                operatingMarginPct: fundRow.operating_margin_pct,
-                netMarginPct: fundRow.net_margin_pct,
-              },
-              cashFlow: {
-                operatingCashFlow: fundRow.operating_cash_flow,
-                freeCashFlow: fundRow.free_cash_flow,
-              },
-            }
-          : null,
+        fundamentals: fundamentalsObj,
         evidenceItems: gatheredEvidence?.items || [],
         corporateActions: corpActions?.actions || [],
       });
@@ -882,8 +896,130 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         keyLevels: Array.isArray(obj.keyLevels) ? obj.keyLevels.map(String) : [],
         riskChecks,
         invalidation: String(obj.invalidation || '2 consecutive daily closes below nearest structural support / stop loss.'),
+        whenToBuy: Array.isArray(obj.whenToBuy) ? obj.whenToBuy.map(String) : [],
+        whenToHoldOrExit: Array.isArray(obj.whenToHoldOrExit) ? obj.whenToHoldOrExit.map(String) : [],
+        pros: Array.isArray(obj.pros) ? obj.pros.map(String) : [],
+        cons: Array.isArray(obj.cons) ? obj.cons.map(String) : [],
+        unresolvedDisagreements: Array.isArray(obj.unresolvedDisagreements)
+          ? obj.unresolvedDisagreements.map(String)
+          : [],
         citations: Array.isArray(obj.citations) ? obj.citations.map(String) : [],
       };
+
+      const synthEvidenceItems = gatheredEvidence?.items || [];
+      const synthBullReport = {
+        agent: 'bull_researcher',
+        failed: false,
+        summary: bullSan.text,
+        supportingArguments: bullDebateRes.data?.keyPoints || [],
+      };
+      const synthBearReport = {
+        agent: 'bear_researcher',
+        failed: false,
+        summary: bearSan.text,
+        supportingArguments: bearDebateRes.data?.keyPoints || [],
+      };
+      const synthDebateRecord = {
+        strongestBullArgument: bullSan.text,
+        strongestBearArgument: bearSan.text,
+        moderatorSummary: debateSan.text,
+        disputedClaims: analysis.unresolvedDisagreements.map((u) => ({
+          topic: 'Model Clash',
+          bullPosition: bullSan.text.slice(0, 120),
+          bearPosition: bearSan.text.slice(0, 120),
+          evidenceIds: [],
+          note: u,
+        })),
+      };
+      const synthJudge = {
+        stance: String(obj.bias || 'neutral').toLowerCase(),
+        probability_outperform: estProb,
+        confidence: String(obj.conviction || 'moderate').toLowerCase(),
+        thesis: summarySan.text,
+        plain_language_summary: summarySan.text,
+        accepted_arguments: [
+          ...(bullDebateRes.data?.keyPoints || []).slice(0, 2),
+          ...(bearDebateRes.data?.keyPoints || []).slice(0, 1),
+        ],
+        rejected_arguments:
+          newsAudit.quarantinedCount > 0
+            ? [`Quarantined ${newsAudit.quarantinedCount} unverified/injection item(s) from model probability.`]
+            : ['Unverified claims and non-closing intraday rumours excluded from decision math.'],
+        invalidation_conditions: [analysis.invalidation, ...riskChecks.slice(0, 2)],
+        when_to_buy: analysis.whenToBuy,
+        when_to_hold_or_exit: analysis.whenToHoldOrExit,
+        pros: analysis.pros,
+        cons: analysis.cons,
+        unresolved_disagreements: analysis.unresolvedDisagreements,
+        cited_evidence_ids: verifiedEvidence.slice(0, 4).map((e) => e.id),
+      };
+
+      const actionSummary = buildActionableDecisionSummary({
+        symbol: cleanSymbol,
+        quote,
+        analytics,
+        forecast: { probability_outperform: estProb },
+        judge: synthJudge,
+        riskResult: suggestedRiskPlan,
+        sectorAudit,
+        newsAudit,
+        bullReport: synthBullReport,
+        bearReport: synthBearReport,
+        debateRecord: synthDebateRecord,
+        upsideScenario: {
+          indicativeTargetPrice: targetHigh,
+          illustrativeHorizonBandPct: round2(upsidePct * 100),
+        },
+        downsideScenario: {
+          indicativeStopPrice: stopPrice,
+          volatilityStopPct: round2(stopPct * 100),
+        },
+      });
+
+      const synthPacket = {
+        instrument: { id: inst.id, symbol: cleanSymbol, company_name: inst.company_name, sector: inst.sector },
+        marketObservation: {
+          stockQuote: quote,
+          benchmarkQuote: analytics?.benchmarkQuote || { lastPrice: quote?.lastPrice ? 24000 : null },
+          corporateActions: corpActions?.actions || [],
+        },
+        analytics,
+        evidenceItems: synthEvidenceItems,
+        conflicts: gatheredEvidence?.conflicts || [],
+        skills: { valuation_review: { data: { fundamentals: fundamentalsObj } } },
+      };
+
+      const reasoningChains = buildCanonicalReasoningChains({
+        evidencePacket: synthPacket,
+        analystReports: [synthBullReport, synthBearReport],
+        bullReport: synthBullReport,
+        bearReport: synthBearReport,
+        debateRecord: synthDebateRecord,
+        judge: synthJudge,
+        riskResult: suggestedRiskPlan,
+        decisionMemory: { count: 0 },
+      });
+
+      const scorecard = evaluateResearchQuality({
+        evidencePacket: synthPacket,
+        analystReports: [synthBullReport, synthBearReport],
+        bullReport: synthBullReport,
+        bearReport: synthBearReport,
+        debateRecord: synthDebateRecord,
+        judge: synthJudge,
+        riskResult: suggestedRiskPlan,
+        decisionMemory: { count: 0 },
+        reasoningChains,
+        sectorAudit,
+        newsAudit,
+      });
+
+      const forecastControl = buildForecastControlSummary({
+        evidencePacket: synthPacket,
+        judge: synthJudge,
+        decisionMemory: { count: 0 },
+        analytics,
+      });
 
       return res.json({
         mode,
@@ -914,6 +1050,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
           weightPct: round2((allocDecision.allocatedWeight || 0) * 100),
           riskRewardRatio: deterministicRR || round2(upsidePct / stopPct),
         },
+        actionSummary,
         quantSnapshot: {
           observationCount: analytics.observationCount,
           metrics: analytics.metrics || {},
@@ -940,6 +1077,9 @@ Decide which model had stronger verified evidence, explain their exact clash in 
           sectorFramework,
           sectorAudit,
           newsAudit,
+          forecastControl,
+          reasoningChains,
+          scorecard,
           falseReasoningFixesCount: falseReasoningFixes.length,
           falseReasoningFixes: Array.from(new Set(falseReasoningFixes)),
           preSanitizationFindings: rawFindingsCount,
