@@ -147,7 +147,7 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
   return (
     <div className="space-y-5">
       {/* Segmented Sign in / Sign up pill */}
-      <div className="glass-pill-track grid grid-cols-2 rounded-full bg-[#e8ecf2]/75 border border-black/[0.06] p-1 gap-1">
+      <div className="glass-pill-track grid grid-cols-2 rounded-full bg-[#e4e9f2]/65 border border-white/75 ring-1 ring-black/[0.05] p-1 gap-1">
         <button
           type="button"
           onClick={() => {
@@ -157,8 +157,8 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
           className={cn(
             'glass-btn h-8.5 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer border',
             mode === 'signin'
-              ? 'glass-pill-active bg-white/92 text-[#1d1d1f] border-white/80'
-              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/45'
+              ? 'glass-pill-active bg-white/84 text-[#1d1d1f] border-white/95'
+              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
           )}
         >
           Sign in
@@ -172,8 +172,8 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
           className={cn(
             'glass-btn h-8.5 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer border',
             mode === 'signup'
-              ? 'glass-pill-active bg-white/92 text-[#1d1d1f] border-white/80'
-              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/45'
+              ? 'glass-pill-active bg-white/84 text-[#1d1d1f] border-white/95'
+              : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
           )}
         >
           Sign up

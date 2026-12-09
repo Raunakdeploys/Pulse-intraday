@@ -246,13 +246,13 @@ export default function StockCompareView() {
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {COMPARE_PRESETS.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
                 onClick={() => setSymbols(preset.symbols)}
-                className="glass-btn px-3 py-1 rounded-full bg-white/75 border border-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-white/95 hover:border-[#0071e3]/35 text-[11px] font-medium text-[#1d1d1f] whitespace-nowrap cursor-pointer"
+                className="glass-btn px-3 py-1 rounded-full bg-white/58 border border-white/75 ring-1 ring-black/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_4px_12px_rgba(15,23,42,0.06)] hover:bg-white/86 hover:border-[#93c5fd]/75 hover:shadow-[inset_0_1px_0_#ffffff,0_10px_22px_rgba(0,113,227,0.16)] text-[11px] font-medium text-[#1d1d1f] whitespace-nowrap cursor-pointer"
               >
                 {preset.label}
               </button>

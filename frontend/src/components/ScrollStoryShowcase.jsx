@@ -202,25 +202,25 @@ export default function ScrollStoryShowcase({
             <div className="shader-frame">
               <LaserCollection
                 variant="vanishing-array"
-                speed={1.00}
-                size={1.00}
-                length={1.00}
-                density={1.00}
+                speed={1.08}
+                size={1.55}
+                length={1.65}
+                density={1.25}
                 opacity={1.00}
                 hue={0}
-                saturation={1.00}
-                brightness={1.00}
+                saturation={1.18}
+                brightness={1.55}
               />
             </div>
           </div>
 
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-[#09090b]/55 via-[#09090b]/20 to-[#09090b]"
+            className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-[#09090b]/30 via-transparent to-[#09090b]/90"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(ellipse_at_left_center,rgba(9,9,11,0.58)_0%,transparent_65%)]"
+            className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(ellipse_at_left_center,rgba(9,9,11,0.42)_0%,transparent_58%)]"
           />
 
           <div className="relative z-10 mx-auto max-w-[1280px] px-6 pt-16 pb-16 sm:pt-24 sm:pb-20 lg:px-10">
@@ -260,8 +260,8 @@ export default function ScrollStoryShowcase({
                   className={cn(
                     'glass-btn h-9 px-4 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums border',
                     active
-                      ? 'bg-white/90 text-[#1d1d1f] border-white/85 shadow-[inset_0_1px_0_#ffffff,0_6px_18px_rgba(41,151,255,0.28)]'
-                      : 'bg-white/[0.08] text-[#d1d1d6] border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] hover:bg-white/[0.16] hover:border-[#60a5fa]/45 hover:text-white'
+                      ? 'bg-white/78 text-[#1d1d1f] border-white/90 shadow-[inset_0_1.5px_0_#ffffff,0_10px_24px_rgba(41,151,255,0.34),0_4px_12px_rgba(0,0,0,0.22)]'
+                      : 'bg-white/[0.10] text-[#e5e7eb] border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_6px_16px_rgba(0,0,0,0.24)] hover:bg-white/[0.20] hover:border-[#93c5fd]/60 hover:text-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.38),0_12px_26px_rgba(0,113,227,0.32)]'
                   )}
                 >
                   {ticker}
@@ -288,7 +288,7 @@ export default function ScrollStoryShowcase({
                   behavior: reducedMotion ? 'auto' : 'smooth',
                 });
               }}
-              className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#93c5fd] bg-[#0071e3]/18 border border-[#60a5fa]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_16px_rgba(0,113,227,0.22)] hover:bg-[#0071e3]/30 hover:border-[#93c5fd]/60 hover:text-white cursor-pointer"
+              className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#bfdbfe] bg-[#0071e3]/24 border border-[#93c5fd]/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.35),0_10px_26px_rgba(0,113,227,0.32)] hover:bg-[#0071e3]/40 hover:border-[#bfdbfe]/80 hover:text-white hover:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.55),0_16px_34px_rgba(0,113,227,0.48)] cursor-pointer"
             >
               Start with instant demo
               <ArrowRight className="w-4 h-4" />
@@ -296,7 +296,7 @@ export default function ScrollStoryShowcase({
             <button
               type="button"
               onClick={() => handleSelectBeat(0)}
-              className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#d1d1d6] bg-white/[0.06] border border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] hover:bg-white/[0.14] hover:border-white/25 hover:text-white cursor-pointer"
+              className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#e5e7eb] bg-white/[0.10] border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_22px_rgba(0,0,0,0.28)] hover:bg-white/[0.18] hover:border-[#93c5fd]/45 hover:text-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_14px_30px_rgba(0,113,227,0.26)] cursor-pointer"
             >
               Walk the 09:15–15:30 session
               <ArrowDown className="w-4 h-4" />
@@ -322,7 +322,7 @@ export default function ScrollStoryShowcase({
 
                 {/* Desktop Bottom Floating Beat Pill Selector */}
                 <div className="hidden md:flex justify-center mt-4">
-                  <div className="glass-pill-track inline-flex items-center gap-1 rounded-full border border-white/14 bg-white/[0.06] p-1">
+                  <div className="glass-pill-track inline-flex items-center gap-1.5 rounded-full border border-white/18 bg-white/[0.08] p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_12px_30px_rgba(0,0,0,0.32)]">
                     {BEAT_CHAPTERS.map((ch, idx) => (
                       <button
                         key={ch.id}
@@ -331,8 +331,8 @@ export default function ScrollStoryShowcase({
                         className={cn(
                           'glass-btn h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums border',
                           activeBeatIndex === idx
-                            ? 'bg-white/92 text-[#1d1d1f] border-white/85 shadow-[inset_0_1px_0_#ffffff,0_4px_14px_rgba(41,151,255,0.22)]'
-                            : 'bg-transparent border-transparent text-[#a1a1a6] hover:bg-white/[0.08] hover:text-white'
+                            ? 'bg-white/84 text-[#1d1d1f] border-white/90 shadow-[inset_0_1.5px_0_#ffffff,0_8px_20px_rgba(41,151,255,0.30)]'
+                            : 'bg-transparent border-transparent text-[#d1d1d6] hover:bg-white/[0.12] hover:border-white/20 hover:text-white'
                         )}
                       >
                         {ch.pill}
@@ -342,7 +342,7 @@ export default function ScrollStoryShowcase({
                 </div>
 
                 {/* Mobile 4-Column Beat Selector */}
-                <div className="glass-pill-track grid grid-cols-4 gap-1.5 rounded-2xl border border-white/12 bg-white/[0.06] p-1 mt-3 md:hidden">
+                <div className="glass-pill-track grid grid-cols-4 gap-1.5 rounded-2xl border border-white/16 bg-white/[0.08] p-1 mt-3 md:hidden">
                   {BEAT_CHAPTERS.map((ch, idx) => (
                     <button
                       key={ch.id}
@@ -351,8 +351,8 @@ export default function ScrollStoryShowcase({
                       className={cn(
                         'glass-btn py-2 px-1.5 rounded-xl text-[11px] font-medium text-center cursor-pointer tabular-nums border',
                         activeBeatIndex === idx
-                          ? 'bg-white/92 text-[#1d1d1f] border-white/85'
-                          : 'bg-transparent border-transparent text-[#a1a1a6]'
+                          ? 'bg-white/86 text-[#1d1d1f] border-white/90 shadow-[inset_0_1px_0_#ffffff,0_6px_14px_rgba(41,151,255,0.25)]'
+                          : 'bg-transparent border-transparent text-[#d1d1d6]'
                       )}
                     >
                       {ch.pill.replace(/^\d+\s·\s/, '')}

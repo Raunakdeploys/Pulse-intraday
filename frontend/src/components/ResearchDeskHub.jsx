@@ -524,8 +524,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                 className={cn(
                   'glass-btn h-8.5 px-4 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums border',
                   symbol === sym
-                    ? 'bg-[#141720]/90 text-white border-white/18 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_16px_rgba(0,113,227,0.20)]'
-                    : 'bg-white/70 text-[#52525b] border-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-white/92 hover:border-[#0071e3]/35 hover:text-[#1d1d1f]'
+                    ? 'bg-[#141720]/82 text-white border-white/24 shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_10px_24px_rgba(0,113,227,0.28)]'
+                    : 'bg-white/58 text-[#52525b] border-white/75 ring-1 ring-black/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_4px_12px_rgba(15,23,42,0.06)] hover:bg-white/84 hover:border-[#93c5fd]/70 hover:text-[#1d1d1f] hover:shadow-[inset_0_1px_0_#ffffff,0_10px_22px_rgba(0,113,227,0.16)]'
                 )}
               >
                 {sym}

@@ -8,17 +8,17 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          'bg-[#141720]/88 text-white border border-white/18 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_18px_rgba(9,13,24,0.22),0_0_0_1px_rgba(37,99,235,0.12)] hover:bg-[#1a2234]/94 hover:border-[#60a5fa]/45 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_10px_24px_rgba(0,113,227,0.26)]',
+          'bg-[#141720]/78 text-white border border-white/24 shadow-[inset_0_1px_0_rgba(255,255,255,0.34),inset_0_-1px_0_rgba(96,165,250,0.18),0_10px_24px_rgba(9,13,24,0.26),0_2px_6px_rgba(0,0,0,0.14)] hover:bg-[#1a2234]/88 hover:border-[#93c5fd]/55 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.48),0_16px_34px_rgba(0,113,227,0.34),0_4px_12px_rgba(0,0,0,0.18)]',
         primary:
-          'bg-gradient-to-b from-[#1e88ff]/92 via-[#0071e3]/92 to-[#0055cc]/94 text-white border border-[#93c5fd]/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.52),inset_0_-1px_0_rgba(0,30,90,0.35),0_8px_22px_rgba(0,113,227,0.32)] hover:from-[#3898ff]/96 hover:to-[#0060df]/96 hover:border-[#bfdbfe]/65 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_12px_28px_rgba(0,113,227,0.44)]',
+          'bg-gradient-to-b from-[#3898ff]/86 via-[#0071e3]/88 to-[#004fc4]/92 text-white border border-[#bfdbfe]/55 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.62),inset_0_-1px_0_rgba(0,24,80,0.38),0_12px_28px_rgba(0,113,227,0.38),0_4px_10px_rgba(0,70,180,0.22)] hover:from-[#52a8ff]/92 hover:to-[#005ce0]/95 hover:border-[#dbeafe]/80 hover:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.78),0_18px_38px_rgba(0,113,227,0.52),0_6px_14px_rgba(41,151,255,0.28)]',
         light:
-          'bg-white/84 text-[#1d1d1f] border border-white/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_24px_rgba(0,0,0,0.24),0_0_20px_rgba(41,151,255,0.18)] hover:bg-white/95 hover:border-[#93c5fd]/80 hover:shadow-[inset_0_1px_0_#ffffff,0_12px_30px_rgba(41,151,255,0.32)]',
+          'bg-white/72 text-[#1d1d1f] border border-white/85 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.98),inset_0_-1px_0_rgba(147,197,253,0.35),0_12px_30px_rgba(0,0,0,0.28),0_0_24px_rgba(41,151,255,0.24)] hover:bg-white/88 hover:border-[#bfdbfe]/90 hover:shadow-[inset_0_1.5px_0_#ffffff,0_18px_38px_rgba(41,151,255,0.42),0_6px_18px_rgba(0,0,0,0.22)]',
         outline:
-          'bg-white/70 text-[#1d1d1f] border border-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_10px_rgba(15,23,42,0.05)] hover:bg-white/90 hover:border-[#0071e3]/35 hover:shadow-[inset_0_1px_0_#ffffff,0_6px_18px_rgba(0,113,227,0.14)]',
+          'bg-white/56 text-[#1d1d1f] border border-white/75 ring-1 ring-black/[0.06] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.95),inset_0_-1px_0_rgba(15,23,42,0.05),0_6px_18px_rgba(15,23,42,0.08)] hover:bg-white/78 hover:border-[#93c5fd]/75 hover:ring-[#0071e3]/20 hover:shadow-[inset_0_1.5px_0_#ffffff,0_12px_26px_rgba(0,113,227,0.18)]',
         ghost:
-          'bg-white/20 text-[#52525b] border border-transparent hover:bg-white/72 hover:border-black/8 hover:text-[#1d1d1f] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_2px_8px_rgba(15,23,42,0.05)]',
+          'bg-white/24 text-[#4b5563] border border-white/40 shadow-[0_2px_10px_rgba(15,23,42,0.03)] hover:bg-white/64 hover:border-white/80 hover:text-[#1d1d1f] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_20px_rgba(0,113,227,0.12)]',
         destructive:
-          'bg-[#fee2e2]/80 text-[#b91c1c] border border-[#fca5a5]/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_10px_rgba(185,28,28,0.10)] hover:bg-[#fecaca]/92 hover:border-[#f87171]/70',
+          'bg-[#fee2e2]/68 text-[#b91c1c] border border-[#fca5a5]/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_6px_18px_rgba(185,28,28,0.14)] hover:bg-[#fecaca]/85 hover:border-[#f87171]/85 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_24px_rgba(220,38,38,0.22)]',
       },
       size: {
         default: 'h-10 px-5',
