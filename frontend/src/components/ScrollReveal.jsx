@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useInViewReveal } from '@/hooks/useScrollAnimations';
 import { cn } from '@/lib/utils';
 
 export function RevealBlock({
@@ -8,36 +8,7 @@ export function RevealBlock({
   className,
   as: Tag = 'div',
 }) {
-  const ref = useRef(null);
-  const [visible, setVisible] = useState(Boolean(reducedMotion));
-
-  useEffect(() => {
-    if (reducedMotion) {
-      setVisible(true);
-      return undefined;
-    }
-    const el = ref.current;
-    if (!el || typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return undefined;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting || entry.boundingClientRect.top < window.innerHeight * 0.9) {
-            setVisible(true);
-            observer.disconnect();
-            break;
-          }
-        }
-      },
-      { threshold: 0.14, rootMargin: '0px 0px -6% 0px' }
-    );
-
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [reducedMotion]);
+  const [ref, visible] = useInViewReveal({ reducedMotion });
 
   return (
     <Tag
