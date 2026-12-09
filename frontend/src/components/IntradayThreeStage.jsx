@@ -537,7 +537,8 @@ export default function IntradayThreeStage({ targetProgressRef, intradayData, re
     let hudTickAccum = 0;
     let frameId = 0;
     let disposed = false;
-    const clock = new THREE.Clock();
+    const timer = new THREE.Timer();
+    timer.connect(document);
 
     const onPointerMove = (e) => {
       const rect = container.getBoundingClientRect();
@@ -580,8 +581,9 @@ export default function IntradayThreeStage({ targetProgressRef, intradayData, re
 
     function tick() {
       if (disposed) return;
-      const delta = Math.min(clock.getDelta(), 0.1);
-      const elapsed = clock.getElapsedTime();
+      timer.update();
+      const delta = Math.min(timer.getDelta(), 0.1);
+      const elapsed = timer.getElapsed();
       const target = THREE.MathUtils.clamp(targetProgressRef.current || 0, 0, 1);
 
       currentProgress = reducedRef.current
@@ -687,6 +689,7 @@ export default function IntradayThreeStage({ targetProgressRef, intradayData, re
       disposed = true;
       cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
+      timer.dispose();
       container.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('resize', onResize);
       clearDynamicGroup();
