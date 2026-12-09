@@ -1,0 +1,404 @@
+import json
+import math
+import statistics
+import sys
+from datetime import datetime, timezone
+
+
+def _metric(value, window, observations, computed_at, sufficient=True, limitation=None):
+    return {
+        "value": value,
+        "window": window,
+        "observations": observations,
+        "computedAt": computed_at,
+        "sufficient": sufficient,
+        "limitation": limitation,
+    }
+
+
+def _safe_return(start_price, end_price):
+    if start_price is None or end_price is None or start_price <= 0 or end_price <= 0:
+        return None
+    return (end_price - start_price) / start_price
+
+
+def compute_rsi_wilder(closes, period=14):
+    if len(closes) < period + 1:
+        return None
+    gains = []
+    losses = []
+    for i in range(1, len(closes)):
+        diff = closes[i] - closes[i - 1]
+        gains.append(max(diff, 0.0))
+        losses.append(max(-diff, 0.0))
+
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+    for i in range(period, len(gains)):
+        avg_gain = (avg_gain * (period - 1) + gains[i]) / period
+        avg_loss = (avg_loss * (period - 1) + losses[i]) / period
+
+    if avg_loss == 0:
+        return 100.0 if avg_gain > 0 else 50.0
+    rs = avg_gain / avg_loss
+    return round(100.0 - (100.0 / (1.0 + rs)), 2)
+
+
+def compute_max_drawdown(bars):
+    if len(bars) < 2:
+        return None, None, None
+    peak = bars[0]["close"]
+    peak_date = bars[0]["date"]
+    max_dd = 0.0
+    dd_peak_date = peak_date
+    dd_trough_date = bars[0]["date"]
+    for bar in bars:
+        c = bar["close"]
+        if c > peak:
+            peak = c
+            peak_date = bar["date"]
+        if peak > 0:
+            dd = (peak - c) / peak
+            if dd > max_dd:
+                max_dd = dd
+                dd_peak_date = peak_date
+                dd_trough_date = bar["date"]
+    return round(max_dd, 4), dd_peak_date, dd_trough_date
+
+
+def compute_analytics(payload):
+    computed_at = datetime.now(timezone.utc).isoformat()
+    symbol = str(payload.get("symbol", "")).upper()
+    raw_stock = payload.get("stock_bars") or []
+    raw_bench = payload.get("benchmark_bars") or []
+    corp_actions = payload.get("corporate_actions") or []
+
+    # Clean, deduplicate by date, sort chronologically
+    stock_by_date = {}
+    for b in raw_stock:
+        d = b.get("date")
+        c = b.get("close")
+        if d and isinstance(c, (int, float)) and math.isfinite(c) and c > 0:
+            stock_by_date[d] = {
+                "date": d,
+                "open": float(b.get("open") or c),
+                "high": float(b.get("high") or c),
+                "low": float(b.get("low") or c),
+                "close": float(c),
+                "volume": float(b.get("volume") or 0.0),
+            }
+    stock_bars = [stock_by_date[k] for k in sorted(stock_by_date.keys())]
+
+    bench_by_date = {}
+    for b in raw_bench:
+        d = b.get("date")
+        c = b.get("close")
+        if d and isinstance(c, (int, float)) and math.isfinite(c) and c > 0:
+            bench_by_date[d] = {"date": d, "close": float(c)}
+    bench_bars = [bench_by_date[k] for k in sorted(bench_by_date.keys())]
+
+    n = len(stock_bars)
+    closes = [b["close"] for b in stock_bars]
+    volumes = [b["volume"] for b in stock_bars]
+
+    daily_returns = []
+    for i in range(1, n):
+        r = _safe_return(closes[i - 1], closes[i])
+        if r is not None:
+            daily_returns.append({"date": stock_bars[i]["date"], "ret": r})
+
+    # Period returns
+    def period_return_metric(sessions, label):
+        if n > sessions:
+            r = _safe_return(closes[-1 - sessions], closes[-1])
+            return _metric(round(r, 4), f"{sessions} trading sessions", sessions + 1, computed_at, True)
+        return _metric(
+            None,
+            f"{sessions} trading sessions",
+            n,
+            computed_at,
+            False,
+            f"Need {sessions + 1} trading bars; only {n} available.",
+        )
+
+    ret_1d = period_return_metric(1, "1D")
+    ret_5d = period_return_metric(5, "5D")
+    ret_20d = period_return_metric(20, "20D")
+    ret_60d = period_return_metric(60, "60D")
+    ret_period = (
+        _metric(
+            round(_safe_return(closes[0], closes[-1]), 4),
+            f"{stock_bars[0]['date']} to {stock_bars[-1]['date']}",
+            n,
+            computed_at,
+            True,
+        )
+        if n >= 2
+        else _metric(None, "full window", n, computed_at, False, "Fewer than 2 bars available.")
+    )
+
+    # Volatility (20D & 60D annualized)
+    def vol_metric(lookback):
+        rets = [x["ret"] for x in daily_returns[-lookback:]]
+        if len(rets) >= min(lookback, 10) and len(daily_returns) >= lookback:
+            daily_vol = statistics.stdev(rets)
+            ann_vol = daily_vol * math.sqrt(252)
+            return _metric(
+                round(ann_vol, 4),
+                f"{lookback}D annualized (daily={round(daily_vol, 4)})",
+                len(rets),
+                computed_at,
+                True,
+            ), daily_vol
+        return _metric(
+            None,
+            f"{lookback}D annualized",
+            len(rets),
+            computed_at,
+            False,
+            f"Need {lookback} daily returns; only {len(rets)} available.",
+        ), None
+
+    vol_20d, daily_vol_20d = vol_metric(20)
+    vol_60d, _ = vol_metric(60)
+
+    # Moving averages
+    def sma_metric(window):
+        if n >= window:
+            sma = sum(closes[-window:]) / window
+            dist = (closes[-1] - sma) / sma
+            return _metric(
+                {"sma": round(sma, 2), "priceVsSmaPct": round(dist, 4)},
+                f"SMA-{window}",
+                window,
+                computed_at,
+                True,
+            )
+        return _metric(
+            None,
+            f"SMA-{window}",
+            n,
+            computed_at,
+            False,
+            f"Need {window} closing prices; only {n} available.",
+        )
+
+    sma_20 = sma_metric(20)
+    sma_50 = sma_metric(50)
+
+    # RSI-14
+    rsi_val = compute_rsi_wilder(closes, 14)
+    rsi_14 = (
+        _metric(rsi_val, "14-day Wilder RSI", n, computed_at, True)
+        if rsi_val is not None
+        else _metric(None, "14-day Wilder RSI", n, computed_at, False, f"Need at least 15 closes; only {n} available.")
+    )
+
+    # Volume vs 20D rolling average
+    valid_vols = [v for v in volumes if v > 0]
+    if len(valid_vols) >= 21 and volumes[-1] > 0:
+        avg_20_vol = sum(volumes[-21:-1]) / 20.0
+        vol_ratio = round(volumes[-1] / avg_20_vol, 2) if avg_20_vol > 0 else None
+        vol_anomaly = vol_ratio is not None and vol_ratio >= 2.0
+        volume_metric = _metric(
+            {
+                "latestVolume": int(volumes[-1]),
+                "avg20dVolume": int(round(avg_20_vol)),
+                "ratio": vol_ratio,
+                "anomalyFlag": vol_anomaly,
+            },
+            "20-session rolling volume average",
+            20,
+            computed_at,
+            True,
+        )
+    else:
+        volume_metric = _metric(
+            None,
+            "20-session rolling volume average",
+            len(valid_vols),
+            computed_at,
+            False,
+            "Insufficient non-zero volume history for 20D baseline.",
+        )
+
+    # Max drawdown
+    mdd_val, mdd_peak, mdd_trough = compute_max_drawdown(stock_bars)
+    max_drawdown = (
+        _metric(
+            {"drawdown": mdd_val, "peakDate": mdd_peak, "troughDate": mdd_trough},
+            f"{stock_bars[0]['date']} to {stock_bars[-1]['date']}",
+            n,
+            computed_at,
+            True,
+        )
+        if mdd_val is not None
+        else _metric(None, "window max drawdown", n, computed_at, False, "Need at least 2 bars.")
+    )
+
+    # Benchmark alignment (NIFTY 50)
+    aligned_dates = [b["date"] for b in stock_bars if b["date"] in bench_by_date]
+    aligned_count = len(aligned_dates)
+    if aligned_count >= 21:
+        s_start = stock_by_date[aligned_dates[-21]]["close"]
+        s_end = stock_by_date[aligned_dates[-1]]["close"]
+        b_start = bench_by_date[aligned_dates[-21]]["close"]
+        b_end = bench_by_date[aligned_dates[-1]]["close"]
+        s_20 = _safe_return(s_start, s_end)
+        b_20 = _safe_return(b_start, b_end)
+        rel_20 = round(s_20 - b_20, 4) if (s_20 is not None and b_20 is not None) else None
+        benchmark_rel_20d = _metric(
+            {
+                "stockReturn20d": round(s_20, 4),
+                "benchmarkReturn20d": round(b_20, 4),
+                "excessReturn20d": rel_20,
+            },
+            "20 aligned trading sessions vs NIFTY 50",
+            21,
+            computed_at,
+            True,
+        )
+    else:
+        benchmark_rel_20d = _metric(
+            None,
+            "20 aligned trading sessions vs NIFTY 50",
+            aligned_count,
+            computed_at,
+            False,
+            f"Need 21 aligned stock/NIFTY 50 dates; only {aligned_count} available.",
+        )
+
+    # Beta vs NIFTY 50 (only if >= 20 aligned daily return pairs)
+    aligned_s_rets = []
+    aligned_b_rets = []
+    for i in range(1, len(aligned_dates)):
+        d_prev = aligned_dates[i - 1]
+        d_curr = aligned_dates[i]
+        sr = _safe_return(stock_by_date[d_prev]["close"], stock_by_date[d_curr]["close"])
+        br = _safe_return(bench_by_date[d_prev]["close"], bench_by_date[d_curr]["close"])
+        if sr is not None and br is not None:
+            aligned_s_rets.append(sr)
+            aligned_b_rets.append(br)
+
+    if len(aligned_s_rets) >= 20:
+        mean_s = sum(aligned_s_rets) / len(aligned_s_rets)
+        mean_b = sum(aligned_b_rets) / len(aligned_b_rets)
+        cov = sum((s - mean_s) * (b - mean_b) for s, b in zip(aligned_s_rets, aligned_b_rets)) / (len(aligned_s_rets) - 1)
+        var_b = sum((b - mean_b) ** 2 for b in aligned_b_rets) / (len(aligned_b_rets) - 1)
+        if var_b > 1e-12:
+            beta_metric = _metric(
+                round(cov / var_b, 3),
+                f"{len(aligned_s_rets)} aligned return sessions vs NIFTY 50",
+                len(aligned_s_rets),
+                computed_at,
+                True,
+            )
+        else:
+            beta_metric = _metric(None, "rolling beta", len(aligned_s_rets), computed_at, False, "Benchmark variance is zero.")
+    else:
+        beta_metric = _metric(
+            None,
+            "rolling beta vs NIFTY 50",
+            len(aligned_s_rets),
+            computed_at,
+            False,
+            f"Need 20 aligned daily return pairs; only {len(aligned_s_rets)} available.",
+        )
+
+    # Corporate action distortion check
+    ca_warnings = []
+    ca_dates = {ca.get("exDate"): ca for ca in corp_actions if ca.get("exDate")}
+    for dr in daily_returns:
+        if abs(dr["ret"]) >= 0.15:
+            matched = ca_dates.get(dr["date"])
+            if matched:
+                ca_warnings.append(
+                    f"Single-day price move of {round(dr['ret']*100, 1)}% on {dr['date']} coincides with NSE corporate action ({matched.get('purpose', matched.get('actionType'))})."
+                )
+
+    # Normalized chart series (indexed to 100 at first aligned date)
+    chart_series = []
+    if aligned_dates:
+        s0 = stock_by_date[aligned_dates[0]]["close"]
+        b0 = bench_by_date[aligned_dates[0]]["close"]
+        for d in aligned_dates:
+            sb = stock_by_date[d]
+            bb = bench_by_date[d]
+            chart_series.append({
+                "date": d,
+                "close": sb["close"],
+                "volume": int(sb["volume"]),
+                "benchmarkClose": bb["close"],
+                "stockIndexed": round((sb["close"] / s0) * 100.0, 2),
+                "benchmarkIndexed": round((bb["close"] / b0) * 100.0, 2),
+            })
+    else:
+        for sb in stock_bars:
+            chart_series.append({
+                "date": sb["date"],
+                "close": sb["close"],
+                "volume": int(sb["volume"]),
+                "benchmarkClose": None,
+                "stockIndexed": round((sb["close"] / closes[0]) * 100.0, 2) if closes else 100.0,
+                "benchmarkIndexed": None,
+            })
+
+    # Plain-language deterministic explanation
+    summary_parts = []
+    if n >= 2:
+        summary_parts.append(
+            f"Across {n} trading sessions ({stock_bars[0]['date']} to {stock_bars[-1]['date']}), {symbol} closed at INR {closes[-1]:,.2f}."
+        )
+    if ret_20d["sufficient"]:
+        summary_parts.append(f"20-session return is {ret_20d['value']*100:+.2f}%.")
+    if benchmark_rel_20d["sufficient"]:
+        ex = benchmark_rel_20d["value"]["excessReturn20d"] * 100
+        direction = "outperformed" if ex >= 0 else "trailed"
+        summary_parts.append(
+            f"Over 20 aligned sessions, {symbol} {direction} NIFTY 50 by {abs(ex):.2f} percentage points."
+        )
+    if vol_20d["sufficient"]:
+        summary_parts.append(f"20-day annualized volatility stands at {vol_20d['value']*100:.1f}%.")
+    if rsi_14["sufficient"]:
+        summary_parts.append(f"14-day Wilder RSI is {rsi_14['value']}.")
+    if ca_warnings:
+        summary_parts.extend(ca_warnings)
+
+    data_sufficient = n >= 15 and ret_5d["sufficient"]
+
+    return {
+        "symbol": symbol,
+        "computedAt": computed_at,
+        "observationCount": n,
+        "alignedBenchmarkCount": aligned_count,
+        "dataSufficient": data_sufficient,
+        "latestClose": closes[-1] if closes else None,
+        "latestDate": stock_bars[-1]["date"] if stock_bars else None,
+        "dailyVol20d": round(daily_vol_20d, 6) if daily_vol_20d is not None else None,
+        "metrics": {
+            "return1d": ret_1d,
+            "return5d": ret_5d,
+            "return20d": ret_20d,
+            "return60d": ret_60d,
+            "returnPeriod": ret_period,
+            "volatility20d": vol_20d,
+            "volatility60d": vol_60d,
+            "sma20": sma_20,
+            "sma50": sma_50,
+            "rsi14": rsi_14,
+            "volumeVs20d": volume_metric,
+            "maxDrawdown": max_drawdown,
+            "benchmarkRelative20d": benchmark_rel_20d,
+            "betaVsNifty50": beta_metric,
+        },
+        "corporateActionWarnings": ca_warnings,
+        "chartSeries": chart_series,
+        "plainLanguageSummary": " ".join(summary_parts) if summary_parts else "Insufficient historical observations to compute deterministic analytics.",
+    }
+
+
+if __name__ == "__main__":
+    raw_input = sys.stdin.read()
+    payload = json.loads(raw_input) if raw_input.strip() else {}
+    result = compute_analytics(payload)
+    sys.stdout.write(json.dumps(result))

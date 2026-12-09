@@ -1,0 +1,6 @@
+{
+  "name": "pulse intraday",
+  "description": "Minimalist Indian equities trading journal with a scroll-scrubbed 3D intraday market stage, live NSE MCP quotes, and Gemini AI trade analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

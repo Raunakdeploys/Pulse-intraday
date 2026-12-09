@@ -1,0 +1,73 @@
+const SESSION_KEY = 'pulse_intraday_session_token';
+
+export function getStoredToken() {
+  try {
+    return window.localStorage.getItem(SESSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredToken(token) {
+  try {
+    if (token) window.localStorage.setItem(SESSION_KEY, token);
+    else window.localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+async function request(url, options = {}) {
+  const token = getStoredToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers || {}),
+  };
+
+  const res = await fetch(url, { ...options, headers });
+  const text = await res.text();
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`Unexpected response (${res.status})`);
+  }
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const pulseApi = {
+  getIntraday: (symbol = 'NIFTY 50') =>
+    request(`/api/pulse/intraday?symbol=${encodeURIComponent(symbol)}`),
+  getHealth: () => request('/api/health'),
+  demoLogin: () => request('/api/auth/demo', { method: 'POST' }),
+  googleDemoLogin: () => request('/api/auth/google-demo', { method: 'POST' }),
+  requestOtp: (payload) =>
+    request('/api/auth/request-otp', { method: 'POST', body: JSON.stringify(payload) }),
+  verifyOtp: (payload) =>
+    request('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify(payload) }),
+  getMe: () => request('/api/auth/me'),
+  updatePreferences: (prefs) =>
+    request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(prefs) }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  getTrades: () => request('/api/trades'),
+  createTrade: (payload) =>
+    request('/api/trades', { method: 'POST', body: JSON.stringify(payload) }),
+  updateTrade: (id, payload) =>
+    request(`/api/trades/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteTrade: (id) =>
+    request(`/api/trades/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getAlerts: () => request('/api/alerts'),
+  createAlert: (payload) =>
+    request('/api/alerts', { method: 'POST', body: JSON.stringify(payload) }),
+  updateAlert: (id, payload) =>
+    request(`/api/alerts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteAlert: (id) =>
+    request(`/api/alerts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  analyze: (payload) =>
+    request('/api/analyze', { method: 'POST', body: JSON.stringify(payload) }),
+  searchInstruments: (q) => request(`/api/instruments/search?q=${encodeURIComponent(q || '')}`),
+};
