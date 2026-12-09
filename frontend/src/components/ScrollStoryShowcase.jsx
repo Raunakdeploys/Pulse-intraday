@@ -476,7 +476,7 @@ export default function ScrollStoryShowcase({
             </div>
 
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
-              <div className="sm:col-span-6 flex flex-col gap-3.5">
+              <div className="sm:col-span-6 flex flex-col justify-center">
                 {DRIFT_ITEMS.map((item, idx) => {
                   const spread = reducedMotion ? 0 : (1 - driftProgress) * (idx === 0 ? -18 : idx === 1 ? 22 : -14);
                   const opacity = reducedMotion ? 1 : 0.45 + driftProgress * 0.55;
@@ -487,14 +487,11 @@ export default function ScrollStoryShowcase({
                         transform: `translate3d(${spread}px, ${reducedMotion ? 0 : (1 - driftProgress) * (idx - 1) * 10}px, 0)`,
                         opacity,
                       }}
-                      className="rounded-2xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-5 shadow-[0_2px_14px_rgba(0,0,0,0.04)] transition-transform duration-300"
+                      className="bg-transparent py-4 border-b border-black/[0.08] last:border-b-0 transition-transform duration-300"
                     >
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="text-[11px] font-semibold tracking-wide text-[#86868b] uppercase">
-                          {item.tag}
-                        </span>
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#d97706]" />
-                      </div>
+                      <span className="block text-[11px] font-semibold tracking-wide text-[#86868b] uppercase mb-1">
+                        {item.tag}
+                      </span>
                       <h3 className="text-sm font-semibold text-[#1d1d1f]">{item.title}</h3>
                       <p className="mt-1 text-xs leading-relaxed text-[#6e6e73]">{item.subtitle}</p>
                     </div>
@@ -541,10 +538,10 @@ export default function ScrollStoryShowcase({
         </div>
       </section>
 
-      {/* SECTION 3: SCROLL-FILLING CONTINUOUS TIMELINE CARD */}
-      <section id="timeline" ref={timelineRef} className="bg-transparent pb-20 sm:pb-24">
+      {/* SECTION 3: SCROLL-FILLING CONTINUOUS TIMELINE */}
+      <section id="timeline" ref={timelineRef} className="bg-transparent">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
+          <div className="border-t border-black/[0.08] py-16 sm:py-20">
             <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
               <div>
                 <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-2">
@@ -562,7 +559,7 @@ export default function ScrollStoryShowcase({
               </div>
             </div>
 
-            <div className="h-2 w-full rounded-full bg-[#f5f5f7] overflow-hidden mb-8">
+            <div className="h-2 w-full rounded-full bg-black/[0.08] overflow-hidden mb-8">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-[#0071e3] via-[#2997ff] to-[#ff9f0a] transition-[width] duration-200"
                 style={{ width: `${Math.round(timelineProgress * 100)}%` }}
@@ -592,9 +589,9 @@ export default function ScrollStoryShowcase({
       </section>
 
       {/* SECTION 4: AI ANALYZER GLASS PORTAL */}
-      <section id="ai-portal" className="bg-transparent pb-16 sm:pb-20">
+      <section id="ai-portal" className="bg-transparent">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="border-t border-black/[0.08] py-16 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5 space-y-3.5">
               <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
                 Gemini AI Research & Debate
@@ -626,13 +623,11 @@ export default function ScrollStoryShowcase({
       </section>
 
       {/* SECTION 5: PRIVACY & CONTROL STRIP */}
-      <section id="privacy" className="bg-transparent pb-16 sm:pb-20">
+      <section id="privacy" className="bg-transparent">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-9 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-            <div className="flex items-start gap-4">
-              <div className="h-11 w-11 rounded-2xl bg-[#f5f5f7] flex items-center justify-center shrink-0 text-[#1d1d1f]">
-                <Lock className="w-5 h-5" />
-              </div>
+          <div className="border-t border-black/[0.08] py-14 sm:py-16 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+            <div className="flex items-start gap-3.5">
+              <Lock className="w-5 h-5 mt-0.5 shrink-0 text-[#1d1d1f]" />
               <div>
                 <h3 className="text-base font-semibold tracking-[-0.02em] text-[#1d1d1f]">
                   Private trade ledger, zero ad tracking.

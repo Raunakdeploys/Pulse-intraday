@@ -267,7 +267,7 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
         </form>
       ) : (
         <form onSubmit={handleVerifyOtp} className="space-y-4">
-          <div className="rounded-2xl bg-[#f5f5f7] p-4 space-y-2">
+          <div className="border-y border-black/[0.08] py-3 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <span className="text-[#6e6e73] flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#0071e3]" />
@@ -331,7 +331,7 @@ export function InlineWorkspaceGate({ onAuthenticated }) {
   return (
     <section id="workspace-gate" className="bg-transparent pb-24">
       <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-        <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="border-t border-black/[0.08] pt-16 sm:pt-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-4">
             <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
               Authenticated Journal Workspace
@@ -342,7 +342,7 @@ export function InlineWorkspaceGate({ onAuthenticated }) {
             <p className="text-sm sm:text-base leading-relaxed text-[#6e6e73] max-w-lg">
               Manage open and closed Indian equity trades, set live NSE threshold alerts, and run server-side Gemini trade audits—all inside a crisp, zero-clutter workspace.
             </p>
-            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-black/[0.06] tabular-nums">
+            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-black/[0.08] tabular-nums">
               <div>
                 <p className="text-xl font-semibold text-[#1d1d1f]">5</p>
                 <p className="text-xs text-[#6e6e73]">Focused views</p>
@@ -359,7 +359,7 @@ export function InlineWorkspaceGate({ onAuthenticated }) {
           </div>
 
           <div className="lg:col-span-6">
-            <div className="mx-auto max-w-md rounded-3xl border border-black/[0.06] bg-white p-7 shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
+            <div className="mx-auto max-w-md">
               <AuthCardContent initialMode="signin" onAuthenticated={onAuthenticated} />
             </div>
           </div>

@@ -383,7 +383,7 @@ function PulseAppShell() {
                   ) : (
                     <section id="workspace-gate" className="bg-transparent pb-24">
                       <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-                        <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                        <div className="border-t border-black/[0.08] pt-14 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
                           <div>
                             <p className="text-xs font-semibold text-[#0071e3] uppercase">Signed in as {user.displayName}</p>
                             <h2 className="mt-1 text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
