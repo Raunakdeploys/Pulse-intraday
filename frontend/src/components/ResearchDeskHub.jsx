@@ -32,7 +32,9 @@ import {
   ForecastInfographic,
   FundamentalHealthInfographic,
   MarketOverviewInfographic,
+  NewsAuditInfographic,
   PortfolioRiskInfographic,
+  QualityGateScorecard,
   TechnicalHealthInfographics,
 } from '@/components/ResearchInfographics';
 import { pulseApi } from '@/lib/api';
@@ -46,8 +48,8 @@ const SCREENER_TABS = [
   { id: 'financials', label: 'Financials & Ratios' },
   { id: 'technicals', label: 'Charts & Technicals' },
   { id: 'debate', label: 'Bull vs Bear Debate' },
-  { id: 'risk_evidence', label: 'Forecast, Risk & Evidence' },
-  { id: 'full_report', label: 'Full Report (01–09)' },
+  { id: 'risk_evidence', label: 'Forecast, Risk & Quality Gate' },
+  { id: 'full_report', label: 'Full Report (A–K)' },
 ];
 
 const STAGE_ORDER = [
@@ -133,6 +135,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const esRef = useRef(null);
   const pollRef = useRef(null);
   const inspectorRef = useRef(null);
+  const qualityGateRef = useRef(null);
 
   const stopRunListeners = () => {
     if (esRef.current) {
@@ -515,6 +518,14 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     debatePayload?.bearReport || (debatePayload?.reports || []).find((r) => r.agent_name === 'bear_researcher');
   const debateRecord = debatePayload?.debate;
   const partialFailures = runDetail?.partialFailures || debatePayload?.partialFailures || [];
+  const qualityGate =
+    forecast?.judge_reasoning?.qualityGate ||
+    debatePayload?.qualityGate ||
+    forecastData?.qualityGate ||
+    null;
+  const sectorAudit = qualityGate?.sectorAudit || overview?.sectorAudit || null;
+  const newsAudit = qualityGate?.newsAudit || overview?.newsAudit || null;
+  const forecastControl = qualityGate?.forecastControl || null;
 
   const fourQuestionMetrics = useMemo(
     () => buildFourQuestionMetrics({ symbol, quote, analytics, riskData }),
@@ -637,16 +648,24 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     }, 60);
   };
 
+  const handleOpenQualityScorecard = () => {
+    setActiveTab('risk_evidence');
+    window.setTimeout(() => {
+      qualityGateRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
+
   const navSections = [
-    { id: 'sec-big-picture', label: '1. Big Picture' },
-    { id: 'sec-understand-stock', label: '2. Understand Stock' },
-    { id: 'sec-financial-health', label: '3. Financials' },
-    { id: 'sec-technical-health', label: '4. Technicals' },
-    { id: 'sec-debate', label: '5. Debate' },
-    { id: 'sec-forecast', label: '6. Forecast' },
-    { id: 'sec-risk-check', label: '7. Risk Check' },
-    { id: 'sec-evidence', label: '8. Evidence' },
-    { id: 'sec-invalidation', label: '9. Change Mind?' },
+    { id: 'sec-big-picture', label: 'A–B. Verdict & Summary' },
+    { id: 'sec-understand-stock', label: 'C1. Benchmark' },
+    { id: 'sec-technical-health', label: 'C2. Technicals' },
+    { id: 'sec-financial-health', label: 'D. Fundamentals' },
+    { id: 'sec-evidence', label: 'E. News & Evidence' },
+    { id: 'sec-debate', label: 'F–G. Bull/Bear & Judge' },
+    { id: 'sec-forecast', label: 'H. 4W Forecast' },
+    { id: 'sec-risk-check', label: 'I. Risk Analysis' },
+    { id: 'sec-invalidation', label: 'J. Change Mind?' },
+    { id: 'sec-quality-gate', label: 'K. Quality Gate' },
   ];
 
   const renderSection01 = () => (
@@ -815,6 +834,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         fundamentalsHistory={fundamentalsHistory}
         corporateActions={overview?.corporateActions || []}
         skills={skills}
+        sectorAudit={sectorAudit}
         onSelectEvidence={setSelectedEvidence}
         evidenceById={evidenceById}
       />
@@ -888,6 +908,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         priorForecast={priorForecast}
         history={forecastData?.history || []}
         evaluationData={evaluationData}
+        forecastControl={forecastControl}
       />
 
       {forecast?.assumptions?.length > 0 && (
@@ -1058,6 +1079,12 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       proSubtitle="Source Verification, 6 Independent Analysts & Adversarial Stress Testing"
       plainSummary={evidencePlain}
     >
+      <NewsAuditInfographic
+        newsAudit={newsAudit}
+        evidenceById={evidenceById}
+        onSelectEvidence={setSelectedEvidence}
+      />
+
       <EvidenceQualityInfographic
         evidence={evidence}
         analystReports={analystReports}
@@ -1257,6 +1284,24 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     </ReportSection>
   );
 
+  const renderSectionQualityGate = () => (
+    <div id="sec-quality-gate" ref={qualityGateRef} className="scroll-mt-24">
+      <ReportSection
+        id="sec-quality-audit-card"
+        number="K"
+        title="Chief Editor Quality Gate & 5-Step Audit"
+        proSubtitle="9/10 Financial Intelligence Standard · 100-Point Rubric, Repair Cycles & Forced Reasoning Chains"
+        plainSummary={
+          qualityGate
+            ? `Quality Audit scored this report ${qualityGate.finalScore}/100 (${qualityGate.bandLabel}) across data accuracy, verified citations, false-reasoning rules, and risk discipline.`
+            : 'After running the multi-agent debate, the Chief Research Editor automatically audits the entire report out of 100 points and repairs any reasoning gaps.'
+        }
+      >
+        <QualityGateScorecard qualityGate={qualityGate} />
+      </ReportSection>
+    </div>
+  );
+
   return (
     <div className="space-y-5">
       {/* TOP BAR: CLEAN WATCHLIST + SEARCH + GLOSSARY */}
@@ -1366,6 +1411,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         analytics={analytics}
         forecast={forecast}
         decisionCard={decisionCard}
+        qualityGate={qualityGate}
+        onOpenQualityScorecard={handleOpenQualityScorecard}
         overviewLoading={overviewLoading}
         isRunning={isRunning}
         runStatus={runStatus}
@@ -1431,6 +1478,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
 
       {activeTab === 'risk_evidence' && (
         <div className="space-y-6">
+          {renderSectionQualityGate()}
           {renderSection06()}
           {renderSection07()}
           {renderSection08()}
@@ -1455,13 +1503,14 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           </nav>
           {renderSection01()}
           {renderSection02()}
-          {renderSection03()}
           {renderSection04()}
+          {renderSection03()}
+          {renderSection08()}
           {renderSection05()}
           {renderSection06()}
           {renderSection07()}
-          {renderSection08()}
           {renderSection09()}
+          {renderSectionQualityGate()}
         </div>
       )}
 

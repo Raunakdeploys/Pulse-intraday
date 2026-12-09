@@ -148,6 +148,7 @@ export function buildFrozenEvidencePacket({
           dataSufficient: Boolean(analytics.dataSufficient),
           metrics: analytics.metrics || {},
           dailyVol20d: analytics.dailyVol20d ?? null,
+          supportResistance: analytics.supportResistance || null,
           corporateActionWarnings: analytics.corporateActionWarnings || [],
           plainLanguageSummary: analytics.plainLanguageSummary || '',
         }

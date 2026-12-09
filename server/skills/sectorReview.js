@@ -1,3 +1,5 @@
+import { classifySectorFramework } from '../services/qualityGate.js';
+
 const MACRO_SECTOR_REGEX = /(rbi|repo\s+rate|inflation|cpi|gdp|fed|tariff|rupee|inr|crude|sector|industry|policy|ministry|regulation|sebi|it\s+spend|credit\s+growth)/i;
 
 export function runSectorReviewSkill(input = {}) {
@@ -7,6 +9,7 @@ export function runSectorReviewSkill(input = {}) {
     (e) => e.trust_status !== 'quarantined_injection' && e.trust_status !== 'unverified_rumour'
   );
   const macroItems = trusted.filter((e) => MACRO_SECTOR_REGEX.test(`${e.title || ''} ${e.excerpt || ''}`));
+  const sectorFramework = classifySectorFramework(instrument?.symbol, instrument?.sector);
 
   const missingInputs = ['dedicated_sector_index_series'];
   const limitations = [
@@ -23,9 +26,10 @@ export function runSectorReviewSkill(input = {}) {
   return {
     skill: 'sector_review',
     sufficient: Boolean(instrument?.sector && (benchmarkQuote?.lastPrice !== null || macroItems.length > 0)),
-    summary: `Sector: ${instrument?.sector || 'Unknown'}. Stock day move ${quote?.changePct ?? 'N/A'}% vs NIFTY 50 ${benchmarkQuote?.changePct ?? 'N/A'}%; ${macroItems.length} macro/sector evidence item(s).`,
+    summary: `Sector: ${instrument?.sector || 'Unknown'} (${sectorFramework.label}). Stock day move ${quote?.changePct ?? 'N/A'}% vs NIFTY 50 ${benchmarkQuote?.changePct ?? 'N/A'}%; ${macroItems.length} macro/sector evidence item(s).`,
     data: {
       sector: instrument?.sector || 'Unknown',
+      sectorFramework,
       stockDayChangePct: quote?.changePct ?? null,
       benchmarkDayChangePct: benchmarkQuote?.changePct ?? null,
       marketBreadth: marketBreadth || null,

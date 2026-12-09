@@ -15,6 +15,7 @@ import { loadRunStages, resumeAnalysisRun, runEmitter, startAnalysisRun } from '
 import { runPythonScript } from '../services/pythonBridge.js';
 import { prepareShockInput, SHOCK_SCENARIOS } from '../services/shocks.js';
 import { monitorPaperTradeThesis, closeAndReviewPaperTrade } from '../services/thesisMonitor.js';
+import { buildSectorFundamentalAudit, classifyNewsEvidence, classifySectorFramework } from '../services/qualityGate.js';
 import { runResearchSkills } from '../skills/index.js';
 
 function mapFundamentalRow(row) {
@@ -165,6 +166,7 @@ export function createApiRouter({ db, marketAdapter }) {
       bearReport: reports.find((r) => r.agent_name === 'bear_researcher') || null,
       debate,
       judgeReasoning,
+      qualityGate: judgeReasoning?.qualityGate || null,
     };
 
     const ledger = getForecastHistoryForSymbol(dbConn, run.symbol);
@@ -178,6 +180,7 @@ export function createApiRouter({ db, marketAdapter }) {
       previousForecast: previousFc,
       history: ledger.forecasts,
       calibration: ledger.calibration,
+      qualityGate: judgeReasoning?.qualityGate || null,
     };
 
     const snap = dbConn.prepare('SELECT * FROM portfolio_snapshots WHERE run_id = ? ORDER BY created_at DESC LIMIT 1').get(run.id);
@@ -232,6 +235,7 @@ export function createApiRouter({ db, marketAdapter }) {
       fundamentals: fundRows[0] || null,
       fundamentalsHistory: [...fundRows].reverse(),
       skills: packetSkills,
+      qualityGate: judgeReasoning?.qualityGate || null,
     };
   }
 
@@ -337,6 +341,16 @@ export function createApiRouter({ db, marketAdapter }) {
         fundamentals: latestFund,
       });
 
+      const sectorFramework = classifySectorFramework(symbol, inst.sector);
+      const sectorAudit = buildSectorFundamentalAudit({
+        symbol,
+        sector: inst.sector,
+        fundamentals: latestFund,
+        evidenceItems: evidence,
+        corporateActions: corpActions.actions || [],
+      });
+      const newsAudit = classifyNewsEvidence(evidence, []);
+
       res.json({
         instrument: inst,
         resolutionNote: resolution.resolutionNote,
@@ -354,6 +368,9 @@ export function createApiRouter({ db, marketAdapter }) {
         fundamentals: latestFund,
         fundamentalsHistory: [...fundRows].reverse(),
         skills,
+        sectorFramework,
+        sectorAudit,
+        newsAudit,
         evidence,
         evidenceErrors,
         runs,
@@ -721,6 +738,7 @@ export function createApiRouter({ db, marketAdapter }) {
       bearReport: reports.find((r) => r.agent_name === 'bear_researcher') || null,
       debate,
       judgeReasoning,
+      qualityGate: judgeReasoning?.qualityGate || null,
     });
   });
 
@@ -747,6 +765,7 @@ export function createApiRouter({ db, marketAdapter }) {
       previousForecast: previous,
       history: ledger.forecasts,
       calibration: ledger.calibration,
+      qualityGate: current?.judge_reasoning?.qualityGate || null,
     });
   });
 

@@ -18,6 +18,7 @@ import {
 import { getDecisionMemory } from '../services/decisionMemory.js';
 import { evaluateHumanReviewEscalation } from '../services/escalation.js';
 import { commitImmutableForecast, getForecastHistoryForSymbol } from '../services/forecastLedger.js';
+import { runQualityGateWithRepair } from '../services/qualityGate.js';
 import { runPythonScript } from '../services/pythonBridge.js';
 import {
   createInitialStages,
@@ -916,6 +917,38 @@ async function executePipeline(
       deadlineAt,
     });
 
+    const qualityGateRes = await runQualityGateWithRepair({
+      evidencePacket,
+      analystReports,
+      bullReport,
+      bearReport,
+      debateRecord,
+      judge: judgeStageRes.judge,
+      decisionMemory,
+      invokeModelFn,
+      modelConfig: getModelConfig(),
+      enableLlmRepair: typeof invokeModelFn !== 'function',
+      deadlineAt,
+    });
+
+    const finalJudge = qualityGateRes.judge;
+    const qualityGate = qualityGateRes.qualityGate;
+
+    logAuditEvent(db, {
+      runId,
+      actor: 'chief_research_editor',
+      eventType: 'QUALITY_GATE_AUDITED',
+      details: {
+        initialScore: qualityGate.initialScore,
+        finalScore: qualityGate.finalScore,
+        band: qualityGate.band,
+        meetsTarget90: qualityGate.meetsTarget90,
+        criticalFailureOverride: qualityGate.criticalFailureOverride,
+        repairCyclesExecuted: qualityGate.repairCyclesExecuted,
+        falseReasoningCount: qualityGate.falseReasoningDetections.length,
+      },
+    });
+
     const isPartial = partialFailures.length > 0 ? 1 : 0;
     db.prepare('UPDATE analysis_runs SET model_name = ?, is_partial = ?, partial_failures_json = ? WHERE id = ?').run(
       judgeStageRes.modelName,
@@ -939,10 +972,12 @@ async function executePipeline(
       status: 'completed',
       inputHash: judgeInputHash,
       outputRef: {
-        stance: judgeStageRes.judge.stance,
-        probabilityOutperform: judgeStageRes.judge.probability_outperform,
-        confidence: judgeStageRes.judge.confidence,
-        evidenceStrength: judgeStageRes.judge.evidence_strength,
+        stance: finalJudge.stance,
+        probabilityOutperform: finalJudge.probability_outperform,
+        confidence: finalJudge.confidence,
+        evidenceStrength: finalJudge.evidence_strength,
+        qualityScore: qualityGate.finalScore,
+        qualityBand: qualityGate.band,
       },
     });
 
@@ -984,25 +1019,26 @@ async function executePipeline(
       symbol,
       baselinePrice: quote.lastPrice,
       benchmarkBaseline: benchmarkQuote?.lastPrice ?? null,
-      probabilityOutperform: judgeStageRes.judge.probability_outperform,
-      confidence: judgeStageRes.judge.confidence,
-      thesis: judgeStageRes.judge.thesis,
-      plainLanguageSummary: judgeStageRes.judge.plain_language_summary,
-      invalidationConditions: judgeStageRes.judge.invalidation_conditions,
+      probabilityOutperform: finalJudge.probability_outperform,
+      confidence: finalJudge.confidence,
+      thesis: finalJudge.thesis,
+      plainLanguageSummary: finalJudge.plain_language_summary,
+      invalidationConditions: finalJudge.invalidation_conditions,
       judgeReasoning: {
-        stance: judgeStageRes.judge.stance,
-        plain_language_hindi: judgeStageRes.judge.plain_language_hindi || '',
-        evidence_strength: judgeStageRes.judge.evidence_strength,
-        accepted_arguments: judgeStageRes.judge.accepted_arguments,
-        rejected_arguments: judgeStageRes.judge.rejected_arguments,
-        failed_agents: judgeStageRes.judge.failed_agents,
-        memory_records_consulted: judgeStageRes.judge.memory_records_consulted,
+        stance: finalJudge.stance,
+        plain_language_hindi: finalJudge.plain_language_hindi || '',
+        evidence_strength: finalJudge.evidence_strength,
+        accepted_arguments: finalJudge.accepted_arguments,
+        rejected_arguments: finalJudge.rejected_arguments,
+        failed_agents: finalJudge.failed_agents,
+        memory_records_consulted: finalJudge.memory_records_consulted,
         data_freshness: quote.freshness,
         stale_acknowledged: Boolean(acknowledgeStale),
         evidence_packet_hash: evidencePacket.packetHash,
         humanReviewEscalation,
+        qualityGate,
       },
-      evidenceIds: judgeStageRes.judge.cited_evidence_ids,
+      evidenceIds: finalJudge.cited_evidence_ids,
       modelVersion: `${judgeStageRes.modelName}/${judgeStageRes.promptVersion}`,
       evidencePacketHash: evidencePacket.packetHash,
     });

@@ -26,6 +26,8 @@ export default function HeroStockTerminal({
   analytics,
   forecast,
   decisionCard,
+  qualityGate,
+  onOpenQualityScorecard,
   overviewLoading,
   isRunning,
   runStatus,
@@ -567,13 +569,32 @@ export default function HeroStockTerminal({
         <div className="space-y-5">
           {/* Primary Run Action */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#0071e3]">AI Research Verdict</span>
-              {forecast && (
-                <span className="text-[11px] text-[#6e6e73] tabular-nums">
-                  {forecast.confidence} confidence · {forecast.judge_reasoning?.evidence_strength || 'weak'} evidence
-                </span>
-              )}
+              <div className="flex items-center gap-2 tabular-nums">
+                {qualityGate && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenQualityScorecard?.()}
+                    className={cn(
+                      'px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-85',
+                      qualityGate.criticalFailureOverride
+                        ? 'bg-[#dc2626]/12 text-[#dc2626]'
+                        : qualityGate.finalScore >= 90
+                          ? 'bg-[#16a34a]/12 text-[#16a34a]'
+                          : 'bg-[#d97706]/12 text-[#92400e]'
+                    )}
+                    title="Inspect 100-point Quality Gate Scorecard"
+                  >
+                    Quality {qualityGate.finalScore}/100
+                  </button>
+                )}
+                {forecast && (
+                  <span className="text-[11px] text-[#6e6e73]">
+                    {forecast.confidence} confidence · {forecast.judge_reasoning?.evidence_strength || 'weak'} evidence
+                  </span>
+                )}
+              </div>
             </div>
 
             <Button

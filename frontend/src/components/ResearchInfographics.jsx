@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   CheckCircle2,
+  Newspaper,
   Scale,
   ShieldAlert,
   ShieldCheck,
@@ -9,6 +11,29 @@ import {
 import { DualLayerBox, GlossaryTerm, ReadMoreDisclosure } from '@/components/ui/MetricExplainer';
 import { buildEvidenceQualityStats, unwrapMetricNumber } from '@/lib/financialExplainers';
 import { cn, formatInr } from '@/lib/utils';
+
+const EPISTEMIC_BADGE_STYLE = {
+  VERIFIED: 'bg-[#16a34a]/10 text-[#16a34a]',
+  CALCULATED: 'bg-[#0071e3]/10 text-[#0071e3]',
+  'SUPPORTED INFERENCE': 'bg-[#0ea5e9]/10 text-[#0284c7]',
+  UNVERIFIED: 'bg-[#d97706]/12 text-[#92400e]',
+  CONTESTED: 'bg-[#dc2626]/10 text-[#dc2626]',
+  UNAVAILABLE: 'bg-[#e5e7eb] text-[#6e6e73]',
+};
+
+export function EpistemicBadge({ label }) {
+  const clean = String(label || 'UNAVAILABLE').toUpperCase();
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide uppercase shrink-0',
+        EPISTEMIC_BADGE_STYLE[clean] || EPISTEMIC_BADGE_STYLE.UNAVAILABLE
+      )}
+    >
+      {clean}
+    </span>
+  );
+}
 
 /* 1. MARKET OVERVIEW: Big Highlighted Stock vs NIFTY 50 Visual Story (Zero duplicate quote mini-cards) */
 export function MarketOverviewInfographic({ symbol, bench, analytics, marketBreadth }) {
@@ -325,10 +350,11 @@ export function FundamentalHealthInfographic({
   fundamentalsHistory = [],
   corporateActions = [],
   skills = null,
+  sectorAudit = null,
   onSelectEvidence,
   evidenceById,
 }) {
-  const isBank = /bank|financial/i.test(sector || '');
+  const isBank = sectorAudit?.framework?.code === 'BANKING_FINANCE' || /bank|financial/i.test(sector || '');
   const earningsSkill = skills?.earnings_review;
   const valSkill = skills?.valuation_review;
   const bsSkill = skills?.balance_sheet_review;
@@ -339,6 +365,40 @@ export function FundamentalHealthInfographic({
 
   return (
     <div className="space-y-6">
+      {sectorAudit && (
+        <div className="rounded-3xl bg-white border border-black/[0.06] p-5 sm:p-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#0071e3] block">
+                Sector-Specific Fundamental Framework
+              </span>
+              <h3 className="text-base font-bold text-[#1d1d1f]">
+                {sectorAudit.framework?.label || 'General Listed Equity'} Checklist ({sectorAudit.availableCount}/{sectorAudit.totalChecked} verified)
+              </h3>
+            </div>
+            <EpistemicBadge label={sectorAudit.availableCount >= 4 ? 'VERIFIED' : sectorAudit.availableCount > 0 ? 'UNVERIFIED' : 'UNAVAILABLE'} />
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-2 border-t border-black/[0.05] tabular-nums">
+            {(sectorAudit.checklist || []).map((item) => (
+              <div key={item.metric} className="space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] text-[#6e6e73] truncate">{item.metric}</span>
+                </div>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-sm font-bold text-[#1d1d1f]">
+                    {item.value !== null && item.value !== undefined ? item.value : '—'}
+                  </span>
+                  <EpistemicBadge label={item.status} />
+                </div>
+              </div>
+            ))}
+          </div>
+          {sectorAudit.honestGapDisclosure && (
+            <p className="text-xs text-[#6e6e73] leading-relaxed">{sectorAudit.honestGapDisclosure}</p>
+          )}
+        </div>
+      )}
+
       {hasStructured ? (
         <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-6 sm:p-8 space-y-6">
           {/* Open Highlighted Valuation & Profitability Band (No cramped sub-cards) */}
@@ -766,28 +826,45 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
             {rsi14 === null
               ? `Need at least 15 days of prices to measure momentum for ${symbol}.`
               : rsi14 >= 70
-                ? `${symbol} has been rising very quickly and sits in an overheated zone where short cool-offs often happen.`
+                ? `${symbol} has been rising rapidly and sits in an overheated zone where pullbacks become more plausible, though RSI alone never guarantees a decline.`
                 : rsi14 <= 30
-                  ? `${symbol} dropped sharply recently and sits in oversold territory.`
+                  ? `${symbol} dropped sharply recently and sits in oversold territory where bounces become more plausible, though not guaranteed.`
                   : rsi14 >= 55
                     ? `${symbol} has steady upward momentum — buyers are stronger than sellers without extreme overheating.`
                     : `Momentum is balanced — neither buyers nor sellers have pushed prices to an extreme.`}
           </p>
 
-          <ReadMoreDisclosure label="Read more: MACD trend speed & exact technical math">
+          {/* MACD (12,26,9) Clear Trend Indicator */}
+          <div className="rounded-2xl bg-white/90 border border-black/[0.06] p-4 space-y-1.5 tabular-nums">
+            <div className="flex items-center justify-between gap-2">
+              <GlossaryTerm term="MACD" label="MACD (12, 26, 9)" currentValue={macdVal ? `${macdVal.macdLine}` : 'Pending'} className="text-xs font-bold text-[#1d1d1f]" />
+              <EpistemicBadge label={macdVal ? 'CALCULATED' : 'UNAVAILABLE'} />
+            </div>
+            {macdVal ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6e6e73]">
+                <span>
+                  MACD Line: <strong className="text-[#1d1d1f]">{macdVal.macdLine}</strong> · Signal: <strong className="text-[#1d1d1f]">{macdVal.signalLine}</strong> · Hist: <strong className={macdVal.histogram >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}>{macdVal.histogram}</strong>
+                </span>
+                <span className={cn('font-bold uppercase', /bullish/i.test(macdVal.trend) ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
+                  {String(macdVal.trend || '').replace(/_/g, ' ')}
+                </span>
+              </div>
+            ) : (
+              <p className="text-xs text-[#6e6e73]">Need at least 35 daily closing sessions for MACD (12,26,9) calculation.</p>
+            )}
+          </div>
+
+          <ReadMoreDisclosure label="Read more: Exact RSI & MACD trend formulas">
             <p>
               <strong>14-Period Wilder RSI:</strong> {rsi14 !== null ? `${rsi14.toFixed(1)} across ${analytics?.observationCount ?? 0} sessions.` : 'Insufficient bars.'}
             </p>
-            <p className="tabular-nums">
-              <strong><GlossaryTerm term="MACD" label="MACD (12,26,9)" />:</strong>{' '}
-              {macdVal
-                ? `Line ${macdVal.macdLine} vs Signal ${macdVal.signalLine} (${macdVal.trend.replace('_', ' ')})`
-                : 'Need ≥ 35 closing bars for MACD calculation.'}
+            <p>
+              <strong>MACD (12,26,9):</strong> Compares the 12-session Exponential Moving Average minus the 26-session EMA against its 9-session signal line to spot momentum shifts.
             </p>
           </ReadMoreDisclosure>
         </div>
 
-        {/* Panel B: Volume Crowd Strength & 20D Support/Resistance Ladder */}
+        {/* Panel B: Volume Crowd Strength & Support/Resistance Ladder + Confirmation Rule */}
         <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-6 space-y-4 tabular-nums">
           <div className="flex items-baseline justify-between gap-2">
             <div>
@@ -797,6 +874,7 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
                 <span className="text-sm font-medium text-[#6e6e73]">vs 20D avg</span>
               </div>
             </div>
+            <EpistemicBadge label={volRatio !== null ? 'CALCULATED' : 'UNAVAILABLE'} />
           </div>
 
           {volRatio !== null ? (
@@ -831,30 +909,51 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
           )}
 
           {/* Clean Floor & Ceiling Reference */}
-          <div className="grid grid-cols-2 gap-4 pt-3 border-t border-black/[0.06]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-black/[0.06]">
             <div>
-              <span className="text-[11px] font-semibold text-[#16a34a] block">20D SUPPORT FLOOR</span>
-              <span className="text-lg font-bold text-[#1d1d1f]">{sr?.support20d ? formatInr(sr.support20d) : '—'}</span>
+              <span className="text-[10px] font-semibold text-[#16a34a] block">20D SUPPORT</span>
+              <span className="text-base font-bold text-[#1d1d1f]">{sr?.support20d ? formatInr(sr.support20d) : '—'}</span>
             </div>
-            <div className="text-right">
-              <span className="text-[11px] font-semibold text-[#dc2626] block">20D RESISTANCE CEILING</span>
-              <span className="text-lg font-bold text-[#1d1d1f]">{sr?.resistance20d ? formatInr(sr.resistance20d) : '—'}</span>
+            <div>
+              <span className="text-[10px] font-semibold text-[#dc2626] block">20D RESISTANCE</span>
+              <span className="text-base font-bold text-[#1d1d1f]">{sr?.resistance20d ? formatInr(sr.resistance20d) : '—'}</span>
+            </div>
+            <div>
+              <span className="text-[10px] font-semibold text-[#6e6e73] block">PIVOT / S1</span>
+              <span className="text-base font-bold text-[#1d1d1f]">{sr?.pivot ? formatInr(sr.s1 || sr.pivot) : '—'}</span>
+            </div>
+            <div>
+              <span className="text-[10px] font-semibold text-[#6e6e73] block">60D RANGE</span>
+              <span className="text-xs font-bold text-[#1d1d1f] block mt-0.5">
+                {sr?.support60d ? `${formatInr(sr.support60d)}–${formatInr(sr.resistance60d)}` : '—'}
+              </span>
             </div>
           </div>
 
-          <ReadMoreDisclosure label="Read more: What volume & support/resistance tell you">
+          {(sr?.methodology || sr?.confirmationRule) && (
+            <div className="rounded-xl bg-white/90 border border-black/[0.05] px-3.5 py-2.5 text-xs text-[#424245] space-y-1">
+              {sr.methodology && (
+                <p><strong className="text-[#1d1d1f]">Methodology:</strong> {sr.methodology}</p>
+              )}
+              {sr.confirmationRule && (
+                <p><strong className="text-[#1d1d1f]">Confirmation Rule:</strong> {sr.confirmationRule}</p>
+              )}
+            </div>
+          )}
+
+          <ReadMoreDisclosure label="Read more: Why low volume does not prove institutions are absent">
             <p>
-              <strong>Volume:</strong>{' '}
+              <strong>Volume vs Institutional Presence:</strong>{' '}
               {volRatio === null
                 ? 'Volume history is incomplete.'
                 : volRatio < 0.75
-                  ? `Only ${Math.round(volRatio * 100)}% of normal shares traded, meaning price moves have weaker institutional confirmation.`
+                  ? `Total volume is ${Math.round(volRatio * 100)}% of the 20-day average. Lighter broad volume reflects quieter participation overall, but institutional activity cannot be ruled out without NSE delivery-percentage or bulk/block trade disclosures.`
                   : volRatio >= 1.5
-                    ? `${volRatio.toFixed(2)}× normal volume shows strong big-investor participation backing recent movement.`
+                    ? `${volRatio.toFixed(2)}× normal volume shows elevated trading participation supporting the session move.`
                     : `Normal trading activity (${volRatio.toFixed(2)}× average).`}
             </p>
             <p>
-              <strong>Floors & Ceilings:</strong> Buyers historically stepped in near {sr?.support20d ? formatInr(sr.support20d) : 'support'}, while rallies paused near {sr?.resistance20d ? formatInr(sr.resistance20d) : 'resistance'}.
+              <strong>Closing Confirmation:</strong> An intraday touch of support or resistance alone does not confirm a trend reversal without daily closing confirmation.
             </p>
           </ReadMoreDisclosure>
         </div>
@@ -1059,8 +1158,8 @@ export function DebateInfographic({
   );
 }
 
-/* 5. FORECAST INFOGRAPHIC: Highlighted Probability Hero + Calibration Read More */
-export function ForecastInfographic({ symbol, forecast, priorForecast, history = [], evaluationData }) {
+/* 5. FORECAST INFOGRAPHIC: Highlighted Probability Hero + Benchmark vs Absolute Return Separation */
+export function ForecastInfographic({ symbol, forecast, priorForecast, history = [], evaluationData, forecastControl = null }) {
   const probPct =
     forecast?.probability_outperform !== null && forecast?.probability_outperform !== undefined
       ? Number((forecast.probability_outperform * 100).toFixed(1))
@@ -1093,11 +1192,14 @@ export function ForecastInfographic({ symbol, forecast, priorForecast, history =
             </div>
           </div>
 
-          <div className="text-xs sm:text-sm text-[#6e6e73] sm:text-right">
-            <span className="block font-bold text-[#1d1d1f]">
-              Confidence: {forecast?.confidence || 'low'} · Evidence: {forecast?.judge_reasoning?.evidence_strength || 'weak'}
-            </span>
-            <span>Horizon ends: {forecast?.horizon_end?.slice(0, 10) || '—'}</span>
+          <div className="text-xs sm:text-sm text-[#6e6e73] sm:text-right space-y-1">
+            <div className="flex items-center sm:justify-end gap-2">
+              <EpistemicBadge label={probPct !== null ? 'SUPPORTED INFERENCE' : 'UNAVAILABLE'} />
+              <span className="font-bold text-[#1d1d1f]">
+                Confidence: {forecast?.confidence || 'low'} · Evidence: {forecast?.judge_reasoning?.evidence_strength || 'weak'}
+              </span>
+            </div>
+            <span className="block">Horizon ends: {forecast?.horizon_end?.slice(0, 10) || '—'}</span>
           </div>
         </div>
 
@@ -1122,10 +1224,47 @@ export function ForecastInfographic({ symbol, forecast, priorForecast, history =
           </div>
         </div>
 
+        {/* Benchmark Outperformance vs Standalone Absolute Return Separation */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+          <div className="rounded-2xl bg-white border border-black/[0.06] p-4 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#0071e3]">
+                1. Benchmark Relative Forecast (vs NIFTY 50)
+              </span>
+              <EpistemicBadge label={probPct !== null ? 'SUPPORTED INFERENCE' : 'UNAVAILABLE'} />
+            </div>
+            <p className="text-xs sm:text-sm text-[#1d1d1f] leading-relaxed">
+              {forecastControl?.insufficientEvidenceDisclosure
+                ? forecastControl.insufficientEvidenceDisclosure
+                : probPct !== null
+                  ? `${probPct}% probability that ${symbol} outperforms NIFTY 50 over 20 sessions. Beating NIFTY 50 can still occur in a down market if NIFTY falls steeper.`
+                  : 'Insufficient validated evidence to provide a reliable numerical probability.'}
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-white border border-black/[0.06] p-4 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#1d1d1f]">
+                2. Absolute Return & Downside Scenario
+              </span>
+              <EpistemicBadge label={forecastControl?.downsideRiskScenario ? 'CALCULATED' : 'UNAVAILABLE'} />
+            </div>
+            <p className="text-xs sm:text-sm text-[#1d1d1f] leading-relaxed">
+              {forecastControl?.absoluteReturnNote ||
+                `Absolute standalone return (${forecastControl?.absoluteReturnAssessment || 'unverified'}) depends on broad market direction and cannot be guaranteed from benchmark odds alone.`}
+            </p>
+            {forecastControl?.downsideRiskScenario && (
+              <p className="text-[11px] text-[#dc2626] font-medium pt-0.5">
+                Downside Risk: {forecastControl.downsideRiskScenario}
+              </p>
+            )}
+          </div>
+        </div>
+
         <DualLayerBox
           simpleText={
             probPct === null
-              ? 'The Judge withheld a probability score because verified exchange data or evidence was insufficient.'
+              ? 'Insufficient validated evidence to provide a reliable numerical probability. Directional speculation was withheld cleanly.'
               : `Think of ${probPct}% like this: out of 100 similar 4-week setups, the system expects ${symbol} to earn a higher return than the NIFTY 50 index in roughly ${Math.round(probPct)} cases — and trail NIFTY 50 in roughly ${Math.round(100 - probPct)} cases. It is NOT a guaranteed profit.`
           }
           professionalText={
@@ -1353,6 +1492,307 @@ export function EvidenceQualityInfographic({ evidence = [], analystReports = [],
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/* 8. NEWS AUDIT & QUARANTINE SEPARATION (Section E) */
+export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence }) {
+  if (!newsAudit) return null;
+
+  const groups = [
+    {
+      key: 'positive',
+      title: 'Verified Positive News',
+      badge: 'VERIFIED',
+      tone: 'border-[#16a34a]/20 bg-[#f0fdf4]/60',
+      titleColor: 'text-[#16a34a]',
+      items: newsAudit.verifiedPositive || [],
+      empty: 'No verified positive news or company announcements in current feed.',
+    },
+    {
+      key: 'negative',
+      title: 'Verified Negative / Risk News',
+      badge: 'VERIFIED',
+      tone: 'border-[#dc2626]/20 bg-[#fef2f2]/60',
+      titleColor: 'text-[#dc2626]',
+      items: newsAudit.verifiedNegative || [],
+      empty: 'No verified negative news alerts in current feed.',
+    },
+    {
+      key: 'quarantined',
+      title: 'Unverified / Quarantined',
+      badge: 'CONTESTED',
+      tone: 'border-[#d97706]/25 bg-[#fffbeb]/70',
+      titleColor: 'text-[#92400e]',
+      items: newsAudit.unverifiedOrQuarantined || [],
+      empty: 'Zero unverified rumours or injection attempts flagged.',
+    },
+  ];
+
+  return (
+    <div className="rounded-3xl border border-black/[0.06] bg-white p-6 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Newspaper className="w-5 h-5 text-[#0071e3]" />
+          <div>
+            <h3 className="text-base font-bold text-[#1d1d1f]">Verified News vs Unverified Rumour Audit</h3>
+            <p className="text-xs text-[#6e6e73]">
+              Separates verified company announcements and cited press from unverified rumours & injection attempts.
+            </p>
+          </div>
+        </div>
+        <span className="text-xs text-[#6e6e73] tabular-nums">
+          {newsAudit.verifiedCount} verified · {newsAudit.quarantinedCount} filtered
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {groups.map((grp) => (
+          <div key={grp.key} className={cn('rounded-2xl border p-4 space-y-3', grp.tone)}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={cn('text-xs font-bold', grp.titleColor)}>
+                {grp.title} ({grp.items.length})
+              </span>
+              <EpistemicBadge label={grp.badge} />
+            </div>
+
+            {grp.items.length > 0 ? (
+              <div className="space-y-2.5">
+                {grp.items.slice(0, 4).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      const found = evidenceById?.get(item.id);
+                      if (found && onSelectEvidence) onSelectEvidence(found);
+                    }}
+                    className="w-full text-left rounded-xl bg-white/95 border border-black/[0.06] p-3 space-y-1 hover:border-[#0071e3]/40 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[#6e6e73]">
+                      <span className="uppercase text-[#0071e3]">
+                        {item.kind === 'company_announcement' ? 'Company Announcement' : 'Market Commentary'}
+                      </span>
+                      <span className="tabular-nums">{item.publishedAt ? String(item.publishedAt).slice(0, 10) : 'Recent'}</span>
+                    </div>
+                    <p className="text-xs font-semibold text-[#1d1d1f] line-clamp-2">{item.title}</p>
+                    <p className="text-[11px] text-[#6e6e73] truncate">{item.publisher || 'Source vault'}</p>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#6e6e73] leading-relaxed">{grp.empty}</p>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* 9. CHIEF RESEARCH EDITOR QUALITY GATE SCORECARD & 5-STEP CHAINS (Section K) */
+const PILLAR_LABELS = {
+  marketTechnical: 'Market & Technical',
+  fundamental: 'Fundamental',
+  newsSentiment: 'News & Sentiment',
+  agentReconciliation: 'Agent Reconciliation',
+  forecast: '4-Week Forecast',
+  risk: 'Risk & Sizing',
+};
+
+export function QualityGateScorecard({ qualityGate }) {
+  const [selectedChainKey, setSelectedChainKey] = useState('marketTechnical');
+
+  if (!qualityGate) {
+    return (
+      <div className="rounded-3xl border border-black/[0.06] bg-[#fafafa] p-6 text-center text-xs text-[#6e6e73]">
+        Run the multi-agent research pipeline above to audit the report against the 100-point Chief Research Editor Quality Gate.
+      </div>
+    );
+  }
+
+  const score = qualityGate.finalScore ?? 0;
+  const categories = Object.entries(qualityGate.breakdown || {});
+  const chains = qualityGate.reasoningChains || {};
+  const activeChain = chains[selectedChainKey] || Object.values(chains)[0] || null;
+  const repairLog = qualityGate.repairLog || [];
+
+  const bandColor = qualityGate.criticalFailureOverride
+    ? 'border-[#dc2626]/30 bg-gradient-to-br from-[#fef2f2] to-white'
+    : score >= 90
+      ? 'border-[#16a34a]/25 bg-gradient-to-br from-[#f0fdf4] via-white to-[#f8fafc]'
+      : score >= 80
+        ? 'border-[#0071e3]/25 bg-gradient-to-br from-[#eff6ff] via-white to-[#f8fafc]'
+        : 'border-[#d97706]/30 bg-gradient-to-br from-[#fffbeb] to-white';
+
+  return (
+    <div className="space-y-6">
+      {/* Critical Failure Override Banner */}
+      {qualityGate.criticalFailureOverride && (
+        <div className="rounded-2xl border border-[#dc2626]/35 bg-[#fef2f2] p-5 flex items-start gap-3">
+          <ShieldAlert className="w-5 h-5 text-[#dc2626] shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <h4 className="text-sm font-bold text-[#991b1b]">
+              Critical Integrity Override — Publication Hold
+            </h4>
+            {(qualityGate.criticalFailures || []).map((cf, i) => (
+              <p key={i} className="text-xs text-[#7f1d1d]">• {cf}</p>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Main 100-Point Scorecard Canvas */}
+      <div className={cn('rounded-3xl border p-6 sm:p-8 space-y-6 tabular-nums', bandColor)}>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-black/[0.06]">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0071e3]">
+              <Award className="w-4 h-4" />
+              <span>{qualityGate.auditorRole}</span>
+            </div>
+            <h3 className="text-xl sm:text-2xl font-bold text-[#1d1d1f]">
+              {qualityGate.bandLabel}
+            </h3>
+            <p className="text-xs text-[#6e6e73]">
+              {qualityGate.standard} · Auto-repair cycles executed: {qualityGate.repairCyclesExecuted}/{qualityGate.maxRepairCycles}
+              {qualityGate.repairCyclesExecuted > 0 && ` (Score ${qualityGate.initialScore} → ${score})`}
+            </p>
+          </div>
+
+          <div className="flex items-baseline gap-2 md:text-right">
+            <span
+              className={cn(
+                'text-5xl font-bold tracking-[-0.04em]',
+                qualityGate.criticalFailureOverride
+                  ? 'text-[#dc2626]'
+                  : score >= 90
+                    ? 'text-[#16a34a]'
+                    : score >= 80
+                      ? 'text-[#0071e3]'
+                      : 'text-[#d97706]'
+              )}
+            >
+              {score}
+            </span>
+            <span className="text-lg font-semibold text-[#6e6e73]">/ 100</span>
+          </div>
+        </div>
+
+        {/* 8-Category Rubric Progress Bars */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
+          {categories.map(([key, item]) => {
+            const pct = item.max > 0 ? Math.round((item.score / item.max) * 100) : 0;
+            return (
+              <div key={key} className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#1d1d1f]">{item.label}</span>
+                  <span className="font-bold text-[#1d1d1f]">
+                    {item.score} / {item.max}
+                  </span>
+                </div>
+                <div className="h-2.5 rounded-full bg-[#e5e7eb] overflow-hidden">
+                  <div
+                    className={cn(
+                      'h-full rounded-full transition-all',
+                      pct >= 90 ? 'bg-[#16a34a]' : pct >= 70 ? 'bg-[#0071e3]' : 'bg-[#d97706]'
+                    )}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Findings & False Reasoning Guardrail Disclosure */}
+        <ReadMoreDisclosure
+          label={`Read more: Editor repair log (${repairLog.length} checkpoints) & false-reasoning checks`}
+        >
+          <div className="space-y-3 text-xs">
+            <div>
+              <strong className="text-[#1d1d1f] block mb-1">Audit Findings & Missing Data Disclosures:</strong>
+              {(qualityGate.findings || []).length > 0 ? (
+                <ul className="space-y-1 text-[#424245]">
+                  {qualityGate.findings.map((f, i) => (
+                    <li key={i}>• {f}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-[#16a34a] font-medium">All data verification, reconciliation, and risk checks passed cleanly.</p>
+              )}
+            </div>
+
+            {repairLog.length > 0 && (
+              <div className="space-y-1.5 pt-2 border-t border-black/[0.06]">
+                <strong className="text-[#1d1d1f] block">Auto-Repair Cycle History (Max 2):</strong>
+                {repairLog.map((entry) => (
+                  <div key={entry.cycle} className="rounded-xl bg-white border border-black/[0.05] p-3 space-y-1">
+                    <div className="flex items-center justify-between font-semibold text-[#1d1d1f]">
+                      <span>{entry.cycle === 0 ? 'Initial Draft Audit' : `Repair Cycle ${entry.cycle}`}</span>
+                      <span>Score {entry.score}/100 ({entry.band})</span>
+                    </div>
+                    {(entry.actions || []).length > 0 && (
+                      <p className="text-[#0071e3]">Actions: {entry.actions.join(' · ')}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </ReadMoreDisclosure>
+      </div>
+
+      {/* Forced 5-Step Reasoning Chains Explorer */}
+      {Object.keys(chains).length > 0 && (
+        <div className="rounded-3xl border border-black/[0.06] bg-white p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#0071e3] block">
+                Disciplined Reasoning Structure
+              </span>
+              <h4 className="text-base font-bold text-[#1d1d1f]">
+                5-Step Evidence Chain (Observation → Evidence → Interpretation → Limitation → Implication)
+              </h4>
+            </div>
+            {activeChain?.status && <EpistemicBadge label={activeChain.status} />}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {Object.keys(chains).map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setSelectedChainKey(key)}
+                className={cn(
+                  'px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-colors border',
+                  selectedChainKey === key
+                    ? 'bg-[#1d1d1f] text-white border-[#1d1d1f] font-semibold'
+                    : 'bg-[#f5f5f7] text-[#52525b] border-transparent hover:bg-[#e8e8ed]'
+                )}
+              >
+                {PILLAR_LABELS[key] || key}
+              </button>
+            ))}
+          </div>
+
+          {activeChain && (
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-3 pt-2">
+              {[
+                { num: '1. Observation', val: activeChain.observation },
+                { num: '2. Evidence', val: activeChain.evidence },
+                { num: '3. Interpretation', val: activeChain.interpretation },
+                { num: '4. Limitation', val: activeChain.limitation },
+                { num: '5. Implication', val: activeChain.implication },
+              ].map((step) => (
+                <div key={step.num} className="rounded-2xl bg-[#fafafa] border border-black/[0.05] p-3.5 space-y-1.5">
+                  <span className="text-[11px] font-bold text-[#0071e3] block">{step.num}</span>
+                  <p className="text-xs text-[#1d1d1f] leading-relaxed">{step.val}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

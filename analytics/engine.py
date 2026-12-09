@@ -310,6 +310,9 @@ def compute_analytics(payload):
             "pivot": pivot,
             "s1": round(2 * pivot - last_b["high"], 2),
             "r1": round(2 * pivot - last_b["low"], 2),
+            "windowSessions": {"shortTerm": len(recent20), "mediumTerm": len(recent60)},
+            "methodology": "20-session and 60-session rolling swing low/high extremes paired with classic floor-trader Pivot (H+L+C)/3 and S1/R1 levels.",
+            "confirmationRule": "Require daily closing-price confirmation over 1-2 sessions rather than intraday wicks before declaring level breakdown/breakout.",
         }
     else:
         support_resistance = None

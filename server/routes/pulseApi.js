@@ -9,6 +9,13 @@ import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js'
 import { resolveQuickAlias } from '../providers/marketData.js';
 import { sanitizePromptField } from '../security/guard.js';
 import { gatherSymbolEvidence } from '../services/evidence.js';
+import {
+  buildSectorFundamentalAudit,
+  classifyNewsEvidence,
+  classifySectorFramework,
+  detectFalseReasoningInText,
+  sanitizeFalseReasoningText,
+} from '../services/qualityGate.js';
 import { runPythonScript } from '../services/pythonBridge.js';
 import { runStockComparison } from '../services/stockCompare.js';
 
@@ -815,6 +822,51 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         );
       }
 
+      const summarySan = sanitizeFalseReasoningText(String(obj.summary || ''));
+      const bullSan = sanitizeFalseReasoningText(String(obj.bullCase || bullDebateRes.data?.thesis || ''));
+      const bearSan = sanitizeFalseReasoningText(String(obj.bearCase || bearDebateRes.data?.thesis || ''));
+      const debateSan = sanitizeFalseReasoningText(String(obj.debateSummary || ''));
+      const falseReasoningFixes = [
+        ...summarySan.applied,
+        ...bullSan.applied,
+        ...bearSan.applied,
+        ...debateSan.applied,
+      ];
+      const rawFindingsCount =
+        detectFalseReasoningInText(obj.summary).length +
+        detectFalseReasoningInText(obj.bullCase).length +
+        detectFalseReasoningInText(obj.bearCase).length +
+        detectFalseReasoningInText(obj.debateSummary).length;
+
+      const sectorFramework = classifySectorFramework(cleanSymbol, inst.sector);
+      const sectorAudit = buildSectorFundamentalAudit({
+        symbol: cleanSymbol,
+        sector: inst.sector,
+        fundamentals: fundRow
+          ? {
+              revenue: fundRow.revenue,
+              netProfit: fundRow.net_profit,
+              eps: fundRow.eps,
+              peRatio: fundRow.pe_ratio,
+              pbRatio: fundRow.pb_ratio,
+              roe: fundRow.roe,
+              roce: fundRow.roce,
+              debtToEquity: fundRow.debt_to_equity,
+              profitMargins: {
+                operatingMarginPct: fundRow.operating_margin_pct,
+                netMarginPct: fundRow.net_margin_pct,
+              },
+              cashFlow: {
+                operatingCashFlow: fundRow.operating_cash_flow,
+                freeCashFlow: fundRow.free_cash_flow,
+              },
+            }
+          : null,
+        evidenceItems: gatheredEvidence?.items || [],
+        corporateActions: corpActions?.actions || [],
+      });
+      const newsAudit = classifyNewsEvidence(gatheredEvidence?.items || [], gatheredEvidence?.conflicts || []);
+
       const analysis = {
         bias: String(obj.bias || 'Neutral'),
         conviction: String(obj.conviction || 'Moderate'),
@@ -822,14 +874,14 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         estimatedOutperformanceProb: estProb,
         sizingGuidance: String(obj.sizingGuidance || allocDecision?.reasons?.[0] || ''),
         headline: String(obj.headline || `${cleanSymbol} Multi-Model Audit`),
-        summary: String(obj.summary || ''),
+        summary: summarySan.text,
         plainLanguageHindi: String(obj.plainLanguageHindi || ''),
-        bullCase: String(obj.bullCase || bullDebateRes.data?.thesis || ''),
-        bearCase: String(obj.bearCase || bearDebateRes.data?.thesis || ''),
-        debateSummary: String(obj.debateSummary || ''),
+        bullCase: bullSan.text,
+        bearCase: bearSan.text,
+        debateSummary: debateSan.text,
         keyLevels: Array.isArray(obj.keyLevels) ? obj.keyLevels.map(String) : [],
         riskChecks,
-        invalidation: String(obj.invalidation || 'Break below nearest intraday structural support / stop loss.'),
+        invalidation: String(obj.invalidation || '2 consecutive daily closes below nearest structural support / stop loss.'),
         citations: Array.isArray(obj.citations) ? obj.citations.map(String) : [],
       };
 
@@ -882,6 +934,16 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         securityAudit: {
           inputQuarantined: injectionDetected,
           flags: securityFlags,
+        },
+        qualityGate: {
+          auditorRole: 'Chief Research Editor & Independent Quality Auditor',
+          sectorFramework,
+          sectorAudit,
+          newsAudit,
+          falseReasoningFixesCount: falseReasoningFixes.length,
+          falseReasoningFixes: Array.from(new Set(falseReasoningFixes)),
+          preSanitizationFindings: rawFindingsCount,
+          epistemicCheck: 'Verified prices, calculated indicators, and quarantined rumours separated before display.',
         },
         deterministicRR,
         quote,

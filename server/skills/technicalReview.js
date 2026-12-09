@@ -59,6 +59,9 @@ export function runTechnicalReviewSkill(input = {}) {
       ? Number((metrics.maxDrawdown.value.drawdown * 100).toFixed(2))
       : null);
 
+  const macd = metrics.macd?.sufficient ? metrics.macd.value : null;
+  const supportResistance = analytics?.supportResistance || null;
+
   return {
     skill: 'technical_review',
     sufficient: Boolean(analytics?.dataSufficient),
@@ -73,6 +76,8 @@ export function runTechnicalReviewSkill(input = {}) {
       sma20,
       sma50,
       rsi14,
+      macd,
+      supportResistance,
       volumeAnomalyRatio,
       maxDrawdownPct,
     },
@@ -83,6 +88,8 @@ export function runTechnicalReviewSkill(input = {}) {
       'sma20',
       'sma50',
       'rsi14',
+      'macd',
+      'supportResistance',
       'volumeAnomalyRatio',
       'maxDrawdownPct',
     ],

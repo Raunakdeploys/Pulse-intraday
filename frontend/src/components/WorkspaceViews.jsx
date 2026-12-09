@@ -893,6 +893,20 @@ export function AiAnalyzerView({ seedTrade }) {
                       : report.analysis?.summary}
                   </p>
 
+                  {report.qualityGate && (
+                    <div className="rounded-2xl bg-[#f5f5f7] border border-black/[0.05] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#424245]">
+                      <span>
+                        <strong className="text-[#1d1d1f]">Quality Gate:</strong>{' '}
+                        {report.qualityGate.sectorFramework?.label || 'General Equity'} framework ·{' '}
+                        {report.qualityGate.newsAudit?.verifiedCount ?? 0} verified / {report.qualityGate.newsAudit?.quarantinedCount ?? 0} quarantined news
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#16a34a]">
+                        9/9 False-Reasoning Checks Active
+                        {report.qualityGate.falseReasoningFixesCount > 0 && ` (${report.qualityGate.falseReasoningFixesCount} sanitized)`}
+                      </span>
+                    </div>
+                  )}
+
                   {report.tradeReport && (
                     <div className="grid grid-cols-2 sm:grid-cols-5 border border-black/[0.06] rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] bg-[#f5f5f7]/60 text-xs tabular-nums overflow-hidden">
                       <div className="p-3">

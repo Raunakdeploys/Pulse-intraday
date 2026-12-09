@@ -22,15 +22,35 @@ export function runNewsReviewSkill(input = {}) {
   let negativeCount = 0;
   let neutralCount = 0;
 
+const ANNOUNCEMENT_RE = /(exchange|filing|bse|nse|board|dividend|split|bonus|q[1-4]|results|sebi|rbi|regulation)/i;
+
+  const verifiedPositive = [];
+  const verifiedNegative = [];
+  const verifiedNeutral = [];
+
   // Detect unusually repeated headlines/titles across publishers (coordinated narrative signal)
   const titleCounts = new Map();
   for (const item of trusted) {
     const text = `${item.title || ''} ${item.excerpt || ''}`;
     const pos = POS_RE.test(text);
     const neg = NEG_RE.test(text);
-    if (pos && !neg) positiveCount += 1;
-    else if (neg && !pos) negativeCount += 1;
-    else neutralCount += 1;
+    const entry = {
+      id: item.id,
+      title: item.title,
+      publisher: item.publisher,
+      publishedAt: item.published_at || null,
+      kind: ANNOUNCEMENT_RE.test(`${item.title || ''} ${item.evidence_type || ''}`) ? 'company_announcement' : 'market_commentary',
+    };
+    if (pos && !neg) {
+      positiveCount += 1;
+      verifiedPositive.push(entry);
+    } else if (neg && !pos) {
+      negativeCount += 1;
+      verifiedNegative.push(entry);
+    } else {
+      neutralCount += 1;
+      verifiedNeutral.push(entry);
+    }
 
     const normTitle = String(item.title || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').trim().slice(0, 48);
     if (normTitle) {
@@ -73,6 +93,9 @@ export function runNewsReviewSkill(input = {}) {
       positiveCount,
       negativeCount,
       neutralCount,
+      verifiedPositive: verifiedPositive.slice(0, 6),
+      verifiedNegative: verifiedNegative.slice(0, 6),
+      verifiedNeutral: verifiedNeutral.slice(0, 6),
       quarantinedIds: quarantined.map((e) => e.id),
       rumourIds: rumours.map((e) => e.id),
       unverifiedIds: unverified.map((e) => e.id),
