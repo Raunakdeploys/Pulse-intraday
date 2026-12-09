@@ -8,6 +8,8 @@ DEFAULT_POLICY = {
     "maxSingleStockWeight": 0.20,
     "maxSectorWeight": 0.35,
     "maxTotalInvested": 0.80,
+    "minCashBuffer": 0.20,
+    "maxDailyLossPct": 0.03,
     "maxPortfolioDrawdown": 0.12,
     "riskBudgetPerPosition": 0.015,
     "minForecastProbability": 0.52,
@@ -23,6 +25,7 @@ def evaluate_portfolio_risk(payload):
     existing_positions = payload.get("existing_positions") or []
     candidate = payload.get("candidate") or {}
     current_drawdown = float(payload.get("current_drawdown") or 0.0)
+    current_daily_loss_pct = float(payload.get("current_daily_loss_pct") or 0.0)
 
     symbol = str(candidate.get("symbol", "")).upper()
     sector = str(candidate.get("sector") or "Equities")
@@ -76,6 +79,12 @@ def evaluate_portfolio_risk(payload):
         decision_reasons.append(
             f"Portfolio drawdown {current_drawdown*100:.2f}% reached/exceeded max limit {policy['maxPortfolioDrawdown']*100:.1f}%. New risk halted."
         )
+    elif current_daily_loss_pct >= policy["maxDailyLossPct"]:
+        allocation_status = "rejected"
+        risk_flags.append("DAILY_LOSS_LIMIT_BREACHED")
+        decision_reasons.append(
+            f"Daily paper loss {current_daily_loss_pct*100:.2f}% reached/exceeded daily limit {policy['maxDailyLossPct']*100:.1f}%. New risk halted."
+        )
     elif stale_blocked:
         allocation_status = "rejected"
         risk_flags.append("STALE_MARKET_DATA")
@@ -107,19 +116,20 @@ def evaluate_portfolio_risk(payload):
         conviction_scalar = min(1.0, max(0.25, (prob - 0.50) / 0.25))
         raw_target_notional = (risk_budget_inr / stop_pct) * conviction_scalar
 
-        # Deterministic caps
+        # Deterministic caps including explicit minimum cash buffer
         max_single_inr = virtual_capital * policy["maxSingleStockWeight"]
         sector_used_weight = sector_exposure.get(sector, 0.0)
         sector_headroom_inr = max(0.0, (policy["maxSectorWeight"] - sector_used_weight) * virtual_capital)
         total_invested_headroom_inr = max(0.0, (policy["maxTotalInvested"] * virtual_capital) - retained_equity)
-        cash_available_inr = max(0.0, retained_cash)
+        min_cash_inr = virtual_capital * float(policy.get("minCashBuffer", 0.20))
+        cash_buffer_headroom_inr = max(0.0, retained_cash - min_cash_inr)
 
         capped_notional = min(
             raw_target_notional,
             max_single_inr,
             sector_headroom_inr,
             total_invested_headroom_inr,
-            cash_available_inr,
+            cash_buffer_headroom_inr,
         )
 
         if sector_headroom_inr <= 0:
@@ -134,11 +144,11 @@ def evaluate_portfolio_risk(payload):
             decision_reasons.append(
                 f"Total invested exposure already at {retained_equity / virtual_capital * 100:.1f}% (limit {policy['maxTotalInvested']*100:.1f}%)."
             )
-        elif cash_available_inr < price:
+        elif cash_buffer_headroom_inr < price:
             allocation_status = "rejected"
-            risk_flags.append("INSUFFICIENT_CASH")
+            risk_flags.append("MIN_CASH_BUFFER_BREACHED")
             decision_reasons.append(
-                f"Available paper cash INR {cash_available_inr:,.2f} is below 1 share price INR {price:,.2f}."
+                f"Cash buffer headroom INR {cash_buffer_headroom_inr:,.2f} above minimum cash reserve ({policy.get('minCashBuffer', 0.20)*100:.0f}%) is below 1 share price INR {price:,.2f}."
             )
         else:
             qty = math.floor(capped_notional / price)
@@ -171,6 +181,8 @@ def evaluate_portfolio_risk(payload):
                     "current_price": price,
                     "market_value": mv,
                     "weight": weight,
+                    "stop_price": stop_price,
+                    "stop_pct": round(stop_pct, 4),
                     "stop_or_exit_rule": f"Stop-loss at INR {stop_price:,.2f} (-{stop_pct*100:.1f}%); invalidate if probability drops below 50%",
                     "rationale": f"Run {run_id}: {prob*100:.1f}% 20-session NIFTY 50 outperformance probability.",
                     "status": "active",
@@ -203,10 +215,12 @@ def evaluate_portfolio_risk(payload):
         "virtualCapital": virtual_capital,
         "cash": cash,
         "cashWeight": round(cash / virtual_capital, 4) if virtual_capital > 0 else 1.0,
+        "minCashBuffer": float(policy.get("minCashBuffer", 0.20)),
         "equityValue": equity_value,
         "investedWeight": round(equity_value / virtual_capital, 4) if virtual_capital > 0 else 0.0,
         "totalValue": total_value,
         "currentDrawdown": current_drawdown,
+        "currentDailyLossPct": current_daily_loss_pct,
         "allocationDecision": {
             "symbol": symbol,
             "status": allocation_status,
@@ -215,6 +229,7 @@ def evaluate_portfolio_risk(payload):
             "allocatedQuantity": new_position["quantity"] if new_position else 0,
             "allocatedValue": new_position["market_value"] if new_position else 0.0,
             "allocatedWeight": new_position["weight"] if new_position else 0.0,
+            "stopPrice": new_position["stop_price"] if new_position else None,
         },
         "positions": final_positions,
         "sectorWeights": final_sector_weights,

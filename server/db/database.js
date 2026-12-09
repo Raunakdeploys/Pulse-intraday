@@ -276,6 +276,86 @@ export function initDatabase(dbPath = process.env.SQLITE_DB_PATH || DEFAULT_DB_P
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_runs_parent ON analysis_runs(parent_run_id);
     CREATE INDEX IF NOT EXISTS idx_forecasts_status_time ON forecasts(status, committed_at DESC);
+
+    CREATE TABLE IF NOT EXISTS claim_ledger (
+      id TEXT PRIMARY KEY,
+      instrument_id TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      source_type TEXT NOT NULL DEFAULT 'user_tip',
+      raw_input_text TEXT NOT NULL,
+      normalized_claim_hash TEXT NOT NULL,
+      origin_source TEXT NOT NULL DEFAULT 'User submission',
+      source_url TEXT,
+      extracted_claims_json TEXT NOT NULL,
+      verification_status TEXT NOT NULL,
+      evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+      manipulation_flags_json TEXT NOT NULL DEFAULT '[]',
+      beneficiary_signals_json TEXT NOT NULL DEFAULT '[]',
+      spread_count INTEGER NOT NULL DEFAULT 1,
+      resolution_status TEXT NOT NULL DEFAULT 'pending',
+      resolution_notes TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (instrument_id) REFERENCES instruments(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS user_decisions (
+      id TEXT PRIMARY KEY,
+      run_id TEXT,
+      instrument_id TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      choice TEXT NOT NULL,
+      notes TEXT,
+      decision_card_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (instrument_id) REFERENCES instruments(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS watchlist_items (
+      id TEXT PRIMARY KEY,
+      instrument_id TEXT NOT NULL,
+      symbol TEXT NOT NULL UNIQUE,
+      run_id TEXT,
+      reason TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (instrument_id) REFERENCES instruments(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS paper_trade_journal (
+      id TEXT PRIMARY KEY,
+      run_id TEXT,
+      decision_id TEXT,
+      instrument_id TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      sector TEXT NOT NULL,
+      side TEXT NOT NULL DEFAULT 'LONG',
+      quantity INTEGER NOT NULL,
+      entry_price REAL NOT NULL,
+      current_price REAL NOT NULL,
+      exit_price REAL,
+      stop_price REAL NOT NULL,
+      target_price REAL,
+      weight REAL NOT NULL,
+      thesis TEXT NOT NULL,
+      entry_reason TEXT NOT NULL,
+      invalidation_condition TEXT NOT NULL,
+      upside_scenario TEXT NOT NULL,
+      downside_scenario TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      thesis_status TEXT NOT NULL DEFAULT 'intact',
+      realized_pnl REAL,
+      realized_pnl_pct REAL,
+      post_trade_review_json TEXT,
+      opened_at TEXT NOT NULL,
+      closed_at TEXT,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (instrument_id) REFERENCES instruments(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_claim_symbol_time ON claim_ledger(symbol, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_claim_hash ON claim_ledger(symbol, normalized_claim_hash);
+    CREATE INDEX IF NOT EXISTS idx_decisions_run ON user_decisions(run_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ptj_symbol_status ON paper_trade_journal(symbol, status, opened_at DESC);
   `);
 
   const now = new Date().toISOString();

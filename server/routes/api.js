@@ -1,13 +1,17 @@
 import express from 'express';
 import { createId, ensureInstrument, logAuditEvent } from '../db/database.js';
 import { persistMarketObservation } from '../providers/marketData.js';
+import { inspectUserClaim, listClaimLedger, resolveClaimLedgerEntry } from '../services/claimInspector.js';
 import { getDecisionMemory } from '../services/decisionMemory.js';
+import { buildDecisionCard, listPaperTrades, recordDecisionCheckpoint } from '../services/decisionWorkflow.js';
 import { getAggregateForecastEvaluation } from '../services/evaluation.js';
 import { formatEvidenceRow, gatherSymbolEvidence, ingestUserSubmittedEvidence } from '../services/evidence.js';
 import { getForecastHistoryForSymbol } from '../services/forecastLedger.js';
+import { getComplianceAndTransparencySummary, getPlatformSuccessMetrics } from '../services/metricsAndCompliance.js';
 import { loadRunStages, resumeAnalysisRun, runEmitter, startAnalysisRun } from '../services/pipeline.js';
 import { runPythonScript } from '../services/pythonBridge.js';
 import { prepareShockInput, SHOCK_SCENARIOS } from '../services/shocks.js';
+import { closeAndReviewPaperTrade, monitorPaperTradeThesis } from '../services/thesisMonitor.js';
 
 export function createApiRouter({ db, marketAdapter }) {
   const router = express.Router();
@@ -550,6 +554,181 @@ export function createApiRouter({ db, marketAdapter }) {
       .all(req.params.runId)
       .map((row) => ({ ...row, details: JSON.parse(row.details_json || '{}') }));
     res.json({ runId: req.params.runId, events });
+  });
+
+  // --- Additive PDF Blueprint Endpoints (Claim Inspector, Decision Checkpoints, Thesis Monitor, Metrics/Compliance) ---
+
+  const ALLOWED_CLAIM_SOURCE_TYPES = new Set([
+    'telegram_tip',
+    'youtube_tip',
+    'news_headline',
+    'social_post',
+    'user_idea',
+    'user_tip',
+  ]);
+
+  router.post('/claims/inspect', rateLimitRuns, async (req, res) => {
+    try {
+      const {
+        symbol,
+        claimText,
+        sourceType = 'user_tip',
+        originSource = 'User / Claim Inspector',
+        sourceUrl = null,
+        analytics = null,
+      } = req.body || {};
+
+      const cleanSymbol = String(symbol || '').trim().toUpperCase();
+      if (!/^[A-Z0-9&-]{1,20}$/.test(cleanSymbol)) {
+        return res.status(400).json({ error: 'Valid NSE symbol is required.' });
+      }
+      if (!claimText || String(claimText).trim().length < 5) {
+        return res.status(400).json({ error: 'claimText must be at least 5 characters.' });
+      }
+      const cleanSourceType = ALLOWED_CLAIM_SOURCE_TYPES.has(sourceType) ? sourceType : 'user_tip';
+
+      const result = await inspectUserClaim(db, {
+        symbol: cleanSymbol,
+        claimText: String(claimText),
+        sourceType: cleanSourceType,
+        originSource: String(originSource || 'User / Claim Inspector'),
+        sourceUrl: sourceUrl || null,
+        analytics: analytics && typeof analytics === 'object' ? analytics : null,
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
+  });
+
+  router.get('/claims', (req, res) => {
+    const rawSymbol = req.query.symbol ? String(req.query.symbol).trim().toUpperCase() : null;
+    if (rawSymbol && !/^[A-Z0-9&-]{1,20}$/.test(rawSymbol)) {
+      return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+    }
+    const limit = req.query.limit !== undefined ? Number.parseInt(String(req.query.limit), 10) : 25;
+    if (Number.isNaN(limit) || limit < 1 || limit > 100) {
+      return res.status(400).json({ error: 'limit must be an integer between 1 and 100.' });
+    }
+    const claims = listClaimLedger(db, { symbol: rawSymbol, limit });
+    res.json({ claims, count: claims.length });
+  });
+
+  router.get('/instruments/:symbol/claims', (req, res) => {
+    const symbol = String(req.params.symbol || '').trim().toUpperCase();
+    if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
+      return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+    }
+    const limit = req.query.limit !== undefined ? Number.parseInt(String(req.query.limit), 10) : 25;
+    if (Number.isNaN(limit) || limit < 1 || limit > 100) {
+      return res.status(400).json({ error: 'limit must be an integer between 1 and 100.' });
+    }
+    const claims = listClaimLedger(db, { symbol, limit });
+    res.json({ symbol, claims, count: claims.length });
+  });
+
+  router.patch('/claims/:id/resolve', (req, res) => {
+    try {
+      const { resolutionStatus, resolutionNotes = '' } = req.body || {};
+      const updated = resolveClaimLedgerEntry(db, {
+        claimId: req.params.id,
+        resolutionStatus,
+        resolutionNotes,
+      });
+      res.json(updated);
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
+  });
+
+  router.get('/runs/:id/decision-card', (req, res) => {
+    try {
+      const card = buildDecisionCard(db, req.params.id);
+      res.json(card);
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
+  });
+
+  router.post('/decisions', rateLimitRuns, async (req, res) => {
+    try {
+      const {
+        runId = null,
+        symbol,
+        choice,
+        invalidationCondition = null,
+        thesis = null,
+        targetPrice = null,
+        stopPrice = null,
+        notes = '',
+      } = req.body || {};
+
+      if (!runId && (!symbol || !/^[A-Z0-9&-]{1,20}$/.test(String(symbol).trim().toUpperCase()))) {
+        return res.status(400).json({ error: 'Either runId or valid NSE symbol is required.' });
+      }
+
+      const result = await recordDecisionCheckpoint(db, marketAdapter, {
+        runId,
+        symbol: symbol ? String(symbol).trim().toUpperCase() : undefined,
+        choice,
+        invalidationCondition,
+        thesis,
+        targetPrice: targetPrice !== null && targetPrice !== undefined ? Number(targetPrice) : null,
+        stopPrice: stopPrice !== null && stopPrice !== undefined ? Number(stopPrice) : null,
+        notes,
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
+  });
+
+  router.get('/watchlist', (req, res) => {
+    const items = db.prepare('SELECT * FROM watchlist_items ORDER BY created_at DESC LIMIT 100').all();
+    res.json({ items, count: items.length });
+  });
+
+  router.get('/paper-trades', (req, res) => {
+    const rawSymbol = req.query.symbol ? String(req.query.symbol).trim().toUpperCase() : null;
+    if (rawSymbol && !/^[A-Z0-9&-]{1,20}$/.test(rawSymbol)) {
+      return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+    }
+    const rawStatus = req.query.status ? String(req.query.status).trim() : null;
+    if (rawStatus && !['open', 'closed'].includes(rawStatus)) {
+      return res.status(400).json({ error: "status must be 'open' or 'closed'." });
+    }
+    const trades = listPaperTrades(db, { symbol: rawSymbol, status: rawStatus });
+    res.json({ paperTradingOnly: true, trades, count: trades.length });
+  });
+
+  router.get('/paper-trades/:id/monitor', async (req, res) => {
+    try {
+      const report = await monitorPaperTradeThesis(db, marketAdapter, req.params.id);
+      res.json(report);
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
+  });
+
+  router.post('/paper-trades/:id/review', (req, res) => {
+    try {
+      const { exitPrice, userReflection = '' } = req.body || {};
+      const reviewed = closeAndReviewPaperTrade(db, {
+        tradeId: req.params.id,
+        exitPrice: Number(exitPrice),
+        userReflection,
+      });
+      res.json(reviewed);
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
+  });
+
+  router.get('/metrics/evaluation', (req, res) => {
+    res.json({
+      successMetrics: getPlatformSuccessMetrics(db),
+      complianceAndTransparency: getComplianceAndTransparencySummary(db),
+    });
   });
 
   return router;

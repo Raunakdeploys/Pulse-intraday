@@ -83,6 +83,36 @@ class TestRiskEngine(unittest.TestCase):
         self.assertEqual(res["allocationDecision"]["status"], "rejected")
         self.assertIn("SECTOR_EXPOSURE_LIMIT", res["allocationDecision"]["riskFlags"])
 
+    def test_rejects_daily_loss_and_cash_buffer_breach(self):
+        daily_res = evaluate_portfolio_risk({
+            "candidate": {
+                "symbol": "TCS",
+                "sector": "IT Services",
+                "price": 3500.0,
+                "probability_outperform": 0.72,
+                "stance": "bullish",
+            },
+            "current_daily_loss_pct": 0.035,
+        })
+        self.assertEqual(daily_res["allocationDecision"]["status"], "rejected")
+        self.assertIn("DAILY_LOSS_LIMIT_BREACHED", daily_res["allocationDecision"]["riskFlags"])
+
+        buf_res = evaluate_portfolio_risk({
+            "policy": {"maxTotalInvested": 0.90, "minCashBuffer": 0.25},
+            "candidate": {
+                "symbol": "SBIN",
+                "sector": "Financials",
+                "price": 800.0,
+                "probability_outperform": 0.72,
+                "stance": "bullish",
+            },
+            "existing_positions": [
+                {"symbol": "RELIANCE", "sector": "Energy", "quantity": 375, "current_price": 2000.0},
+            ],
+        })
+        self.assertEqual(buf_res["allocationDecision"]["status"], "rejected")
+        self.assertIn("MIN_CASH_BUFFER_BREACHED", buf_res["allocationDecision"]["riskFlags"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,7 @@ import {
   serializeEvidencePacket,
 } from '../services/evidencePacket.js';
 import { getDecisionMemory } from '../services/decisionMemory.js';
+import { evaluateHumanReviewEscalation } from '../services/escalation.js';
 import { commitImmutableForecast, getForecastHistoryForSymbol } from '../services/forecastLedger.js';
 import { runPythonScript } from '../services/pythonBridge.js';
 import {
@@ -915,6 +916,23 @@ async function executePipeline(
       throw new Error(`Forecast already exists for run ${runId}; immutable forecast commitments cannot be overwritten.`);
     }
 
+    const humanReviewEscalation = evaluateHumanReviewEscalation({
+      evidenceItems: evidencePacket.evidenceItems,
+      conflicts: evidencePacket.conflicts,
+      corporateActions: evidencePacket.marketObservation?.corporateActions || [],
+      quote,
+      analytics,
+    });
+
+    if (humanReviewEscalation.requiresHumanReview) {
+      logAuditEvent(db, {
+        runId,
+        actor: 'escalation_gate',
+        eventType: 'RUN_HUMAN_REVIEW_ESCALATED',
+        details: humanReviewEscalation,
+      });
+    }
+
     const forecast = commitImmutableForecast(db, {
       runId,
       instrumentId: inst.id,
@@ -936,6 +954,7 @@ async function executePipeline(
         data_freshness: quote.freshness,
         stale_acknowledged: Boolean(acknowledgeStale),
         evidence_packet_hash: evidencePacket.packetHash,
+        humanReviewEscalation,
       },
       evidenceIds: judgeStageRes.judge.cited_evidence_ids,
       modelVersion: `${judgeStageRes.modelName}/${judgeStageRes.promptVersion}`,
@@ -954,6 +973,7 @@ async function executePipeline(
         benchmarkBaseline: forecast.benchmark_baseline,
         status: forecast.status,
         evidencePacketHash: evidencePacket.packetHash,
+        requiresHumanReview: humanReviewEscalation.requiresHumanReview,
       },
     });
 
