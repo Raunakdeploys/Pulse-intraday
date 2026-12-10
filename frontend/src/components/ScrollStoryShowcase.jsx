@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowRight, Lock, TrendingDown, TrendingUp } from 'lucide-react';
 import IntradayThreeStage from '@/components/IntradayThreeStage';
 import { Button } from '@/components/ui/button';
+import { validateQuoteIntegrity } from '@/lib/marketRange';
 import { cn, formatIndex, formatSignedPct } from '@/lib/utils';
 import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
 import { LaserCollection } from '@/shaders/laser/LaserCollection';
@@ -102,16 +103,27 @@ export default function ScrollStoryShowcase({
 
   const quote = intradayPayload?.quote;
   const intraday = intradayPayload?.intraday;
-  const pctChange = Number(intraday?.changePct ?? quote?.changePct ?? 0);
-  const isUp = pctChange >= 0;
+  const expectedSymbol = intradayPayload?.resolvedSymbol || selectedSymbol;
+  const quoteIntegrity = useMemo(
+    () => validateQuoteIntegrity({ symbol: expectedSymbol, exchange: quote?.exchange || 'NSE', quote }),
+    [expectedSymbol, quote]
+  );
+  const pctChange = quoteIntegrity.valid ? Number(intraday?.changePct ?? quote?.changePct ?? 0) : null;
+  const isUp = (pctChange ?? 0) >= 0;
 
   const freshnessCopy = useMemo(() => {
     if (!quote) return 'NSE Live Session · Connecting to market feed';
-    const ts = quote.sourceTimestamp
-      ? new Date(quote.sourceTimestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-      : '15:30';
-    return `${quote.source || 'NSE_MARKET_DATA_MCP'} · ${quote.freshness || 'verified'} · ${ts} IST`;
-  }, [quote]);
+    if (quoteIntegrity.isUnavailable) {
+      return `${quoteIntegrity.exchange}: ${quoteIntegrity.symbol} · ${quoteIntegrity.reason}`;
+    }
+    const statusLabel = quoteIntegrity.isLive
+      ? 'live'
+      : quoteIntegrity.isDelayed
+        ? 'delayed'
+        : 'stale / EOD';
+    const tsText = quoteIntegrity.timestampIst || 'Timestamp unavailable';
+    return `${quoteIntegrity.exchange} · ${quoteIntegrity.source} · ${statusLabel} · ${tsText}`;
+  }, [quote, quoteIntegrity]);
 
   // Continuous scroll scrubbing for Three.js walkthrough + Drift + Timeline
   useEffect(() => {
@@ -255,14 +267,22 @@ export default function ScrollStoryShowcase({
             </p>
             {/* Live Quote Pill inside hero header */}
             <div className="flex items-center gap-3 text-xs tabular-nums">
-              <span className="text-[#a1a1a6] font-medium">{selectedSymbol}</span>
+              <span className="text-[#a1a1a6] font-medium">
+                {quoteIntegrity.exchange}: {selectedSymbol}
+              </span>
               <span className="text-white font-semibold">
-                {intradayLoading ? 'Loading…' : formatIndex(intraday?.lastPrice ?? quote?.lastPrice)}
+                {intradayLoading
+                  ? 'Loading…'
+                  : quoteIntegrity.isUnavailable
+                    ? 'Unavailable'
+                    : formatIndex(intraday?.lastPrice ?? quoteIntegrity.lastPrice)}
               </span>
-              <span className={cn('inline-flex items-center gap-1 font-medium', isUp ? 'text-[#30d158]' : 'text-[#ff453a]')}>
-                {isUp ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
-                {formatSignedPct(pctChange)}
-              </span>
+              {pctChange !== null && !intradayLoading && (
+                <span className={cn('inline-flex items-center gap-1 font-medium', isUp ? 'text-[#30d158]' : 'text-[#ff453a]')}>
+                  {isUp ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+                  {formatSignedPct(pctChange)}
+                </span>
+              )}
             </div>
           </div>
 

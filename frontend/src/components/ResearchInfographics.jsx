@@ -10,7 +10,8 @@ import {
 } from 'lucide-react';
 import { DualLayerBox, GlossaryTerm, ReadMoreDisclosure } from '@/components/ui/MetricExplainer';
 import { buildEvidenceQualityStats, unwrapMetricNumber } from '@/lib/financialExplainers';
-import { cn, formatInr } from '@/lib/utils';
+import { compute52WeekMetrics, computePeakDistance, validateQuoteIntegrity } from '@/lib/marketRange';
+import { cn, formatInr, formatSignedPct } from '@/lib/utils';
 
 function formatCompactInr(val) {
   if (val === null || val === undefined || val === '') return '—';
@@ -1986,7 +1987,23 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
   if (!actionSummary) return null;
 
   const { yesNoDecision, highestPeak, expected4WeekScenarios, pros = [], cons = [], algorithmsUsed = [] } = actionSummary;
-  const lastPrice = typeof quote?.lastPrice === 'number' ? quote.lastPrice : null;
+  const expectedExchange = quote?.exchange || 'NSE';
+  const quoteIntegrity = validateQuoteIntegrity({ symbol, exchange: expectedExchange, quote });
+  const range52 = compute52WeekMetrics({ symbol, exchange: expectedExchange, quote });
+  const lastPrice = quoteIntegrity.valid ? quoteIntegrity.lastPrice : null;
+  const peakMetrics = computePeakDistance({
+    symbol,
+    exchange: expectedExchange,
+    quote,
+    observedPeak: highestPeak?.observedPeak,
+    high52: range52.high52 ?? highestPeak?.fiftyTwoWeekHigh,
+  });
+  const dynamicPctFromPeak = peakMetrics.pctFromPeak;
+  const effectiveLow52 = range52.low52 ?? highestPeak?.fiftyTwoWeekLow ?? null;
+  const dynamicPctAboveLow52 =
+    lastPrice !== null && effectiveLow52 !== null && effectiveLow52 > 0
+      ? Number((((lastPrice - effectiveLow52) / effectiveLow52) * 100).toFixed(2))
+      : null;
 
   const verdictStyle =
     yesNoDecision?.verdict === 'YES'
@@ -2082,8 +2099,18 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
               <p className="text-xs text-[#6e6e73]">
                 {expected4WeekScenarios?.disclosure || 'Volatility-derived statistical band for educational simulation only.'}
               </p>
+              <p className="text-[11px] text-[#6e6e73] mt-1">
+                {quoteIntegrity.exchange}: {quoteIntegrity.symbol} ·{' '}
+                {quoteIntegrity.timestampIst ? `Updated ${quoteIntegrity.timestampIst}` : 'Timestamp unavailable'}
+                {quoteIntegrity.isUnavailable && (
+                  <span className="ml-1.5 font-semibold text-[#dc2626]">· {quoteIntegrity.reason}</span>
+                )}
+                {!quoteIntegrity.isUnavailable && quoteIntegrity.isStale && (
+                  <span className="ml-1.5 font-semibold text-[#d97706]">· Stale / EOD quote</span>
+                )}
+              </p>
             </div>
-            <EpistemicBadge label="CALCULATED" />
+            <EpistemicBadge label={quoteIntegrity.isUnavailable ? 'UNAVAILABLE' : 'CALCULATED'} />
           </div>
 
           {/* Highlighted Peak Strip */}
@@ -2094,20 +2121,24 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
                   {highestPeak.peakSourceLabel || 'Highest Peak'}
                 </span>
                 <span className="text-xl font-bold text-[#1d1d1f] block mt-0.5">
-                  {highestPeak.observedPeak ? formatInr(highestPeak.observedPeak) : '—'}
+                  {peakMetrics.peakPrice ? formatInr(peakMetrics.peakPrice) : highestPeak.observedPeak ? formatInr(highestPeak.observedPeak) : '—'}
                 </span>
-                {highestPeak.pctFromPeak !== null && (
-                  <span className={cn('text-[11px] font-semibold', highestPeak.pctFromPeak >= -3 ? 'text-[#16a34a]' : 'text-[#d97706]')}>
-                    {highestPeak.pctFromPeak.toFixed(1)}% vs peak
+                {dynamicPctFromPeak !== null ? (
+                  <span className={cn('text-[11px] font-semibold', dynamicPctFromPeak >= -3 ? 'text-[#16a34a]' : 'text-[#d97706]')}>
+                    {formatSignedPct(dynamicPctFromPeak)} vs peak
                   </span>
+                ) : (
+                  <span className="text-[11px] text-[#dc2626]">{peakMetrics.reason || 'Unavailable'}</span>
                 )}
               </div>
               <div>
                 <span className="text-[11px] font-medium text-[#6e6e73] block">52W Low / Floor</span>
                 <span className="text-xl font-bold text-[#1d1d1f] block mt-0.5">
-                  {highestPeak.fiftyTwoWeekLow ? formatInr(highestPeak.fiftyTwoWeekLow) : '—'}
+                  {effectiveLow52 ? formatInr(effectiveLow52) : '—'}
                 </span>
-                <span className="text-[11px] text-[#6e6e73]">Exchange reference</span>
+                <span className={cn('text-[11px] font-semibold', dynamicPctAboveLow52 !== null ? 'text-[#16a34a]' : 'text-[#6e6e73]')}>
+                  {dynamicPctAboveLow52 !== null ? `${formatSignedPct(dynamicPctAboveLow52)} vs 52W low` : 'Exchange reference'}
+                </span>
               </div>
               <div>
                 <span className="text-[11px] font-medium text-[#6e6e73] block">60-Session Ceiling</span>

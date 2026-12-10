@@ -10,6 +10,13 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GlossaryTerm } from '@/components/ui/MetricExplainer';
+import {
+  compute52WeekMetrics,
+  computeDayRangeMetrics,
+  computePeakDistance,
+  normalizeSymbolCode,
+  validateQuoteIntegrity,
+} from '@/lib/marketRange';
 import { cn, formatDelay, formatInr, formatSignedPct } from '@/lib/utils';
 
 const TIMEFRAMES = [
@@ -374,48 +381,63 @@ export default function HeroStockTerminal({
     };
   }, [activeSeries, chartMode]);
 
+  const expectedExchange = instrument?.exchange || 'NSE';
+  const quoteIntegrity = useMemo(
+    () => validateQuoteIntegrity({ symbol, exchange: expectedExchange, quote }),
+    [symbol, expectedExchange, quote]
+  );
+  const range52 = useMemo(
+    () => compute52WeekMetrics({ symbol, exchange: expectedExchange, quote }),
+    [symbol, expectedExchange, quote]
+  );
+  const dayRange = useMemo(
+    () => computeDayRangeMetrics({ symbol, exchange: expectedExchange, quote }),
+    [symbol, expectedExchange, quote]
+  );
+
+  const scopedDecisionCard =
+    decisionCard && (!decisionCard.symbol || normalizeSymbolCode(decisionCard.symbol) === normalizeSymbolCode(symbol))
+      ? decisionCard
+      : null;
+
   const hoveredPoint = chart && hoverIdx !== null ? chart.points[hoverIdx] : null;
-  const lastClose = quote?.lastPrice ?? analytics?.latestClose ?? null;
-  const prevClose = quote?.previousClose ?? (seriesAll.length >= 2 ? seriesAll[seriesAll.length - 2].close : null);
+  const lastClose = quoteIntegrity.valid ? quoteIntegrity.lastPrice : null;
+  const prevClose = quoteIntegrity.valid ? quote?.previousClose ?? null : null;
   const absChange =
-    typeof quote?.change === 'number'
+    quoteIntegrity.valid && typeof quote?.change === 'number'
       ? quote.change
       : lastClose && prevClose
         ? lastClose - prevClose
         : null;
-  const changePct = quote?.changePct ?? (absChange !== null && prevClose ? (absChange / prevClose) * 100 : null);
+  const changePct =
+    quoteIntegrity.valid
+      ? (quote?.changePct ?? (absChange !== null && prevClose ? (absChange / prevClose) * 100 : null))
+      : null;
   const isUpToday = (changePct ?? 0) >= 0;
 
-  // Day High / Low & 52W High / Low
-  const dayHigh = quote?.high ?? (seriesAll.length ? seriesAll[seriesAll.length - 1].high : null);
-  const dayLow = quote?.low ?? (seriesAll.length ? seriesAll[seriesAll.length - 1].low : null);
-  const dayPosPct =
-    dayHigh && dayLow && lastClose && dayHigh > dayLow
-      ? Math.max(0, Math.min(100, ((lastClose - dayLow) / (dayHigh - dayLow)) * 100))
-      : null;
-
-  const high52 = quote?.fiftyTwoWeekHigh ?? null;
-  const low52 = quote?.fiftyTwoWeekLow ?? null;
-  const pos52Pct =
-    high52 && low52 && lastClose && high52 > low52
-      ? Math.max(0, Math.min(100, ((lastClose - low52) / (high52 - low52)) * 100))
-      : null;
+  // Day High / Low & 52W High / Low (strictly verified against symbol, exchange & timestamp)
+  const dayHigh = dayRange.dayHigh;
+  const dayLow = dayRange.dayLow;
+  const dayPosPct = dayRange.dayPositionPct;
+  const high52 = range52.high52;
+  const low52 = range52.low52;
+  const pos52Pct = range52.rangePositionPct;
 
   const probPct =
     forecast?.probability_outperform !== null && forecast?.probability_outperform !== undefined
       ? Number((forecast.probability_outperform * 100).toFixed(1))
       : null;
   const stance = forecast?.judge_reasoning?.stance || null;
-  const actionDecision = decisionCard?.actionSummary?.yesNoDecision || null;
-  const highestPeak = decisionCard?.actionSummary?.highestPeak || null;
-  const suggestedQty = decisionCard?.riskPlan?.suggestedPosition?.quantity || 0;
+  const actionDecision = scopedDecisionCard?.actionSummary?.yesNoDecision || null;
+  const highestPeak = scopedDecisionCard?.actionSummary?.highestPeak || null;
+  const suggestedQty = scopedDecisionCard?.riskPlan?.suggestedPosition?.quantity || 0;
 
   const isBuyVerdict = actionDecision?.verdict === 'YES' || suggestedQty > 0;
   const isNoVerdict = actionDecision?.verdict === 'NO' || stance === 'bearish' || stance === 'insufficient_evidence';
   const isWithheldVerdict =
     stance === 'insufficient_evidence' || /withheld|insufficient/i.test(actionDecision?.badge || '');
 
-  const verdictCode = !forecast && !decisionCard
+  const verdictCode = !forecast && !scopedDecisionCard
     ? null
     : isBuyVerdict
       ? 'YES'
@@ -423,7 +445,7 @@ export default function HeroStockTerminal({
         ? 'NO'
         : 'HOLD';
 
-  const verdictActionText = !forecast && !decisionCard
+  const verdictActionText = !forecast && !scopedDecisionCard
     ? 'Ready to Analyze'
     : isBuyVerdict
       ? suggestedQty > 0
@@ -448,20 +470,26 @@ export default function HeroStockTerminal({
             ? 'Near coin-flip'
             : 'Trails index odds';
 
-  const stopPrice = decisionCard?.downsideScenario?.indicativeStopPrice ?? null;
-  const targetPrice = decisionCard?.upsideScenario?.indicativeTargetPrice ?? null;
+  const stopPrice = scopedDecisionCard?.downsideScenario?.indicativeStopPrice ?? null;
+  const targetPrice = scopedDecisionCard?.upsideScenario?.indicativeTargetPrice ?? null;
   const peakPrice = highestPeak?.observedPeak ?? high52 ?? null;
+  const peakMetrics = useMemo(
+    () =>
+      computePeakDistance({
+        symbol,
+        exchange: expectedExchange,
+        quote,
+        observedPeak: peakPrice,
+        high52,
+      }),
+    [symbol, expectedExchange, quote, peakPrice, high52]
+  );
 
   const stopDeltaPct =
     stopPrice && lastClose ? ((stopPrice - lastClose) / lastClose) * 100 : null;
   const targetDeltaPct =
     targetPrice && lastClose ? ((targetPrice - lastClose) / lastClose) * 100 : null;
-  const peakDeltaPct =
-    highestPeak?.pctFromPeak !== null && highestPeak?.pctFromPeak !== undefined
-      ? highestPeak.pctFromPeak
-      : peakPrice && lastClose
-        ? ((lastClose - peakPrice) / peakPrice) * 100
-        : null;
+  const peakDeltaPct = peakMetrics.pctFromPeak;
 
   const summaryRawText = useMemo(() => {
     if (!forecast) return '';
@@ -508,26 +536,40 @@ export default function HeroStockTerminal({
           <div className="space-y-2 min-w-0">
             {/* Unboxed Metadata Strip */}
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#6e6e73] tabular-nums">
-              <span className="font-semibold text-[#0071e3]">NSE: {symbol}</span>
+              <span className="font-semibold text-[#0071e3]">
+                {quoteIntegrity.exchange}: {symbol}
+              </span>
               <span aria-hidden="true">·</span>
               <span>{instrument?.sector || 'Listed Equity'}</span>
               <span aria-hidden="true">·</span>
               <span
                 className={cn(
                   'font-medium',
-                  quote?.freshness === 'fresh'
+                  quoteIntegrity.isLive
                     ? 'text-[#16a34a]'
-                    : quote?.freshness === 'stale'
-                      ? 'text-[#d97706]'
-                      : 'text-[#6e6e73]'
+                    : quoteIntegrity.isDelayed
+                      ? 'text-[#0071e3]'
+                      : quoteIntegrity.isStale
+                        ? 'text-[#d97706]'
+                        : 'text-[#dc2626]'
                 )}
               >
-                {quote?.freshness === 'fresh' ? 'Live' : quote?.freshness === 'delayed' ? 'Delayed' : 'EOD'} ({formatDelay(quote?.delaySeconds)})
+                {quoteIntegrity.isLive
+                  ? `Live (${quoteIntegrity.ageLabel || formatDelay(quote?.delaySeconds)})`
+                  : quoteIntegrity.isDelayed
+                    ? `Delayed (${quoteIntegrity.ageLabel || formatDelay(quote?.delaySeconds)})`
+                    : quoteIntegrity.isStale
+                      ? `Stale / EOD (${quoteIntegrity.ageLabel || formatDelay(quote?.delaySeconds)})`
+                      : `Unavailable (${quoteIntegrity.reason})`}
               </span>
-              {quote?.source && (
+              <span aria-hidden="true">·</span>
+              <span>
+                {quoteIntegrity.timestampIst ? `Updated ${quoteIntegrity.timestampIst}` : 'Timestamp unavailable'}
+              </span>
+              {quoteIntegrity.source && quoteIntegrity.source !== 'UNAVAILABLE' && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{quote.source}</span>
+                  <span>{quoteIntegrity.source}</span>
                 </>
               )}
             </div>
@@ -540,7 +582,13 @@ export default function HeroStockTerminal({
             {/* HUGE PRICE + CLEAR UP/DOWN MOVEMENT BELOW */}
             <div className="flex flex-wrap items-baseline gap-3 pt-1 tabular-nums">
               <span className="text-4xl sm:text-5xl font-bold tracking-[-0.04em] text-[#1d1d1f]">
-                {overviewLoading ? 'Loading…' : hoveredPoint && !chart?.isBenchMode ? formatInr(hoveredPoint.close) : formatInr(lastClose)}
+                {overviewLoading
+                  ? 'Loading…'
+                  : hoveredPoint && !chart?.isBenchMode
+                    ? formatInr(hoveredPoint.close)
+                    : quoteIntegrity.isUnavailable
+                      ? 'Unavailable'
+                      : formatInr(lastClose)}
               </span>
 
               {hoveredPoint ? (
@@ -548,6 +596,10 @@ export default function HeroStockTerminal({
                   {hoveredPoint.periodPct >= 0 ? <ArrowUpRight className="w-5 h-5" /> : <ArrowDownRight className="w-5 h-5" />}
                   {hoveredPoint.periodPct >= 0 ? '+' : ''}
                   {hoveredPoint.periodPct.toFixed(2)}% ({hoveredPoint.date})
+                </span>
+              ) : quoteIntegrity.isUnavailable ? (
+                <span className="text-xs font-medium text-[#dc2626]">
+                  {quoteIntegrity.reason}
                 </span>
               ) : (
                 changePct !== null &&
@@ -750,9 +802,13 @@ export default function HeroStockTerminal({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-black/[0.06] tabular-nums">
           {/* Today's High & Low Highlight */}
           <div className="rounded-2xl bg-[#fafafa] border border-black/[0.06] p-4 space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-medium text-[#6e6e73]">
-              <span>Today’s Price Range</span>
-              {quote?.open && <span>Open {formatInr(quote.open)}</span>}
+            <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#6e6e73]">
+              <span>Today’s Range ({dayRange.exchange}: {dayRange.symbol})</span>
+              {quoteIntegrity.valid && quote?.open ? (
+                <span>Open {formatInr(quote.open)}</span>
+              ) : (
+                <span className="text-[#dc2626]">{dayRange.isUnavailable ? 'Unavailable' : 'Open —'}</span>
+              )}
             </div>
             <div className="flex items-baseline justify-between gap-4">
               <div>
@@ -760,15 +816,25 @@ export default function HeroStockTerminal({
                 <span className="text-xl sm:text-2xl font-bold text-[#1d1d1f]">
                   {dayLow ? formatInr(dayLow) : '—'}
                 </span>
+                {dayRange.available && dayRange.pctFromDayLow !== null && (
+                  <span className="text-[11px] font-medium text-[#16a34a] block mt-0.5">
+                    {formatSignedPct(dayRange.pctFromDayLow)} above low
+                  </span>
+                )}
               </div>
               <div className="text-right">
                 <span className="text-[11px] font-medium text-[#16a34a] block">TODAY’S HIGH</span>
                 <span className="text-xl sm:text-2xl font-bold text-[#1d1d1f]">
                   {dayHigh ? formatInr(dayHigh) : '—'}
                 </span>
+                {dayRange.available && dayRange.pctFromDayHigh !== null && (
+                  <span className={cn('text-[11px] font-medium block mt-0.5', dayRange.pctFromDayHigh >= 0 ? 'text-[#16a34a]' : 'text-[#d97706]')}>
+                    {formatSignedPct(dayRange.pctFromDayHigh)} vs high
+                  </span>
+                )}
               </div>
             </div>
-            {dayPosPct !== null && (
+            {dayPosPct !== null ? (
               <div className="relative h-2 rounded-full bg-[#e5e7eb]">
                 <div
                   className="absolute top-1/2 -translate-y-1/2 -ml-1.5 w-3 h-3 rounded-full bg-[#1d1d1f] border-2 border-white shadow-xs"
@@ -776,14 +842,22 @@ export default function HeroStockTerminal({
                   title={`Current price is at ${dayPosPct.toFixed(0)}% of today's range`}
                 />
               </div>
+            ) : (
+              <p className="text-[11px] text-[#86868b]">{dayRange.reason}</p>
             )}
           </div>
 
           {/* 52-Week High & Low Highlight */}
           <div className="rounded-2xl bg-[#fafafa] border border-black/[0.06] p-4 space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-medium text-[#6e6e73]">
-              <span>52-Week (1-Year) Range</span>
-              {pos52Pct !== null && <span>{pos52Pct.toFixed(0)}% from 1Y low</span>}
+            <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#6e6e73]">
+              <span>52-Week Range ({range52.exchange}: {range52.symbol})</span>
+              {range52.available && pos52Pct !== null ? (
+                <span className={cn(range52.isStale ? 'text-[#d97706]' : 'text-[#6e6e73]')}>
+                  Range pos: {pos52Pct.toFixed(0)}%
+                </span>
+              ) : (
+                <span className="text-[#dc2626] font-medium">Unavailable</span>
+              )}
             </div>
             <div className="flex items-baseline justify-between gap-4">
               <div>
@@ -791,15 +865,25 @@ export default function HeroStockTerminal({
                 <span className="text-xl sm:text-2xl font-bold text-[#1d1d1f]">
                   {low52 ? formatInr(low52) : '—'}
                 </span>
+                <span className={cn('text-[11px] font-semibold block mt-0.5', range52.available && (range52.pctAbove52WLow ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#86868b]')}>
+                  {range52.available && range52.pctAbove52WLow !== null
+                    ? `${formatSignedPct(range52.pctAbove52WLow)} vs 52W low`
+                    : '—'}
+                </span>
               </div>
               <div className="text-right">
                 <span className="text-[11px] font-medium text-[#16a34a] block">52W HIGHEST</span>
                 <span className="text-xl sm:text-2xl font-bold text-[#1d1d1f]">
                   {high52 ? formatInr(high52) : '—'}
                 </span>
+                <span className={cn('text-[11px] font-semibold block mt-0.5', range52.available ? (range52.pctBelow52WHigh >= -3 ? 'text-[#16a34a]' : 'text-[#d97706]') : 'text-[#86868b]')}>
+                  {range52.available && range52.pctBelow52WHigh !== null
+                    ? `${formatSignedPct(range52.pctBelow52WHigh)} vs 52W high`
+                    : '—'}
+                </span>
               </div>
             </div>
-            {pos52Pct !== null && (
+            {range52.available && pos52Pct !== null && (
               <div className="relative h-2 rounded-full bg-[#e5e7eb]">
                 <div
                   className="h-full rounded-full bg-[#0071e3]/35"
@@ -808,9 +892,31 @@ export default function HeroStockTerminal({
                 <div
                   className="absolute top-1/2 -translate-y-1/2 -ml-1.5 w-3 h-3 rounded-full bg-[#0071e3] border-2 border-white shadow-xs"
                   style={{ left: `${pos52Pct}%` }}
+                  title={`52W range position: ${pos52Pct.toFixed(1)}%`}
                 />
               </div>
             )}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6e6e73] pt-0.5">
+              <span>
+                {range52.timestampIst ? `Updated ${range52.timestampIst}` : 'Timestamp unavailable'}
+              </span>
+              <span className={cn(
+                'font-medium',
+                !range52.available || range52.isUnavailable
+                  ? 'text-[#dc2626]'
+                  : range52.isStale
+                    ? 'text-[#d97706]'
+                    : 'text-[#16a34a]'
+              )}>
+                {!range52.available
+                  ? range52.reason
+                  : range52.isStale
+                    ? `Stale / EOD${range52.ageLabel ? ` · ${range52.ageLabel}` : ''}`
+                    : range52.isDelayed
+                      ? `Delayed · ${range52.source}`
+                      : `Verified · ${range52.source}`}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -1031,7 +1137,7 @@ export default function HeroStockTerminal({
             </div>
 
             {/* Band C: Hairline-Divided Key Price Guardrails */}
-            {decisionCard && (
+            {scopedDecisionCard && (
               <div className="grid grid-cols-3 border-t border-black/[0.06] divide-x divide-black/[0.06] bg-white">
                 <div className="px-3 py-3 text-left min-w-0">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6e6e73] whitespace-nowrap">
@@ -1065,10 +1171,12 @@ export default function HeroStockTerminal({
                     Prior peak
                   </span>
                   <span className="text-[13px] sm:text-sm font-bold text-[#1d1d1f] block mt-0.5 truncate">
-                    {peakPrice ? formatInr(peakPrice) : '—'}
+                    {peakMetrics.peakPrice ? formatInr(peakMetrics.peakPrice) : peakPrice ? formatInr(peakPrice) : '—'}
                   </span>
-                  <span className="text-[10px] text-[#6e6e73] block mt-0.5 truncate">
-                    {peakDeltaPct !== null ? `${peakDeltaPct >= 0 ? '+' : ''}${peakDeltaPct.toFixed(1)}% vs peak` : 'Observed high'}
+                  <span className={cn('text-[10px] block mt-0.5 truncate', peakMetrics.isStale ? 'text-[#d97706]' : 'text-[#6e6e73]')}>
+                    {peakDeltaPct !== null
+                      ? `${formatSignedPct(peakDeltaPct)} vs peak`
+                      : peakMetrics.reason || 'Observed high'}
                   </span>
                 </div>
               </div>

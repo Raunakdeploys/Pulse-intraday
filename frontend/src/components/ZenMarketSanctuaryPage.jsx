@@ -15,6 +15,7 @@ import ZenSanctuaryCanvas from '@/components/ZenSanctuaryCanvas';
 import { Button } from '@/components/ui/button';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import { useAnimatedNumber, useInViewReveal } from '@/hooks/useScrollAnimations';
+import { validateQuoteIntegrity } from '@/lib/marketRange';
 import { cn, formatIndex, formatSignedPct } from '@/lib/utils';
 import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
 
@@ -126,21 +127,20 @@ function computeSessionMetrics(intraday, quote) {
   const dayLow = Number(intraday?.low ?? quote?.low ?? lastPrice);
   const changePct = Number(intraday?.changePct ?? quote?.changePct ?? 0);
 
-  if (!bars.length || !lastPrice) {
+  if (!bars.length || !lastPrice || quote?.quality === 'unavailable') {
     return {
-      overallScore: 76,
-      trendScore: 74,
-      volumeScore: 78,
-      cushionScore: 75,
-      swingPct: 0.92,
-      greenPct: 58,
-      verdictLabel: 'Balanced Sanctuary',
+      unavailable: true,
+      overallScore: 0,
+      trendScore: 0,
+      volumeScore: 0,
+      cushionScore: 0,
+      swingPct: null,
+      greenPct: null,
+      verdictLabel: 'Awaiting Market Feed',
       verdictSummary:
-        'Connects live to real NSE five-minute slices to score trend clarity, crowd push, and volatility cushion.',
-      bullLine:
-        'Buyers are defending yesterday’s baseline calmly with steady green participation.',
-      bearLine:
-        'Midday pauses can clip tight stops if you enter right under day highs.',
+        'Verified NSE five-minute session bars are currently unavailable or still loading. No placeholder scores invented.',
+      bullLine: 'Awaiting verified live NSE buyer/seller slice data.',
+      bearLine: 'Session risk metrics will populate once exchange quotes arrive.',
       supportPrice: 0,
       resistancePrice: 0,
       prevClose: 0,
@@ -324,10 +324,18 @@ export default function ZenMarketSanctuaryPage({
 
   const quote = intradayPayload?.quote;
   const intraday = intradayPayload?.intraday;
-  const pctChange = Number(intraday?.changePct ?? quote?.changePct ?? 0);
-  const isUp = pctChange >= 0;
+  const expectedSymbol = intradayPayload?.resolvedSymbol || selectedSymbol;
+  const quoteIntegrity = useMemo(
+    () => validateQuoteIntegrity({ symbol: expectedSymbol, exchange: quote?.exchange || 'NSE', quote }),
+    [expectedSymbol, quote]
+  );
+  const pctChange = quoteIntegrity.valid ? Number(intraday?.changePct ?? quote?.changePct ?? 0) : null;
+  const isUp = (pctChange ?? 0) >= 0;
 
-  const metrics = useMemo(() => computeSessionMetrics(intraday, quote), [intraday, quote]);
+  const metrics = useMemo(
+    () => computeSessionMetrics(quoteIntegrity.valid ? intraday : null, quoteIntegrity.valid ? quote : null),
+    [intraday, quote, quoteIntegrity.valid]
+  );
 
   const sparkBars = useMemo(() => {
     const bars = Array.isArray(intraday?.bars) ? intraday.bars : [];
@@ -471,14 +479,28 @@ export default function ZenMarketSanctuaryPage({
                 <span aria-hidden="true">·</span>
                 <span>The Market Sanctuary</span>
                 <span aria-hidden="true">·</span>
-                <span>{selectedSymbol}</span>
+                <span>{quoteIntegrity.exchange}: {selectedSymbol}</span>
                 <span className="text-white font-semibold ml-1">
-                  {intradayLoading ? 'Connecting…' : formatIndex(intraday?.lastPrice ?? quote?.lastPrice)}
+                  {intradayLoading
+                    ? 'Connecting…'
+                    : quoteIntegrity.isUnavailable
+                      ? 'Unavailable'
+                      : formatIndex(intraday?.lastPrice ?? quoteIntegrity.lastPrice)}
                 </span>
-                <span className={cn('inline-flex items-center gap-1 font-medium', isUp ? 'text-[#30d158]' : 'text-[#ff453a]')}>
-                  {isUp ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
-                  {formatSignedPct(pctChange)}
-                </span>
+                {pctChange !== null && !intradayLoading && (
+                  <span className={cn('inline-flex items-center gap-1 font-medium', isUp ? 'text-[#30d158]' : 'text-[#ff453a]')}>
+                    {isUp ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
+                    {formatSignedPct(pctChange)}
+                  </span>
+                )}
+                {quoteIntegrity.timestampIst && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className={quoteIntegrity.isStale ? 'text-[#ff9f0a]' : 'text-[#94a3b8]'}>
+                      {quoteIntegrity.timestampIst}{quoteIntegrity.isStale ? ' · Stale' : ''}
+                    </span>
+                  </>
+                )}
               </div>
 
               <h1 className="max-w-3xl text-balance text-[clamp(2.45rem,5.2vw,4.35rem)] leading-[1.03] font-semibold tracking-[-0.04em] text-white drop-shadow-[0_4px_30px_rgba(0,0,0,0.75)]">
@@ -626,17 +648,19 @@ export default function ZenMarketSanctuaryPage({
                   <div>
                     <p className="text-xs text-[#94a3b8]">Yesterday close</p>
                     <p className="mt-1 text-lg font-semibold text-white">
-                      {formatIndex(metrics.prevClose || intraday?.lastPrice)}
+                      {metrics.unavailable ? '—' : formatIndex(metrics.prevClose || intraday?.lastPrice)}
                     </p>
                   </div>
                   <div>
                     <p className="text-xs text-[#94a3b8]">Green buyer slices</p>
-                    <p className="mt-1 text-lg font-semibold text-[#30d158]">{metrics.greenPct}%</p>
+                    <p className="mt-1 text-lg font-semibold text-[#30d158]">
+                      {metrics.greenPct !== null ? `${metrics.greenPct}%` : '—'}
+                    </p>
                   </div>
                   <div>
                     <p className="text-xs text-[#94a3b8]">Day swing range</p>
                     <p className="mt-1 text-lg font-semibold text-[#ff9f0a]">
-                      {metrics.swingPct.toFixed(2)}%
+                      {metrics.swingPct !== null ? `${metrics.swingPct.toFixed(2)}%` : '—'}
                     </p>
                   </div>
                 </div>
@@ -651,7 +675,7 @@ export default function ZenMarketSanctuaryPage({
             <div className="flex items-center gap-4 text-xs tabular-nums text-[#94a3b8]">
               <span className="text-[#2997ff] font-semibold">02 — Three Calm Signals</span>
               <span className="flex-1 h-px bg-white/[0.10]" />
-              <span>Overall Health · {animOverall} / 100</span>
+              <span>Overall Health · {metrics.unavailable ? '—' : animOverall} / 100</span>
             </div>
 
             <RevealBlock reducedMotion={reducedMotion} className="flex flex-wrap items-end justify-between gap-6">

@@ -24,6 +24,7 @@ import ResearchDeskHub from '@/components/ResearchDeskHub';
 import { ActionAndScenariosInfographic, EpistemicBadge } from '@/components/ResearchInfographics';
 import StockCompareView from '@/components/StockCompareView';
 import { pulseApi, getStoredToken } from '@/lib/api';
+import { validateQuoteIntegrity } from '@/lib/marketRange';
 import { cn, formatIndex, formatInr, formatSavedDateTime, formatSignedPct } from '@/lib/utils';
 import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
 
@@ -1132,15 +1133,33 @@ export function AiAnalyzerView({ seedTrade }) {
 
                 <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-black/[0.06]">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-                      <span className="font-semibold text-[#0071e3]">{report.symbol}</span>
-                      <span className="text-[#86868b]">·</span>
-                      <span className="text-[#6e6e73]">{report.quote?.lastPrice ? formatInr(report.quote.lastPrice) : 'Price unavailable'}</span>
-                      <span className="text-[#86868b]">·</span>
-                      <span className="text-[#6e6e73]">{report.quote?.source || '—'}</span>
-                      <span className="text-[#86868b]">·</span>
-                      <span className="text-[#86868b]">{report.modelUsed}</span>
-                    </div>
+                    {(() => {
+                      const qi = validateQuoteIntegrity({
+                        symbol: report.symbol,
+                        exchange: report.quote?.exchange || 'NSE',
+                        quote: report.quote,
+                      });
+                      return (
+                        <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                          <span className="font-semibold text-[#0071e3]">
+                            {qi.exchange}: {report.symbol}
+                          </span>
+                          <span className="text-[#86868b]">·</span>
+                          <span className={cn('font-medium', qi.isUnavailable ? 'text-[#dc2626]' : 'text-[#6e6e73]')}>
+                            {qi.valid ? formatInr(qi.lastPrice) : 'Price unavailable'}
+                          </span>
+                          <span className="text-[#86868b]">·</span>
+                          <span className="text-[#6e6e73]">{qi.source}</span>
+                          <span className="text-[#86868b]">·</span>
+                          <span className={cn(qi.isUnavailable ? 'text-[#dc2626]' : qi.isStale ? 'text-[#d97706] font-medium' : 'text-[#6e6e73]')}>
+                            {qi.timestampIst ? `Updated ${qi.timestampIst}` : 'Timestamp unavailable'}
+                            {qi.isStale && !qi.isUnavailable ? ' (Stale / EOD)' : ''}
+                          </span>
+                          <span className="text-[#86868b]">·</span>
+                          <span className="text-[#86868b]">{report.modelUsed}</span>
+                        </div>
+                      );
+                    })()}
                     <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.025em] text-[#1d1d1f]">
                       {report.analysis?.headline}
                     </h2>

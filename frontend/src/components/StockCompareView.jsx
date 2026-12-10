@@ -6,6 +6,7 @@ import { Input, Select } from '@/components/ui/input';
 import { DualLayerBox, GlossaryTerm } from '@/components/ui/MetricExplainer';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import { pulseApi } from '@/lib/api';
+import { compute52WeekMetrics, unwrapCompareQuantMetrics, validateQuoteIntegrity } from '@/lib/marketRange';
 import { cn, formatInr, formatSignedPct } from '@/lib/utils';
 
 const COMPARE_PRESETS = [
@@ -562,23 +563,62 @@ export default function StockCompareView() {
                       </thead>
                       <tbody className="divide-y divide-black/[0.04]">
                         {stocks.map((s) => {
-                          const m = s.analytics?.metrics || {};
-                          const ret20 = m.returnsPct?.['20d'];
-                          const excess = m.excessReturnVsNifty20dPct;
+                          const { ret20, excess20: excess, rsi14, vol20, maxDrawdown, beta } = unwrapCompareQuantMetrics(
+                            s.analytics?.metrics
+                          );
+                          const integrity = validateQuoteIntegrity({
+                            symbol: s.symbol,
+                            exchange: s.quote?.exchange || 'NSE',
+                            quote: s.quote,
+                          });
+                          const r52 = compute52WeekMetrics({
+                            symbol: s.symbol,
+                            exchange: s.quote?.exchange || 'NSE',
+                            quote: s.quote,
+                          });
                           return (
                             <tr key={s.symbol}>
                               <td className="py-2.5 pr-3">
-                                <span className="font-semibold text-[#1d1d1f] block">{s.symbol}</span>
-                                <span className="text-[11px] text-[#86868b]">{s.sector}</span>
+                                <span className="font-semibold text-[#1d1d1f] block">
+                                  {integrity.exchange}: {s.symbol}
+                                </span>
+                                <span className="text-[11px] text-[#86868b] block">{s.sector}</span>
+                                <span className={cn(
+                                  'text-[10px] block mt-0.5',
+                                  integrity.isUnavailable
+                                    ? 'text-[#dc2626] font-medium'
+                                    : integrity.isStale
+                                      ? 'text-[#d97706]'
+                                      : 'text-[#86868b]'
+                                )}>
+                                  {integrity.isUnavailable
+                                    ? integrity.reason
+                                    : `${integrity.timestampIst || 'Timestamp unavailable'}${integrity.isStale ? ' · Stale' : ''}`}
+                                </span>
                               </td>
-                              <td className="py-2.5 pr-3 font-medium">{formatInr(s.quote?.lastPrice)}</td>
+                              <td className="py-2.5 pr-3 font-medium">
+                                {integrity.valid ? formatInr(integrity.lastPrice) : 'Unavailable'}
+                              </td>
                               <td className="py-2.5 pr-3 text-[#6e6e73]">
-                                {s.quote?.fiftyTwoWeekHigh
-                                  ? `${formatInr(s.quote.fiftyTwoWeekLow)} – ${formatInr(s.quote.fiftyTwoWeekHigh)}`
-                                  : '—'}
+                                {r52.available ? (
+                                  <>
+                                    <span className="block text-[#1d1d1f]">
+                                      {formatInr(r52.low52)} – {formatInr(r52.high52)}
+                                    </span>
+                                    <span className="block text-[10px] text-[#6e6e73]">
+                                      <span className="text-[#16a34a]">{formatSignedPct(r52.pctAbove52WLow)} low</span>
+                                      {' · '}
+                                      <span className={r52.pctBelow52WHigh >= -3 ? 'text-[#16a34a]' : 'text-[#d97706]'}>
+                                        {formatSignedPct(r52.pctBelow52WHigh)} high
+                                      </span>
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="text-[11px] text-[#86868b]">{r52.reason || 'Unavailable'}</span>
+                                )}
                               </td>
-                              <td className={cn('py-2.5 pr-3', (s.quote?.changePct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
-                                {formatSignedPct(s.quote?.changePct)}
+                              <td className={cn('py-2.5 pr-3', integrity.valid && (s.quote?.changePct ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
+                                {integrity.valid ? formatSignedPct(s.quote?.changePct) : '—'}
                               </td>
                               <td className={cn('py-2.5 pr-3', (ret20 ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
                                 {ret20 !== null && ret20 !== undefined ? `${ret20 >= 0 ? '+' : ''}${ret20}%` : '—'}
@@ -586,10 +626,10 @@ export default function StockCompareView() {
                               <td className={cn('py-2.5 pr-3', (excess ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
                                 {excess !== null && excess !== undefined ? `${excess >= 0 ? '+' : ''}${excess}%` : '—'}
                               </td>
-                              <td className="py-2.5 pr-3">{m.rsi14 ?? '—'}</td>
-                              <td className="py-2.5 pr-3">{m.annualizedVolatility20dPct !== null && m.annualizedVolatility20dPct !== undefined ? `${m.annualizedVolatility20dPct}%` : '—'}</td>
-                              <td className="py-2.5 pr-3">{m.maxDrawdownPct !== null && m.maxDrawdownPct !== undefined ? `${m.maxDrawdownPct}%` : '—'}</td>
-                              <td className="py-2.5">{m.betaVsNifty50 ?? '—'}</td>
+                              <td className="py-2.5 pr-3">{rsi14 ?? '—'}</td>
+                              <td className="py-2.5 pr-3">{vol20 !== null && vol20 !== undefined ? `${vol20}%` : '—'}</td>
+                              <td className="py-2.5 pr-3">{maxDrawdown !== null && maxDrawdown !== undefined ? `${maxDrawdown}%` : '—'}</td>
+                              <td className="py-2.5">{beta ?? '—'}</td>
                             </tr>
                           );
                         })}

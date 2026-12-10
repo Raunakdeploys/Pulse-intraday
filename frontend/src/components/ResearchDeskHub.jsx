@@ -41,6 +41,7 @@ import {
 } from '@/components/ResearchInfographics';
 import { pulseApi } from '@/lib/api';
 import { buildFourQuestionMetrics, unwrapMetricNumber } from '@/lib/financialExplainers';
+import { formatIstTimestamp, normalizeSymbolCode, validateQuoteIntegrity } from '@/lib/marketRange';
 import { cn, formatInr, formatSignedPct } from '@/lib/utils';
 
 const QUICK_SYMBOLS = ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK', 'ETERNAL', 'TRENT', 'SBIN', 'HAL'];
@@ -138,6 +139,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const pollRef = useRef(null);
   const inspectorRef = useRef(null);
   const qualityGateRef = useRef(null);
+  const overviewSeqRef = useRef(0);
 
   const stopRunListeners = () => {
     if (esRef.current) {
@@ -184,14 +186,20 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       if (riskRes) setRiskData(riskRes);
       setAuditEvents(audRes.events || []);
       if (evalRes) setEvaluationData(evalRes);
-      if (cardRes) setDecisionCard(cardRes);
+      setDecisionCard(cardRes || null);
     } catch (err) {
       toast.error(err.message);
     }
   };
 
   const loadOverview = async (sym) => {
+    const reqSeq = ++overviewSeqRef.current;
     setOverviewLoading(true);
+    // Clear previous instrument run/decision artifacts immediately so symbols never mix
+    setDecisionCard(null);
+    setRunDetail(null);
+    setDebatePayload(null);
+    setRunStatus(null);
     try {
       const [ov, paper, feed, shocks, evalRes] = await Promise.all([
         pulseApi.getInstrumentOverview(sym),
@@ -200,6 +208,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         pulseApi.getShocks(),
         pulseApi.getForecastEvaluation().catch(() => null),
       ]);
+      if (reqSeq !== overviewSeqRef.current) return;
       setOverview(ov);
       setEvidence(ov.evidence || []);
       setFundamentals(ov.fundamentals || null);
@@ -231,6 +240,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       } else {
         setRunDetail(null);
         setDebatePayload(null);
+        setDecisionCard(null);
         setForecastData({
           forecast: ov.forecastLedger?.forecasts?.[0] || null,
           previousForecast: ov.forecastLedger?.forecasts?.[1] || null,
@@ -241,7 +251,9 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     } catch (err) {
       toast.error(err.message);
     } finally {
-      setOverviewLoading(false);
+      if (reqSeq === overviewSeqRef.current) {
+        setOverviewLoading(false);
+      }
     }
   };
 
@@ -501,7 +513,15 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     setSearchInput('');
   };
 
-  const quote = overview?.quote;
+  const rawQuote = overview?.quote;
+  const quoteMatchesSymbol =
+    rawQuote && (!rawQuote.symbol || normalizeSymbolCode(rawQuote.symbol) === normalizeSymbolCode(symbol));
+  const quote = quoteMatchesSymbol ? rawQuote : null;
+  const quoteIntegrity = validateQuoteIntegrity({
+    symbol,
+    exchange: overview?.instrument?.exchange || 'NSE',
+    quote,
+  });
   const bench = overview?.benchmarkQuote;
   const analytics = runDetail?.analytics || overview?.analytics;
   const forecast = forecastData?.forecast;
@@ -739,16 +759,24 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     >
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
         <div className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4 space-y-1">
-          <span className="text-[11px] font-medium text-[#6e6e73] block">Current Price & Daily Move</span>
+          <span className="text-[11px] font-medium text-[#6e6e73] block">
+            Current Price & Daily Move ({quoteIntegrity.exchange}: {quoteIntegrity.symbol})
+          </span>
           <div className="flex items-baseline gap-2.5">
-            <span className="text-2xl font-semibold text-[#1d1d1f]">{formatInr(quote?.lastPrice)}</span>
-            {quote?.changePct !== null && quote?.changePct !== undefined && (
+            <span className="text-2xl font-semibold text-[#1d1d1f]">
+              {quoteIntegrity.valid ? formatInr(quoteIntegrity.lastPrice) : 'Unavailable'}
+            </span>
+            {quoteIntegrity.valid && quote?.changePct !== null && quote?.changePct !== undefined && (
               <span className={cn('text-xs font-semibold', quote.changePct >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
                 {formatSignedPct(quote.changePct)}
               </span>
             )}
           </div>
-          <p className="text-[11px] text-[#6e6e73]">Verified via {quote?.source || '—'}</p>
+          <p className={cn('text-[11px]', quoteIntegrity.isUnavailable ? 'text-[#dc2626]' : quoteIntegrity.isStale ? 'text-[#d97706]' : 'text-[#6e6e73]')}>
+            {quoteIntegrity.isUnavailable
+              ? quoteIntegrity.reason
+              : `${quoteIntegrity.source} · ${quoteIntegrity.timestampIst || 'Timestamp unavailable'}${quoteIntegrity.isStale ? ' · Stale/EOD' : ''}`}
+          </p>
         </div>
 
         <div className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4 space-y-1">
@@ -800,7 +828,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
               : forecast.plain_language_summary || forecast.thesis
           }
           professionalText={forecast.thesis}
-          calculationText={`Synthesized on ${quote?.sourceTimestamp || forecast?.committed_at || 'latest session'} from ${analystReports.length} specialist reports, 2-round Bull vs Bear debate, and ${forecast.judge_reasoning?.memory_records_consulted ?? 0} prior decision memory records.`}
+          calculationText={`Synthesized on ${formatIstTimestamp(quote?.sourceTimestamp || forecast?.committed_at) || 'latest session'} from ${analystReports.length} specialist reports, 2-round Bull vs Bear debate, and ${forecast.judge_reasoning?.memory_records_consulted ?? 0} prior decision memory records.`}
           defaultExpanded={false}
         />
       )}

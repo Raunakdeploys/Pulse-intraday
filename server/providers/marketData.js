@@ -90,8 +90,11 @@ export function normalizeQuote({
   const isoSourceTs = parseNseTimestampToIso(sourceTimestamp) || (sourceTimestamp && !Number.isNaN(Date.parse(sourceTimestamp)) ? new Date(sourceTimestamp).toISOString() : null);
   const { delaySeconds, freshness } = classifyFreshness(isoSourceTs, receivedAt, thresholdSeconds);
 
-  const numericPrice = typeof lastPrice === 'number' && Number.isFinite(lastPrice) ? lastPrice : null;
-  const numericPrev = typeof previousClose === 'number' && Number.isFinite(previousClose) ? previousClose : null;
+  const numericPrice = typeof lastPrice === 'number' && Number.isFinite(lastPrice) && lastPrice > 0 ? lastPrice : null;
+  const numericPrev = typeof previousClose === 'number' && Number.isFinite(previousClose) && previousClose > 0 ? previousClose : null;
+  const rawHigh52 = typeof fiftyTwoWeekHigh === 'number' && Number.isFinite(fiftyTwoWeekHigh) && fiftyTwoWeekHigh > 0 ? fiftyTwoWeekHigh : null;
+  const rawLow52 = typeof fiftyTwoWeekLow === 'number' && Number.isFinite(fiftyTwoWeekLow) && fiftyTwoWeekLow > 0 ? fiftyTwoWeekLow : null;
+  const valid52W = rawHigh52 !== null && rawLow52 !== null && rawHigh52 >= rawLow52;
   const change = numericPrice !== null && numericPrev !== null ? Number((numericPrice - numericPrev).toFixed(2)) : null;
   const changePct = numericPrice !== null && numericPrev !== null && numericPrev > 0
     ? Number((((numericPrice - numericPrev) / numericPrev) * 100).toFixed(2))
@@ -99,15 +102,15 @@ export function normalizeQuote({
 
   return {
     symbol: String(symbol).toUpperCase(),
-    exchange,
+    exchange: String(exchange || 'NSE').toUpperCase(),
     lastPrice: numericPrice,
     previousClose: numericPrev,
-    open: typeof open === 'number' && Number.isFinite(open) ? open : null,
-    high: typeof high === 'number' && Number.isFinite(high) ? high : null,
-    low: typeof low === 'number' && Number.isFinite(low) ? low : null,
-    volume: typeof volume === 'number' && Number.isFinite(volume) ? volume : null,
-    fiftyTwoWeekHigh: typeof fiftyTwoWeekHigh === 'number' && Number.isFinite(fiftyTwoWeekHigh) ? fiftyTwoWeekHigh : null,
-    fiftyTwoWeekLow: typeof fiftyTwoWeekLow === 'number' && Number.isFinite(fiftyTwoWeekLow) ? fiftyTwoWeekLow : null,
+    open: typeof open === 'number' && Number.isFinite(open) && open > 0 ? open : null,
+    high: typeof high === 'number' && Number.isFinite(high) && high > 0 ? high : null,
+    low: typeof low === 'number' && Number.isFinite(low) && low > 0 ? low : null,
+    volume: typeof volume === 'number' && Number.isFinite(volume) && volume >= 0 ? volume : null,
+    fiftyTwoWeekHigh: valid52W ? rawHigh52 : null,
+    fiftyTwoWeekLow: valid52W ? rawLow52 : null,
     perChange30d: typeof perChange30d === 'number' && Number.isFinite(perChange30d) ? perChange30d : null,
     change,
     changePct,
@@ -269,10 +272,17 @@ export function toIstDateString(tsInput) {
  * (e.g., 5 trading days ago on `?range=5d`), NOT yesterday's prior-session close!
  * Always compute `previousClose` from the last completed bar strictly before the latest bar's IST session.
  */
-export function extractYahooQuoteFields(chartResult) {
+export function extractYahooQuoteFields(chartResult, expectedSymbol = null) {
   const meta = chartResult?.meta;
-  if (!meta || typeof meta.regularMarketPrice !== 'number' || !Number.isFinite(meta.regularMarketPrice)) {
+  if (!meta || typeof meta.regularMarketPrice !== 'number' || !Number.isFinite(meta.regularMarketPrice) || meta.regularMarketPrice <= 0) {
     return null;
+  }
+  if (expectedSymbol && meta.symbol) {
+    const cleanExpected = String(expectedSymbol).trim().toUpperCase().replace(/\.(NS|BO)$/i, '');
+    const cleanMetaSym = String(meta.symbol).trim().toUpperCase().replace(/\.(NS|BO)$/i, '');
+    if (cleanExpected && cleanMetaSym && cleanExpected !== cleanMetaSym) {
+      return null;
+    }
   }
 
   const timestamps = chartResult?.timestamp || [];
@@ -834,7 +844,14 @@ export class MarketDataAdapter extends MarketDataProviderRegistry {
           'nse_cmmkt'
         );
         const candidate = single?.quote || single?.stock || single?.data || single;
-        if (candidate && typeof candidate.lastTradedPrice === 'number') {
+        const candidateSym = candidate?.symbol ? String(candidate.symbol).trim().toUpperCase() : null;
+        if (
+          candidate &&
+          typeof candidate.lastTradedPrice === 'number' &&
+          Number.isFinite(candidate.lastTradedPrice) &&
+          candidate.lastTradedPrice > 0 &&
+          (!candidateSym || candidateSym === cleanSymbol)
+        ) {
           match = candidate;
           raw = single;
         }
@@ -902,9 +919,9 @@ export class MarketDataAdapter extends MarketDataProviderRegistry {
             lastYfErr = e;
           }
         }
-        const extracted = extractYahooQuoteFields(raw?.chart?.result?.[0]);
+        const extracted = extractYahooQuoteFields(raw?.chart?.result?.[0], cleanSymbol);
         if (!extracted) {
-          throw lastYfErr || new Error('Malformed Yahoo Finance response: missing regularMarketPrice');
+          throw lastYfErr || new Error(`Malformed or symbol-mismatched Yahoo Finance response for ${cleanSymbol}`);
         }
         breaker.recordSuccess();
         const normalized = normalizeQuote({

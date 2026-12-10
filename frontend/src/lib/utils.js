@@ -40,15 +40,17 @@ export function formatSavedDateTime(isoString, fallbackDate = '') {
   if (Number.isNaN(date.getTime())) return fallbackDate || '—';
   try {
     const dayMonth = date.toLocaleDateString('en-IN', {
+      timeZone: 'Asia/Kolkata',
       day: '2-digit',
       month: 'short',
     });
     const timePart = date.toLocaleTimeString('en-IN', {
+      timeZone: 'Asia/Kolkata',
       hour: '2-digit',
       minute: '2-digit',
       hour12: true,
     });
-    return `${dayMonth} · ${timePart}`;
+    return `${dayMonth} · ${timePart} IST`;
   } catch {
     return fallbackDate || isoString.slice(0, 16).replace('T', ' ');
   }

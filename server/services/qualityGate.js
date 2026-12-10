@@ -1,4 +1,5 @@
 import { ThinkingLevel, Type } from '@google/genai';
+import { compute52WeekMetrics, computePeakDistance } from '../../frontend/src/lib/marketRange.js';
 import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
 
 export const EPISTEMIC_LABELS = [
@@ -660,18 +661,23 @@ export function buildActionableDecisionSummary({
 
   const round2 = (n) => (typeof n === 'number' && Number.isFinite(n) ? Number(n.toFixed(2)) : null);
 
-  // 1. Highest Peak (Strictly observed max across NSE 52W High, 60D swing high, and intraday high; null if absent)
-  const high52 = typeof quote?.fiftyTwoWeekHigh === 'number' && Number.isFinite(quote.fiftyTwoWeekHigh) ? quote.fiftyTwoWeekHigh : null;
-  const low52 = typeof quote?.fiftyTwoWeekLow === 'number' && Number.isFinite(quote.fiftyTwoWeekLow) ? quote.fiftyTwoWeekLow : null;
-  const swing60High = typeof sr.resistance60d === 'number' ? sr.resistance60d : null;
-  const swing20High = typeof sr.resistance20d === 'number' ? sr.resistance20d : null;
-  const sessionHigh = typeof quote?.high === 'number' && Number.isFinite(quote.high) ? quote.high : null;
+  // 1. Highest Peak (Strictly observed max across NSE 52W High, 60D swing high, and intraday high; dynamically computed)
+  const range52 = compute52WeekMetrics({ symbol, exchange: quote?.exchange || 'NSE', quote });
+  const high52 = range52.high52;
+  const low52 = range52.low52;
+  const swing60High = typeof sr.resistance60d === 'number' && sr.resistance60d > 0 ? sr.resistance60d : null;
+  const swing20High = typeof sr.resistance20d === 'number' && sr.resistance20d > 0 ? sr.resistance20d : null;
+  const sessionHigh = typeof quote?.high === 'number' && Number.isFinite(quote.high) && quote.high > 0 ? quote.high : null;
   const peakCandidates = [high52, swing60High, swing20High, sessionHigh].filter((v) => typeof v === 'number' && v > 0);
   const observedPeak = peakCandidates.length > 0 ? Math.max(...peakCandidates) : null;
-  const pctFromPeak =
-    lastPrice !== null && observedPeak !== null && observedPeak > 0
-      ? round2(((lastPrice - observedPeak) / observedPeak) * 100)
-      : null;
+  const peakMetrics = computePeakDistance({
+    symbol,
+    exchange: quote?.exchange || 'NSE',
+    quote,
+    observedPeak,
+    high52,
+  });
+  const pctFromPeak = peakMetrics.pctFromPeak;
 
   const highestPeak = {
     fiftyTwoWeekHigh: high52,
@@ -681,6 +687,13 @@ export function buildActionableDecisionSummary({
     sessionHigh,
     observedPeak,
     pctFromPeak,
+    pctBelow52WHigh: range52.pctBelow52WHigh,
+    pctAbove52WLow: range52.pctAbove52WLow,
+    rangePosition52WPct: range52.rangePositionPct,
+    quoteSymbol: range52.symbol,
+    quoteExchange: range52.exchange,
+    quoteTimestamp: range52.sourceTimestamp,
+    quoteFreshness: range52.freshness,
     peakSourceLabel:
       observedPeak === null
         ? 'Observed High'
