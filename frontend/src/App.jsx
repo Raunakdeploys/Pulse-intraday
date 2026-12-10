@@ -255,18 +255,11 @@ function PulseAppShell() {
     <div
       className={cn(
         'min-h-screen flex flex-col',
-        isLandingRoute ? 'bg-[#09090b] text-white' : 'bg-[#f5f5f7] text-[#1d1d1f]'
+        isLandingRoute ? 'bg-white text-[#09090b]' : 'bg-[#f5f5f7] text-[#1d1d1f]'
       )}
     >
       {/* TOP STICKY 3-ZONE FROSTED NAVBAR */}
-      <header
-        className={cn(
-          'sticky top-0 z-40 border-b backdrop-blur-xl',
-          isLandingRoute
-            ? 'border-white/[0.08] bg-[#09090b]/88'
-            : 'border-black/[0.06] bg-[#fbfbfd]/85'
-        )}
-      >
+      <header className="sticky top-0 z-40 border-b border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
         <div className="mx-auto max-w-[1280px] h-14 px-6 lg:px-10 flex items-center justify-between gap-4">
           {/* Left: sculpted wordmark */}
           <button
@@ -283,7 +276,7 @@ function PulseAppShell() {
             aria-label="pulse intraday home"
             className="group inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <BrandWordmark size="md" dark={isLandingRoute} />
+            <BrandWordmark size="md" />
           </button>
 
           {/* Center: 4-5 clean single-line text links */}
@@ -311,7 +304,7 @@ function PulseAppShell() {
                       key={item.id}
                       type="button"
                       onClick={() => handleIntroLink(item.id)}
-                      className="text-xs font-medium text-[#a1a1aa] hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+                      className="text-xs font-medium text-[#52525b] hover:text-[#09090b] whitespace-nowrap transition-colors cursor-pointer"
                     >
                       {item.label}
                     </button>
@@ -331,7 +324,7 @@ function PulseAppShell() {
           {/* Right: Route-aware CTAs + Mobile Toggle */}
           <div className="flex items-center gap-2.5">
             {isLandingRoute ? (
-              <Button variant="light" size="sm" onClick={handleEnterHome}>
+              <Button variant="primary" size="sm" onClick={handleEnterHome}>
                 Enter home
                 <ArrowRight className="w-3.5 h-3.5" />
               </Button>
@@ -385,12 +378,7 @@ function PulseAppShell() {
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label="Toggle navigation menu"
-              className={cn(
-                'md:hidden h-9 w-9 rounded-full border flex items-center justify-center cursor-pointer',
-                isLandingRoute
-                  ? 'bg-white/[0.08] border-white/[0.15] text-white'
-                  : 'glass-btn bg-white/75 border-black/10 text-[#1d1d1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]'
-              )}
+              className="glass-btn md:hidden h-9 w-9 rounded-full bg-white/75 border border-black/10 text-[#1d1d1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-center cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -399,14 +387,7 @@ function PulseAppShell() {
 
         {/* Mobile Horizontal Scrollable Sub-Bar */}
         {mobileMenuOpen && (
-          <div
-            className={cn(
-              'md:hidden border-t px-6 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar',
-              isLandingRoute
-                ? 'border-white/[0.08] bg-[#09090b]/95'
-                : 'border-black/[0.06] bg-[#fbfbfd]/95'
-            )}
-          >
+          <div className="md:hidden border-t border-black/[0.06] bg-[#fbfbfd]/95 px-6 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
             {navItems.map((item) => (
               <button
                 key={item.id}
@@ -418,12 +399,7 @@ function PulseAppShell() {
                       ? handleIntroLink(item.id)
                       : handleShowcaseLink(item.id)
                 }
-                className={cn(
-                  'h-8 px-3.5 rounded-full border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer',
-                  isLandingRoute
-                    ? 'bg-white/[0.08] border-white/[0.14] text-white'
-                    : 'glass-btn bg-white/80 border-black/10 text-[#1d1d1f]'
-                )}
+                className="glass-btn h-8 px-3.5 rounded-full bg-white/80 border border-black/10 text-xs font-medium text-[#1d1d1f] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {item.label}
               </button>

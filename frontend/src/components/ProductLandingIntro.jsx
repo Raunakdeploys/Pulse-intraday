@@ -13,6 +13,7 @@ import {
 import EntryThreeCanvas from '@/components/EntryThreeCanvas';
 import { Button } from '@/components/ui/button';
 import { cn, formatIndex, formatSignedPct } from '@/lib/utils';
+import { PredictiveArcCanvas } from '@/shaders/neuform-isolated/NeuformCraftEffects';
 
 const INTRO_TICKERS = ['NIFTY 50', 'RELIANCE', 'TCS', 'INFY', 'HDFCBANK'];
 
@@ -166,7 +167,6 @@ export default function ProductLandingIntro({
     window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
   };
 
-  // Live NSE stats computed cleanly from active feed + scroll cursor
   const liveStats = useMemo(() => {
     const prevClose = Number(intraday?.previousClose ?? quote?.previousClose ?? 0);
     const activePrice = Number(cursorInfo?.bar?.close ?? intraday?.lastPrice ?? quote?.lastPrice ?? 0);
@@ -200,25 +200,45 @@ export default function ProductLandingIntro({
   const clampedPct = Math.round(pageProgress * 100);
   const ringOffset = ringCircumference * (1 - Math.min(1, Math.max(0, pageProgress)));
 
+  const floatProps = (delay = 0, distance = 6, duration = 5.2) =>
+    reducedMotion
+      ? {}
+      : {
+          animate: { y: [0, -distance, 0] },
+          transition: {
+            duration,
+            delay,
+            repeat: Infinity,
+            ease: 'easeInOut',
+          },
+        };
+
   return (
     <div
       className={cn(
-        'relative bg-[#09090b] text-white transition-opacity duration-500',
+        'relative bg-white text-[#0f172a] transition-opacity duration-500',
         isEnteringHome ? 'opacity-90' : 'opacity-100'
       )}
     >
-      {/* Subtle dark cobalt radial top light */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(ellipse_at_72%_18%,rgba(41,151,255,0.14),transparent_62%)]"
-      />
+      {/* THREEUI HALFTONE FLOW BACKGROUND (WHITE CANVAS + BLACK HALFTONE DOTS, LANDING VIEW ONLY) */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0">
+        <div className="shader-frame">
+          <PredictiveArcCanvas
+            variant="halftone-flow"
+            mode="light"
+            hue={0}
+            saturation={1.00}
+            brightness={1.00}
+          />
+        </div>
+      </div>
 
       {/* MAIN SCROLLYTELLING CONTAINER */}
-      <div ref={storyRef} className="relative mx-auto max-w-[1280px] px-6 lg:px-10">
+      <div ref={storyRef} className="relative z-10 mx-auto max-w-[1280px] px-6 lg:px-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 lg:gap-12 items-start">
-          {/* STICKY RIGHT: 2D BLACK NSE GRAPH & REAL NSE STATS FIRST */}
+          {/* STICKY RIGHT: 2D BLACK NSE GRAPH & REAL NSE STATS (PRESERVED) */}
           <div className="order-1 lg:order-2 lg:col-span-6 pt-6 lg:pt-0 lg:sticky lg:top-20 z-10">
-            <div className="rounded-[24px] border border-white/[0.10] bg-[#09090b] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.85)] overflow-hidden">
+            <div className="rounded-[24px] border border-black/[0.14] bg-[#09090b] shadow-[0_24px_64px_-16px_rgba(15,23,42,0.22)] overflow-hidden">
               {/* Top Ticker Switcher + Live NSE Quote Strip */}
               <div className="px-5 pt-4 pb-3 border-b border-white/[0.08] bg-[#0f1014]">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -327,7 +347,7 @@ export default function ProductLandingIntro({
             </div>
           </div>
 
-          {/* LEFT EDITORIAL PITCH CHAPTERS */}
+          {/* LEFT EDITORIAL PITCH CHAPTERS — FLOATING DIRECTLY ON WHITE + BLACK HALFTONE BACKGROUND (ZERO TEXT CARDS) */}
           <div className="order-2 lg:order-1 lg:col-span-6">
             {/* HERO BEAT */}
             <section
@@ -335,24 +355,33 @@ export default function ProductLandingIntro({
               className="py-10 sm:py-14 lg:min-h-[84vh] flex flex-col justify-center"
             >
               <motion.div
-                initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+                initial={reducedMotion ? false : { opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
               >
-                <p className="text-xs font-semibold tracking-wider text-[#2997ff] uppercase">
+                <motion.p
+                  {...floatProps(0, 4, 5)}
+                  className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase"
+                >
                   Pulse Intraday · NSE Clarity
-                </p>
+                </motion.p>
 
-                <h1 className="mt-4 text-balance text-[clamp(2.45rem,5.1vw,4.15rem)] font-semibold tracking-[-0.045em] leading-[1.03] text-white">
+                <motion.h1
+                  {...floatProps(0.15, 6, 5.6)}
+                  className="mt-4 text-balance text-[clamp(2.45rem,5.1vw,4.15rem)] font-semibold tracking-[-0.045em] leading-[1.03] text-[#09090b]"
+                >
                   Know when to buy, hold, or sell.
-                </h1>
+                </motion.h1>
 
-                <p className="mt-5 max-w-lg text-base sm:text-xl leading-relaxed text-[#a1a1aa]">
+                <motion.p
+                  {...floatProps(0.3, 4, 6)}
+                  className="mt-5 max-w-lg text-base sm:text-xl leading-relaxed text-[#27272a]"
+                >
                   Live NSE market stats, a clean 2D session graph, and a Bull vs. Bear AI debate—made simple so anyone can invest with clarity.
-                </p>
+                </motion.p>
 
                 <div className="mt-8 flex flex-wrap items-center gap-3.5">
-                  <Button variant="light" size="lg" onClick={triggerHomeEntry}>
+                  <Button variant="primary" size="lg" onClick={triggerHomeEntry}>
                     Enter Pulse Intraday
                     <ArrowRight className="w-4 h-4" />
                   </Button>
@@ -360,7 +389,7 @@ export default function ProductLandingIntro({
                   <button
                     type="button"
                     onClick={() => jumpToSection('nse-data')}
-                    className="h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium text-white bg-white/[0.08] border border-white/[0.14] hover:bg-white/[0.14] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium text-[#09090b] bg-white/90 border border-black/[0.14] hover:bg-white hover:border-black/[0.28] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     See how it works
                     <motion.span
@@ -368,164 +397,231 @@ export default function ProductLandingIntro({
                       transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
                       className="inline-flex"
                     >
-                      <ArrowDown className="w-4 h-4 text-[#2997ff]" />
+                      <ArrowDown className="w-4 h-4 text-[#0071e3]" />
                     </motion.span>
                   </button>
                 </div>
 
-                <p className="mt-7 text-xs font-medium text-[#71717a] tabular-nums">
+                <p className="mt-7 text-xs font-medium text-[#52525b] tabular-nums">
                   Live NSE Stats · Bull vs. Bear AI · Scroll to enter the live app
                 </p>
               </motion.div>
             </section>
 
-            {/* BEAT 01: HOW IT IS DIFFERENT (VERIFIED NSE DATA) */}
+            {/* BEAT 01: HOW IT IS DIFFERENT (CARD-FREE FLOATING TEXT) */}
             <section
               id="nse-data"
-              className="py-14 lg:min-h-[82vh] flex flex-col justify-center border-t border-white/[0.08]"
+              className="py-14 lg:min-h-[82vh] flex flex-col justify-center border-t border-black/[0.10]"
             >
-              <p className="text-xs font-semibold tracking-wider text-[#2997ff] uppercase tabular-nums">
-                01 · How we are different
-              </p>
+              <motion.div
+                initial={reducedMotion ? false : { opacity: 0, y: 20 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.25 }}
+                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <motion.p
+                  {...floatProps(0.1, 4, 5)}
+                  className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase tabular-nums"
+                >
+                  01 · How we are different
+                </motion.p>
 
-              <h2 className="mt-3 text-balance text-[clamp(2rem,3.9vw,3.15rem)] font-semibold tracking-[-0.04em] leading-[1.07] text-white">
-                Real NSE numbers. Zero made-up prices.
-              </h2>
+                <motion.h2
+                  {...floatProps(0.2, 6, 5.8)}
+                  className="mt-3 text-balance text-[clamp(2rem,3.9vw,3.15rem)] font-semibold tracking-[-0.04em] leading-[1.07] text-[#09090b]"
+                >
+                  Real NSE numbers. Zero made-up prices.
+                </motion.h2>
 
-              <p className="mt-4 max-w-lg text-base sm:text-lg leading-relaxed text-[#a1a1aa]">
-                Ordinary AI tools guess stock numbers. Pulse Intraday checks live NSE market feeds first—if verified proof isn’t there, it stops cleanly.
-              </p>
+                <motion.p
+                  {...floatProps(0.35, 4, 6.2)}
+                  className="mt-4 max-w-lg text-base sm:text-lg leading-relaxed text-[#27272a]"
+                >
+                  Ordinary AI tools guess stock numbers. Pulse Intraday checks live NSE market feeds first—if verified proof isn’t there, it stops cleanly.
+                </motion.p>
 
-              <div className="mt-8 divide-y divide-white/[0.08] border border-white/[0.10] bg-[#111216] rounded-2xl px-5">
-                <div className="py-4 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <ShieldCheck className="w-4 h-4 text-[#2997ff] shrink-0" />
-                    <span className="text-sm font-semibold text-white">Verified NSE Market Data</span>
-                  </div>
-                  <span className="text-xs sm:text-sm text-[#a1a1aa] text-right">
-                    Live intraday ticks &amp; volume
-                  </span>
+                <div className="mt-8 space-y-5">
+                  <motion.div
+                    {...floatProps(0.15, 5, 4.8)}
+                    className="flex items-center justify-between gap-4 border-b border-black/[0.10] pb-4"
+                  >
+                    <div className="flex items-center gap-3">
+                      <ShieldCheck className="w-4 h-4 text-[#0071e3] shrink-0" />
+                      <span className="text-sm sm:text-base font-semibold text-[#09090b]">
+                        Verified NSE Market Data
+                      </span>
+                    </div>
+                    <span className="text-xs sm:text-sm font-medium text-[#3f3f46] text-right">
+                      Live intraday ticks &amp; volume
+                    </span>
+                  </motion.div>
+
+                  <motion.div
+                    {...floatProps(0.45, 5, 5.3)}
+                    className="flex items-center justify-between gap-4 border-b border-black/[0.10] pb-4"
+                  >
+                    <div className="flex items-center gap-3">
+                      <TrendingUp className="w-4 h-4 text-[#15803d] shrink-0" />
+                      <span className="text-sm sm:text-base font-semibold text-[#09090b]">
+                        Strict Grounding
+                      </span>
+                    </div>
+                    <span className="text-xs sm:text-sm font-medium text-[#3f3f46] text-right">
+                      Refuses to invent missing quotes
+                    </span>
+                  </motion.div>
+
+                  <motion.div
+                    {...floatProps(0.75, 5, 5.7)}
+                    className="flex items-center justify-between gap-4 border-b border-black/[0.10] pb-4"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Scale className="w-4 h-4 text-[#09090b] shrink-0" />
+                      <span className="text-sm sm:text-base font-semibold text-[#09090b]">
+                        Beginner Clear
+                      </span>
+                    </div>
+                    <span className="text-xs sm:text-sm font-medium text-[#3f3f46] text-right">
+                      Plain English, zero broker clutter
+                    </span>
+                  </motion.div>
                 </div>
-                <div className="py-4 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <TrendingUp className="w-4 h-4 text-[#30d158] shrink-0" />
-                    <span className="text-sm font-semibold text-white">Strict Grounding</span>
-                  </div>
-                  <span className="text-xs sm:text-sm text-[#a1a1aa] text-right">
-                    Refuses to invent missing quotes
-                  </span>
-                </div>
-                <div className="py-4 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <Scale className="w-4 h-4 text-white shrink-0" />
-                    <span className="text-sm font-semibold text-white">Beginner Clear</span>
-                  </div>
-                  <span className="text-xs sm:text-sm text-[#a1a1aa] text-right">
-                    Plain English, zero broker clutter
-                  </span>
-                </div>
-              </div>
+              </motion.div>
             </section>
 
-            {/* BEAT 02: MULTI-MODEL BULL VS. BEAR DEBATE */}
+            {/* BEAT 02: MULTI-MODEL BULL VS. BEAR DEBATE (CARD-FREE FLOATING TEXT) */}
             <section
               id="ai-debate"
-              className="py-14 lg:min-h-[82vh] flex flex-col justify-center border-t border-white/[0.08]"
+              className="py-14 lg:min-h-[82vh] flex flex-col justify-center border-t border-black/[0.10]"
             >
-              <p className="text-xs font-semibold tracking-wider text-[#2997ff] uppercase tabular-nums">
-                02 · AI model debate
-              </p>
+              <motion.div
+                initial={reducedMotion ? false : { opacity: 0, y: 20 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.25 }}
+                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <motion.p
+                  {...floatProps(0.1, 4, 5)}
+                  className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase tabular-nums"
+                >
+                  02 · AI model debate
+                </motion.p>
 
-              <h2 className="mt-3 text-balance text-[clamp(2rem,3.9vw,3.15rem)] font-semibold tracking-[-0.04em] leading-[1.07] text-white">
-                Two AIs argue. One neutral judge decides.
-              </h2>
+                <motion.h2
+                  {...floatProps(0.25, 6, 5.6)}
+                  className="mt-3 text-balance text-[clamp(2rem,3.9vw,3.15rem)] font-semibold tracking-[-0.04em] leading-[1.07] text-[#09090b]"
+                >
+                  Two AIs argue. One neutral judge decides.
+                </motion.h2>
 
-              <p className="mt-4 max-w-lg text-base sm:text-lg leading-relaxed text-[#a1a1aa]">
-                Watch the Bull and Bear zones light up right on the NSE chart—testing the upside thesis against every hidden risk before you trade.
-              </p>
+                <motion.p
+                  {...floatProps(0.4, 4, 6)}
+                  className="mt-4 max-w-lg text-base sm:text-lg leading-relaxed text-[#27272a]"
+                >
+                  Watch the Bull and Bear zones light up right on the NSE chart—testing the upside thesis against every hidden risk before you trade.
+                </motion.p>
 
-              <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div className="rounded-2xl bg-[#111216] border border-white/[0.10] p-5">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#30d158]">
-                    Bull Analyst
-                  </p>
-                  <p className="mt-2 text-sm font-medium text-white">
-                    Builds the upside case
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#a1a1aa]">
-                    Checks momentum, strength, and support levels.
-                  </p>
+                <div className="mt-9 grid grid-cols-1 sm:grid-cols-3 gap-6">
+                  <motion.div {...floatProps(0.1, 6, 4.9)} className="pt-2 border-t-2 border-[#15803d]">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#15803d]">
+                      Bull Analyst
+                    </p>
+                    <p className="mt-2 text-sm font-semibold text-[#09090b]">
+                      Builds the upside case
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-[#3f3f46]">
+                      Checks momentum, strength, and support levels.
+                    </p>
+                  </motion.div>
+
+                  <motion.div {...floatProps(0.4, 6, 5.4)} className="pt-2 border-t-2 border-[#b91c1c]">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#b91c1c]">
+                      Bear Analyst
+                    </p>
+                    <p className="mt-2 text-sm font-semibold text-[#09090b]">
+                      Challenges every flaw
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-[#3f3f46]">
+                      Flags high risk, sharp drops, and weak volume.
+                    </p>
+                  </motion.div>
+
+                  <motion.div {...floatProps(0.7, 6, 5.9)} className="pt-2 border-t-2 border-[#0071e3]">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#0071e3]">
+                      Neutral Judge
+                    </p>
+                    <p className="mt-2 text-sm font-semibold text-[#09090b]">
+                      Weighs both sides fairly
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-[#3f3f46]">
+                      Delivers one calm, balanced takeaway.
+                    </p>
+                  </motion.div>
                 </div>
-
-                <div className="rounded-2xl bg-[#111216] border border-white/[0.10] p-5">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#ff453a]">
-                    Bear Analyst
-                  </p>
-                  <p className="mt-2 text-sm font-medium text-white">
-                    Challenges every flaw
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#a1a1aa]">
-                    Flags high risk, sharp drops, and weak volume.
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-[#111216] border border-[#2997ff]/45 p-5">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#2997ff]">
-                    Neutral Judge
-                  </p>
-                  <p className="mt-2 text-sm font-medium text-white">
-                    Weighs both sides fairly
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#a1a1aa]">
-                    Delivers one calm, balanced takeaway.
-                  </p>
-                </div>
-              </div>
+              </motion.div>
             </section>
 
-            {/* BEAT 03: CLEAR BUY / HOLD / SELL VERDICT */}
+            {/* BEAT 03: CLEAR BUY / HOLD / SELL VERDICT (CARD-FREE FLOATING TEXT) */}
             <section
               id="verdict"
-              className="py-14 lg:min-h-[82vh] flex flex-col justify-center border-t border-white/[0.08]"
+              className="py-14 lg:min-h-[82vh] flex flex-col justify-center border-t border-black/[0.10]"
             >
-              <p className="text-xs font-semibold tracking-wider text-[#2997ff] uppercase tabular-nums">
-                03 · Actionable clarity
-              </p>
+              <motion.div
+                initial={reducedMotion ? false : { opacity: 0, y: 20 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.25 }}
+                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <motion.p
+                  {...floatProps(0.1, 4, 5)}
+                  className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase tabular-nums"
+                >
+                  03 · Actionable clarity
+                </motion.p>
 
-              <h2 className="mt-3 text-balance text-[clamp(2rem,3.9vw,3.15rem)] font-semibold tracking-[-0.04em] leading-[1.07] text-white">
-                One simple call: Buy, Hold, or Sell.
-              </h2>
+                <motion.h2
+                  {...floatProps(0.25, 6, 5.7)}
+                  className="mt-3 text-balance text-[clamp(2rem,3.9vw,3.15rem)] font-semibold tracking-[-0.04em] leading-[1.07] text-[#09090b]"
+                >
+                  One simple call: Buy, Hold, or Sell.
+                </motion.h2>
 
-              <p className="mt-4 max-w-lg text-base sm:text-lg leading-relaxed text-[#a1a1aa]">
-                Leave with a clear decision, safety stop-loss levels, and a risk-free paper trading journal to practice first.
-              </p>
+                <motion.p
+                  {...floatProps(0.4, 4, 6.1)}
+                  className="mt-4 max-w-lg text-base sm:text-lg leading-relaxed text-[#27272a]"
+                >
+                  Leave with a clear decision, safety stop-loss levels, and a risk-free paper trading journal to practice first.
+                </motion.p>
 
-              <div className="mt-8 grid grid-cols-3 gap-3">
-                <div className="rounded-2xl bg-[#111216] border border-white/[0.10] p-4 sm:p-5">
-                  <span className="text-sm sm:text-base font-bold tracking-tight text-[#30d158]">
-                    BUY
-                  </span>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#a1a1aa]">
-                    Data &amp; reward favor entering carefully.
-                  </p>
+                <div className="mt-9 grid grid-cols-3 gap-5">
+                  <motion.div {...floatProps(0.1, 6, 4.7)} className="pt-2 border-t-2 border-[#15803d]">
+                    <span className="text-base sm:text-lg font-bold tracking-tight text-[#15803d]">
+                      BUY
+                    </span>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#3f3f46]">
+                      Data &amp; reward favor entering carefully.
+                    </p>
+                  </motion.div>
+
+                  <motion.div {...floatProps(0.4, 6, 5.2)} className="pt-2 border-t-2 border-[#b45309]">
+                    <span className="text-base sm:text-lg font-bold tracking-tight text-[#b45309]">
+                      HOLD
+                    </span>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#3f3f46]">
+                      Signals are mixed. Stay patient.
+                    </p>
+                  </motion.div>
+
+                  <motion.div {...floatProps(0.7, 6, 5.7)} className="pt-2 border-t-2 border-[#b91c1c]">
+                    <span className="text-base sm:text-lg font-bold tracking-tight text-[#b91c1c]">
+                      SELL
+                    </span>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#3f3f46]">
+                      Risk outweighs gain. Protect capital.
+                    </p>
+                  </motion.div>
                 </div>
-                <div className="rounded-2xl bg-[#111216] border border-white/[0.10] p-4 sm:p-5">
-                  <span className="text-sm sm:text-base font-bold tracking-tight text-[#f59e0b]">
-                    HOLD
-                  </span>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#a1a1aa]">
-                    Signals are mixed. Stay patient.
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-[#111216] border border-white/[0.10] p-4 sm:p-5">
-                  <span className="text-sm sm:text-base font-bold tracking-tight text-[#ff453a]">
-                    SELL
-                  </span>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#a1a1aa]">
-                    Risk outweighs gain. Protect capital.
-                  </p>
-                </div>
-              </div>
+              </motion.div>
             </section>
           </div>
         </div>
@@ -535,9 +631,12 @@ export default function ProductLandingIntro({
       <section
         id="enter-gate"
         aria-live="polite"
-        className="relative bg-[#09090b] border-t border-white/[0.08] min-h-[68vh] flex items-center justify-center px-6 py-20"
+        className="relative z-10 bg-transparent border-t border-black/[0.08] min-h-[68vh] flex items-center justify-center px-6 py-20"
       >
-        <div className="mx-auto max-w-2xl w-full text-center flex flex-col items-center">
+        <motion.div
+          {...floatProps(0.15, 5, 6)}
+          className="mx-auto max-w-2xl w-full text-center flex flex-col items-center"
+        >
           <div className="relative w-16 h-16 flex items-center justify-center mb-6">
             <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
               <circle
@@ -545,7 +644,7 @@ export default function ProductLandingIntro({
                 cy="32"
                 r={ringRadius}
                 fill="none"
-                stroke="rgba(255,255,255,0.12)"
+                stroke="rgba(15,23,42,0.12)"
                 strokeWidth="4"
               />
               <circle
@@ -553,7 +652,7 @@ export default function ProductLandingIntro({
                 cy="32"
                 r={ringRadius}
                 fill="none"
-                stroke={isEnteringHome ? '#30d158' : '#2997ff'}
+                stroke={isEnteringHome ? '#15803d' : '#0071e3'}
                 strokeWidth="4"
                 strokeLinecap="round"
                 strokeDasharray={ringCircumference}
@@ -561,33 +660,33 @@ export default function ProductLandingIntro({
                 className="transition-[stroke-dashoffset,stroke] duration-150"
               />
             </svg>
-            <span className="absolute text-xs font-semibold tabular-nums text-white">
+            <span className="absolute text-xs font-semibold tabular-nums text-[#09090b]">
               {isEnteringHome ? (
-                <Check className="w-5 h-5 text-[#30d158]" />
+                <Check className="w-5 h-5 text-[#15803d]" />
               ) : (
                 `${clampedPct}%`
               )}
             </span>
           </div>
 
-          <p className="text-xs font-semibold tracking-wider uppercase text-[#2997ff]">
+          <p className="text-xs font-semibold tracking-wider uppercase text-[#0071e3]">
             {isEnteringHome ? 'Scroll complete' : '04 · Almost there'}
           </p>
 
-          <h2 className="mt-3 text-balance text-3xl sm:text-5xl font-semibold tracking-[-0.04em] text-white">
+          <h2 className="mt-3 text-balance text-3xl sm:text-5xl font-semibold tracking-[-0.04em] text-[#09090b]">
             {isEnteringHome
               ? 'Opening Pulse Intraday…'
               : 'Keep scrolling to enter the live workspace.'}
           </h2>
 
-          <p className="mt-4 max-w-md text-sm sm:text-base text-[#a1a1aa]">
+          <p className="mt-4 max-w-md text-sm sm:text-base text-[#3f3f46]">
             {isEnteringHome
               ? 'Taking you straight into the interactive NSE market stage and trade workspace.'
               : 'Reaching the bottom automatically launches the full Pulse Intraday platform.'}
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Button variant="light" size="lg" onClick={triggerHomeEntry}>
+            <Button variant="primary" size="lg" onClick={triggerHomeEntry}>
               Enter Pulse Intraday now
               <ArrowRight className="w-4 h-4" />
             </Button>
@@ -595,13 +694,13 @@ export default function ProductLandingIntro({
             <button
               type="button"
               onClick={scrollBackToTop}
-              className="h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium text-[#d4d4d8] bg-white/[0.08] border border-white/[0.12] hover:bg-white/[0.14] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium text-[#09090b] bg-white/90 border border-black/[0.14] hover:bg-white hover:border-black/[0.28] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <ArrowUp className="w-4 h-4" />
               Back to top
             </button>
           </div>
-        </div>
+        </motion.div>
       </section>
     </div>
   );
