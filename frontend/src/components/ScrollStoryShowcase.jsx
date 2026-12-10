@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { cn, formatIndex, formatSignedPct } from '@/lib/utils';
 import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
 import { LaserCollection } from '@/shaders/laser/LaserCollection';
-import { PortalFieldCollection } from '@/shaders/neuform-isolated/NeuformBatchEffects';
+import { PredictiveArcCanvas } from '@/shaders/ribbon-field/PredictiveArcCanvas';
 
 const BEAT_CHAPTERS = [
   {
@@ -191,25 +191,18 @@ export default function ScrollStoryShowcase({
   };
 
   const forwardLightPointer = (event) => {
-    const iframe = lightBandRef.current?.querySelector('iframe[title="Flow Field"]');
-    const frameWindow = iframe?.contentWindow;
-    if (!iframe || !frameWindow) return;
-    const rect = iframe.getBoundingClientRect();
-    frameWindow.postMessage(
-      {
-        type: 'threeui-pointer',
-        x: event.clientX - rect.left,
-        y: event.clientY - rect.top,
-        active: true,
-      },
-      '*'
+    const host = lightBandRef.current?.querySelector('.ribbon-field');
+    if (!host || event.target === host) return;
+    host.dispatchEvent(
+      new PointerEvent('pointermove', {
+        clientX: event.clientX,
+        clientY: event.clientY,
+        bubbles: false,
+      })
     );
   };
 
-  const resetLightPointer = () => {
-    const iframe = lightBandRef.current?.querySelector('iframe[title="Flow Field"]');
-    iframe?.contentWindow?.postMessage({ type: 'threeui-pointer', x: -9999, y: -9999, active: false }, '*');
-  };
+  const resetLightPointer = () => {};
 
   return (
     <div>
@@ -424,7 +417,7 @@ export default function ScrollStoryShowcase({
         </div>
       </section>
 
-      {/* LIGHT SHOWCASE BAND: MONOCHROME INK FLOW FIELD BACKDROP */}
+      {/* LIGHT SHOWCASE BAND: WHITE & CHARCOAL RIBBON FIELD BACKDROP */}
       <div
         ref={lightBandRef}
         onPointerMove={forwardLightPointer}
@@ -434,17 +427,15 @@ export default function ScrollStoryShowcase({
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
           <div className="sticky top-0 h-screen w-full">
             <div className="shader-frame">
-              <PortalFieldCollection
-                variant="flow-field"
-                mode="light"
-                speed={reducedMotion ? 0.15 : 1.00}
-                size={1.00}
-                length={1.00}
-                density={1.00}
-                opacity={1.00}
+              <PredictiveArcCanvas
+                variant="ribbon-field"
+                speed={reducedMotion ? 0.12 : 1.00}
+                pointerAmount={1.00}
+                smoothing={0.035}
                 hue={0}
                 saturation={1.00}
                 brightness={1.00}
+                opacity={1.00}
               />
             </div>
           </div>
@@ -462,7 +453,7 @@ export default function ScrollStoryShowcase({
               <h2 className="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-[#1d1d1f] leading-[1.1]">
                 Turn raw intraday chaos into a repeatable playbook.
               </h2>
-              <p className="mt-4 text-base leading-relaxed text-[#6e6e73]">
+              <p className="mt-4 text-base leading-relaxed text-[#52525b]">
                 As the market swings from 09:15 to 15:30, loose screenshots and gut calls drift into a structured risk ledger—pairing every entry with verified NSE levels and post-session review.
               </p>
               <div className="mt-7 flex items-center gap-4">
@@ -475,8 +466,8 @@ export default function ScrollStoryShowcase({
               </div>
             </div>
 
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
-              <div className="sm:col-span-6 flex flex-col gap-3.5">
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-8 items-start">
+              <div className="sm:col-span-6 flex flex-col gap-5">
                 {DRIFT_ITEMS.map((item, idx) => {
                   const spread = reducedMotion ? 0 : (1 - driftProgress) * (idx === 0 ? -18 : idx === 1 ? 22 : -14);
                   const opacity = reducedMotion ? 1 : 0.45 + driftProgress * 0.55;
@@ -487,52 +478,52 @@ export default function ScrollStoryShowcase({
                         transform: `translate3d(${spread}px, ${reducedMotion ? 0 : (1 - driftProgress) * (idx - 1) * 10}px, 0)`,
                         opacity,
                       }}
-                      className="rounded-2xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-5 shadow-[0_2px_14px_rgba(0,0,0,0.04)] transition-transform duration-300"
+                      className="border-t border-black/[0.08] pt-3.5 transition-transform duration-300"
                     >
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="text-[11px] font-semibold tracking-wide text-[#86868b] uppercase">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="text-[11px] font-semibold tracking-wide text-[#6e6e73] uppercase">
                           {item.tag}
                         </span>
                         <span className="h-1.5 w-1.5 rounded-full bg-[#d97706]" />
                       </div>
                       <h3 className="text-sm font-semibold text-[#1d1d1f]">{item.title}</h3>
-                      <p className="mt-1 text-xs leading-relaxed text-[#6e6e73]">{item.subtitle}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-[#52525b]">{item.subtitle}</p>
                     </div>
                   );
                 })}
               </div>
 
-              <div className="sm:col-span-6 rounded-3xl bg-[#0a0a0d] text-white p-7 flex flex-col justify-between shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
+              <div className="sm:col-span-6 sm:border-l sm:border-black/[0.08] sm:pl-7 border-t sm:border-t-0 border-black/[0.08] pt-5 sm:pt-0 flex flex-col justify-between">
                 <div>
-                  <span className="text-[11px] font-semibold tracking-wider text-[#2997ff] uppercase">
+                  <span className="text-[11px] font-semibold tracking-wider text-[#0071e3] uppercase">
                     Structured Journal
                   </span>
-                  <h3 className="mt-2 text-xl font-semibold tracking-[-0.02em]">
+                  <h3 className="mt-2 text-xl font-semibold tracking-[-0.02em] text-[#1d1d1f]">
                     Verified NSE Execution Summary
                   </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-[#a1a1a6]">
+                  <p className="mt-2 text-xs leading-relaxed text-[#52525b]">
                     Every trade row holds symbol, direction, stop loss, realized P&L, and AI audit in one clean register.
                   </p>
                 </div>
 
-                <div className="mt-6 space-y-3 border-t border-white/10 pt-5 tabular-nums">
+                <div className="mt-6 space-y-3 border-t border-black/[0.08] pt-4 tabular-nums">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#8e8e93]">Tracked Symbol</span>
-                    <span className="font-semibold text-white">{selectedSymbol}</span>
+                    <span className="text-[#52525b]">Tracked Symbol</span>
+                    <span className="font-semibold text-[#1d1d1f]">{selectedSymbol}</span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#8e8e93]">Session Span</span>
-                    <span className="font-medium text-white">09:15 – 15:30 IST</span>
+                    <span className="text-[#52525b]">Session Span</span>
+                    <span className="font-medium text-[#1d1d1f]">09:15 – 15:30 IST</span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#8e8e93]">Day Change</span>
-                    <span className={cn('font-semibold', isUp ? 'text-[#30d158]' : 'text-[#ff453a]')}>
+                    <span className="text-[#52525b]">Day Change</span>
+                    <span className={cn('font-semibold', isUp ? 'text-[#15803d]' : 'text-[#b91c1c]')}>
                       {formatSignedPct(pctChange)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#8e8e93]">Risk Rule</span>
-                    <span className="font-medium text-[#2997ff]">Max 1.5% / setup</span>
+                    <span className="text-[#52525b]">Risk Rule</span>
+                    <span className="font-medium text-[#0071e3]">Max 1.5% / setup</span>
                   </div>
                 </div>
               </div>
@@ -541,10 +532,10 @@ export default function ScrollStoryShowcase({
         </div>
       </section>
 
-      {/* SECTION 3: SCROLL-FILLING CONTINUOUS TIMELINE CARD */}
+      {/* SECTION 3: SCROLL-FILLING CONTINUOUS TIMELINE */}
       <section id="timeline" ref={timelineRef} className="bg-transparent pb-20 sm:pb-24">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
+          <div className="border-t border-black/[0.08] pt-12">
             <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
               <div>
                 <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-2">
@@ -555,14 +546,14 @@ export default function ScrollStoryShowcase({
                 </h2>
               </div>
               <div className="text-right tabular-nums">
-                <span className="text-xs text-[#86868b] block">Session completion</span>
+                <span className="text-xs text-[#6e6e73] block">Session completion</span>
                 <span className="text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
                   {Math.round(timelineProgress * 100)}%
                 </span>
               </div>
             </div>
 
-            <div className="h-2 w-full rounded-full bg-[#f5f5f7] overflow-hidden mb-8">
+            <div className="h-2 w-full rounded-full bg-black/[0.08] overflow-hidden mb-8">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-[#0071e3] via-[#2997ff] to-[#ff9f0a] transition-[width] duration-200"
                 style={{ width: `${Math.round(timelineProgress * 100)}%` }}
@@ -582,7 +573,7 @@ export default function ScrollStoryShowcase({
                   >
                     <p className="text-xs font-semibold text-[#0071e3] tabular-nums">{m.step} IST</p>
                     <h3 className="mt-1.5 text-base font-semibold text-[#1d1d1f]">{m.label}</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-[#6e6e73]">{m.desc}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-[#52525b]">{m.desc}</p>
                   </div>
                 );
               })}
@@ -594,7 +585,7 @@ export default function ScrollStoryShowcase({
       {/* SECTION 4: AI ANALYZER GLASS PORTAL */}
       <section id="ai-portal" className="bg-transparent pb-16 sm:pb-20">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="border-t border-black/[0.08] pt-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5 space-y-3.5">
               <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
                 Gemini AI Research & Debate
@@ -602,10 +593,10 @@ export default function ScrollStoryShowcase({
               <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] leading-tight">
                 Launch the AI Analyzer with a single pulse.
               </h2>
-              <p className="text-sm leading-relaxed text-[#6e6e73]">
+              <p className="text-sm leading-relaxed text-[#52525b]">
                 Activate the interactive glass AI trigger to play the particle burst and step straight into Bull vs Bear trade audits, live NSE comparison, and 6-analyst research synthesis.
               </p>
-              <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-[#6e6e73]">
+              <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-[#52525b]">
                 <span className="font-medium text-[#1d1d1f]">
                   {launchingAnalyzer ? 'Burst triggered · Opening AI Analyzer…' : 'Click the glass AI orb to launch'}
                 </span>
@@ -628,16 +619,14 @@ export default function ScrollStoryShowcase({
       {/* SECTION 5: PRIVACY & CONTROL STRIP */}
       <section id="privacy" className="bg-transparent pb-16 sm:pb-20">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-9 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+          <div className="border-t border-black/[0.08] pt-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
             <div className="flex items-start gap-4">
-              <div className="h-11 w-11 rounded-2xl bg-[#f5f5f7] flex items-center justify-center shrink-0 text-[#1d1d1f]">
-                <Lock className="w-5 h-5" />
-              </div>
+              <Lock className="w-5 h-5 shrink-0 text-[#1d1d1f] mt-1" />
               <div>
                 <h3 className="text-base font-semibold tracking-[-0.02em] text-[#1d1d1f]">
                   Private trade ledger, zero ad tracking.
                 </h3>
-                <p className="mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-[#6e6e73]">
+                <p className="mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-[#52525b]">
                   Your intraday trades, price alerts, and Gemini audit prompts stay isolated in your local session database with instant CSV & JSON export anytime.
                 </p>
               </div>

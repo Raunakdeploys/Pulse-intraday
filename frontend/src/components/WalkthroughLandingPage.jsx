@@ -149,6 +149,7 @@ export default function WalkthroughLandingPage({
   reducedMotion = false,
   isAuthenticated = false,
   onEnterWorkspace,
+  onOpenInnerSite,
   onOpenAuth,
 }) {
   const tourRef = useRef(null);
@@ -511,6 +512,18 @@ export default function WalkthroughLandingPage({
   };
 
   const handleOpenApp = () => {
+    if (onOpenInnerSite) {
+      onOpenInnerSite();
+      return;
+    }
+    if (isAuthenticated) {
+      onEnterWorkspace();
+    } else {
+      onOpenAuth('signin');
+    }
+  };
+
+  const handleGoToWorkspace = () => {
     if (isAuthenticated) {
       onEnterWorkspace();
     } else {
@@ -1284,7 +1297,7 @@ export default function WalkthroughLandingPage({
           </div>
           <button
             type="button"
-            onClick={handleOpenApp}
+            onClick={handleGoToWorkspace}
             className="font-medium text-[#1d1d1f] hover:text-[#0071e3] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Go to workspace

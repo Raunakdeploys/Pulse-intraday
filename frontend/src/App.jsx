@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogOut, Menu, Plus, X } from 'lucide-react';
+import { ArrowRight, LogOut, Menu, Plus, X } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { AuthCardContent, AuthModal, InlineWorkspaceGate } from '@/components/AuthGatePanel';
+import ProductLandingIntro from '@/components/ProductLandingIntro';
 import ScrollStoryShowcase from '@/components/ScrollStoryShowcase';
 import { ImportReviewModal, LegalModal, LogTradeModal, TradeInspectorDrawer } from '@/components/TradeOverlays';
-import WalkthroughLandingPage from '@/components/WalkthroughLandingPage';
 import { AiAnalyzerView, AlertsView, JournalView, OverviewView, SettingsView } from '@/components/WorkspaceViews';
 import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,13 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+const INTRO_LINKS = [
+  { id: 'why-pulse', label: 'Why Pulse' },
+  { id: 'nse-data', label: 'NSE Data' },
+  { id: 'ai-debate', label: 'AI Debate' },
+  { id: 'verdict', label: 'Verdict' },
+];
 
 const SHOWCASE_LINKS = [
   { id: 'story', label: 'Story' },
@@ -68,8 +75,8 @@ function PulseAppShell() {
   const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
 
   const hasToken = Boolean(getStoredToken());
+  const isLandingRoute = location.pathname === '/';
   const isWorkspaceRoute = location.pathname.startsWith('/workspace');
-  const isWalkthroughRoute = location.pathname === '/walkthrough';
 
   // Session query
   const { data: meData, isError: meError } = useQuery({
@@ -192,6 +199,13 @@ function PulseAppShell() {
     if (id === 'workspace') {
       if (isAuthenticated) {
         navigate('/workspace/overview');
+      } else if (location.pathname !== '/home') {
+        navigate('/home');
+        window.setTimeout(() => {
+          document.getElementById('workspace-gate')?.scrollIntoView({
+            behavior: reducedMotion ? 'auto' : 'smooth',
+          });
+        }, 80);
       } else {
         document.getElementById('workspace-gate')?.scrollIntoView({
           behavior: reducedMotion ? 'auto' : 'smooth',
@@ -199,14 +213,28 @@ function PulseAppShell() {
       }
       return;
     }
-    if (location.pathname !== '/') {
-      navigate('/');
+    if (location.pathname !== '/home') {
+      navigate('/home');
       window.setTimeout(() => {
         document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
-      }, 60);
+      }, 80);
     } else {
       document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
     }
+  };
+
+  const handleIntroLink = (id) => {
+    setMobileMenuOpen(false);
+    document.getElementById(id)?.scrollIntoView({
+      behavior: reducedMotion ? 'auto' : 'smooth',
+      block: 'center',
+    });
+  };
+
+  const handleEnterHome = () => {
+    setMobileMenuOpen(false);
+    navigate('/home');
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleWorkspaceLink = (path) => {
@@ -221,29 +249,44 @@ function PulseAppShell() {
     await qc.invalidateQueries({ queryKey: ['pulse-trades'] });
   };
 
-  const navItems = isWorkspaceRoute ? WORKSPACE_LINKS : SHOWCASE_LINKS;
+  const navItems = isWorkspaceRoute ? WORKSPACE_LINKS : isLandingRoute ? INTRO_LINKS : SHOWCASE_LINKS;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f5f5f7] text-[#1d1d1f]">
-      {/* TOP STICKY 3-ZONE FROSTED NAVBAR (hidden on standalone /walkthrough landing page) */}
-      {!isWalkthroughRoute && (
-      <header className="sticky top-0 z-40 border-b border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
+    <div
+      className={cn(
+        'min-h-screen flex flex-col',
+        isLandingRoute ? 'bg-[#09090b] text-white' : 'bg-[#f5f5f7] text-[#1d1d1f]'
+      )}
+    >
+      {/* TOP STICKY 3-ZONE FROSTED NAVBAR */}
+      <header
+        className={cn(
+          'sticky top-0 z-40 border-b backdrop-blur-xl',
+          isLandingRoute
+            ? 'border-white/[0.08] bg-[#09090b]/88'
+            : 'border-black/[0.06] bg-[#fbfbfd]/85'
+        )}
+      >
         <div className="mx-auto max-w-[1280px] h-14 px-6 lg:px-10 flex items-center justify-between gap-4">
           {/* Left: sculpted wordmark */}
           <button
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
-              navigate('/');
-              window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+              if (isLandingRoute) {
+                window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+              } else {
+                navigate('/home');
+                window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+              }
             }}
             aria-label="pulse intraday home"
             className="group inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <BrandWordmark size="md" />
+            <BrandWordmark size="md" dark={isLandingRoute} />
           </button>
 
-          {/* Center: 5 clean single-line text links */}
+          {/* Center: 4-5 clean single-line text links */}
           <nav className="hidden md:flex items-center gap-7" aria-label="Primary navigation">
             {isWorkspaceRoute
               ? WORKSPACE_LINKS.map((item) => {
@@ -262,21 +305,37 @@ function PulseAppShell() {
                     </button>
                   );
                 })
-              : SHOWCASE_LINKS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleShowcaseLink(item.id)}
-                    className="text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    {item.label}
-                  </button>
-                ))}
+              : isLandingRoute
+                ? INTRO_LINKS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleIntroLink(item.id)}
+                      className="text-xs font-medium text-[#a1a1aa] hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))
+                : SHOWCASE_LINKS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleShowcaseLink(item.id)}
+                      className="text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
           </nav>
 
-          {/* Right: Auth / Workspace CTAs + Mobile Toggle */}
+          {/* Right: Route-aware CTAs + Mobile Toggle */}
           <div className="flex items-center gap-2.5">
-            {isAuthenticated ? (
+            {isLandingRoute ? (
+              <Button variant="light" size="sm" onClick={handleEnterHome}>
+                Enter home
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            ) : isAuthenticated ? (
               <>
                 {!isWorkspaceRoute && (
                   <Button
@@ -326,7 +385,12 @@ function PulseAppShell() {
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label="Toggle navigation menu"
-              className="glass-btn md:hidden h-9 w-9 rounded-full bg-white/75 border border-black/10 text-[#1d1d1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-center cursor-pointer"
+              className={cn(
+                'md:hidden h-9 w-9 rounded-full border flex items-center justify-center cursor-pointer',
+                isLandingRoute
+                  ? 'bg-white/[0.08] border-white/[0.15] text-white'
+                  : 'glass-btn bg-white/75 border-black/10 text-[#1d1d1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]'
+              )}
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -335,13 +399,31 @@ function PulseAppShell() {
 
         {/* Mobile Horizontal Scrollable Sub-Bar */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-black/[0.06] bg-[#fbfbfd]/95 px-6 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <div
+            className={cn(
+              'md:hidden border-t px-6 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar',
+              isLandingRoute
+                ? 'border-white/[0.08] bg-[#09090b]/95'
+                : 'border-black/[0.06] bg-[#fbfbfd]/95'
+            )}
+          >
             {navItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => (isWorkspaceRoute ? handleWorkspaceLink(item.path) : handleShowcaseLink(item.id))}
-                className="glass-btn h-8 px-3.5 rounded-full bg-white/80 border border-black/10 text-xs font-medium text-[#1d1d1f] whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() =>
+                  isWorkspaceRoute
+                    ? handleWorkspaceLink(item.path)
+                    : isLandingRoute
+                      ? handleIntroLink(item.id)
+                      : handleShowcaseLink(item.id)
+                }
+                className={cn(
+                  'h-8 px-3.5 rounded-full border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer',
+                  isLandingRoute
+                    ? 'bg-white/[0.08] border-white/[0.14] text-white'
+                    : 'glass-btn bg-white/80 border-black/10 text-[#1d1d1f]'
+                )}
               >
                 {item.label}
               </button>
@@ -358,13 +440,26 @@ function PulseAppShell() {
           </div>
         )}
       </header>
-      )}
 
       {/* MAIN ROUTE CONTENT */}
       <main className="flex-1">
         <Routes>
           <Route
             path="/"
+            element={
+              <ProductLandingIntro
+                selectedSymbol={selectedSymbol}
+                onSelectSymbol={setSelectedSymbol}
+                intradayPayload={intradayPayload}
+                intradayLoading={intradayLoading}
+                reducedMotion={reducedMotion}
+                onEnterHome={handleEnterHome}
+              />
+            }
+          />
+
+          <Route
+            path="/home"
             element={
               <ScrollStoryShowcase
                 selectedSymbol={selectedSymbol}
@@ -447,53 +542,42 @@ function PulseAppShell() {
             }
           />
 
-          <Route
-            path="/walkthrough"
-            element={
-              <WalkthroughLandingPage
-                selectedSymbol={selectedSymbol}
-                onSelectSymbol={setSelectedSymbol}
-                intradayPayload={intradayPayload}
-                intradayLoading={intradayLoading}
-                reducedMotion={reducedMotion}
-                isAuthenticated={isAuthenticated}
-                onEnterWorkspace={() => navigate('/workspace/overview')}
-                onOpenAuth={(mode) => {
-                  setPostAuthRedirect('/workspace/overview');
-                  setAuthModalState({ open: true, mode });
-                }}
-              />
-            }
-          />
-
-          <Route path="/walkthrough.html" element={<Navigate to="/walkthrough" replace />} />
-
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
 
-      {/* QUIET FOOTER (hidden on standalone /walkthrough landing page) */}
-      {!isWalkthroughRoute && (
-      <footer className="border-t border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
-        <div className="mx-auto max-w-[1280px] px-6 py-8 lg:px-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <BrandWordmark size="sm" />
-            <span className="text-xs text-[#86868b]">Minimalist Indian equities journal & live NSE workspace</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-5 text-xs text-[#6e6e73]">
-            {['privacy', 'terms', 'cookies', 'support'].map((topic) => (
+      {/* QUIET FOOTER (hidden on / scroll-entry gate so bottom completion runs cleanly into /home) */}
+      {!isLandingRoute && (
+        <footer className="border-t border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
+          <div className="mx-auto max-w-[1280px] px-6 py-8 lg:px-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <BrandWordmark size="sm" />
+              <span className="text-xs text-[#86868b]">Minimalist Indian equities journal &amp; live NSE workspace</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-5 text-xs text-[#6e6e73]">
               <button
-                key={topic}
                 type="button"
-                onClick={() => setLegalTopic(topic)}
-                className="capitalize hover:text-[#1d1d1f] transition-colors cursor-pointer"
+                onClick={() => {
+                  navigate('/');
+                  window.scrollTo({ top: 0, behavior: 'auto' });
+                }}
+                className="hover:text-[#1d1d1f] transition-colors cursor-pointer"
               >
-                {topic}
+                Product tour
               </button>
-            ))}
+              {['privacy', 'terms', 'cookies', 'support'].map((topic) => (
+                <button
+                  key={topic}
+                  type="button"
+                  onClick={() => setLegalTopic(topic)}
+                  className="capitalize hover:text-[#1d1d1f] transition-colors cursor-pointer"
+                >
+                  {topic}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
       )}
 
       {/* OVERLAYS */}

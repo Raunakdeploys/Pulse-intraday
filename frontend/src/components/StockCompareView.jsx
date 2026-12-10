@@ -85,7 +85,7 @@ function NormalizedPerformanceChart({ series, symbols }) {
 
   if (!layout) {
     return (
-      <div className="rounded-2xl bg-[#f5f5f7] p-6 text-center text-xs text-[#6e6e73]">
+      <div className="py-6 border-y border-black/[0.08] text-center text-xs text-[#6e6e73]">
         Aligned 3-month benchmark comparison series unavailable for this ticker combination.
       </div>
     );
@@ -234,11 +234,11 @@ export default function StockCompareView() {
   const stocks = result?.stocks || [];
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="space-y-8">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <form
           onSubmit={handleCompare}
-          className="lg:col-span-4 lg:sticky lg:top-20 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-4"
+          className="lg:col-span-4 lg:sticky lg:top-20 lg:pr-8 lg:border-r lg:border-black/[0.08] space-y-4"
         >
           <div>
             <h2 className="text-base font-semibold text-[#1d1d1f]">Head-to-Head NSE Comparison</h2>
@@ -335,9 +335,9 @@ export default function StockCompareView() {
           </Button>
         </form>
 
-        <div className="lg:col-span-8 space-y-6">
+        <div className="lg:col-span-8 space-y-8">
           {errorMsg && (
-            <div className="rounded-3xl bg-white border border-[#dc2626]/25 p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex items-start gap-3">
+            <div className="py-4 border-y border-[#dc2626]/30 flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-[#dc2626] shrink-0 mt-0.5" />
               <div className="text-xs leading-relaxed text-[#1d1d1f] space-y-1">
                 <strong className="block text-sm text-[#dc2626]">Comparison Could Not Complete</strong>
@@ -347,10 +347,8 @@ export default function StockCompareView() {
           )}
 
           {!result && !errorMsg && (
-            <div className="rounded-3xl bg-white p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] text-center space-y-3">
-              <div className="h-12 w-12 rounded-2xl bg-[#f5f5f7] flex items-center justify-center text-[#0071e3] mx-auto">
-                <Scale className="w-5 h-5" />
-              </div>
+            <div className="py-12 border-y border-black/[0.08] text-center space-y-3">
+              <Scale className="w-6 h-6 text-[#0071e3] mx-auto" />
               <h3 className="text-base font-semibold text-[#1d1d1f]">Compare Stocks Side by Side</h3>
               <p className="text-xs text-[#6e6e73] max-w-md mx-auto leading-relaxed">
                 Pick 2 to 4 NSE stocks. We fetch verified live prices, compute returns, RSI-14, volatility, and pairwise return correlations, then have two distinct Gemini models debate before sizing any position.
@@ -361,7 +359,7 @@ export default function StockCompareView() {
           {result && (
             <>
               {result.insufficientData && (
-                <div className="rounded-3xl bg-[#d97706]/10 border border-[#d97706]/25 p-5 flex items-start gap-3 text-xs text-[#92400e]">
+                <div className="py-4 border-y border-[#d97706]/35 flex items-start gap-3 text-xs text-[#92400e]">
                   <AlertTriangle className="w-4 h-4 text-[#d97706] shrink-0 mt-0.5" />
                   <div>
                     <strong>Safety Refusal Active:</strong> {verdict?.plainLanguageSummary}
@@ -370,7 +368,7 @@ export default function StockCompareView() {
               )}
 
               {result.securityAudit?.inputQuarantined && (
-                <div className="rounded-2xl bg-[#dc2626]/10 border border-[#dc2626]/20 px-4 py-3 flex items-center gap-2.5 text-xs text-[#991b1b]">
+                <div className="py-3 border-y border-[#dc2626]/30 flex items-center gap-2.5 text-xs text-[#991b1b]">
                   <ShieldAlert className="w-4 h-4 text-[#dc2626] shrink-0" />
                   <span>
                     Suspicious prompt-override language in the goal input was quarantined ({result.securityAudit.flags.join(', ')}).
@@ -380,7 +378,7 @@ export default function StockCompareView() {
 
               {/* 1. Judge Verdict & Allocation Table */}
               {verdict && (
-                <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-5">
+                <div className="pb-6 border-b border-black/[0.08] space-y-5">
                   <div className="flex flex-wrap items-start justify-between gap-4 border-b border-black/[0.06] pb-4">
                     <div>
                       <p className="text-xs font-medium text-[#0071e3] uppercase tracking-wide">
@@ -454,9 +452,9 @@ export default function StockCompareView() {
                   </div>
 
                   {verdict.ranking?.length > 0 && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-4 border-t border-black/[0.06]">
                       {verdict.ranking.map((r) => (
-                        <div key={r.symbol} className="rounded-2xl bg-[#f5f5f7] p-4 space-y-1.5">
+                        <div key={r.symbol} className="py-1 space-y-1.5">
                           <div className="flex items-center justify-between text-xs tabular-nums">
                             <span className="font-semibold text-[#1d1d1f]">
                               #{r.rank} · {r.symbol}
@@ -517,7 +515,7 @@ export default function StockCompareView() {
                   )}
 
                   {verdict.riskWarnings?.length > 0 && (
-                    <div className="rounded-2xl bg-[#d97706]/10 p-3.5 space-y-1 text-xs text-[#92400e]">
+                    <div className="pt-3 border-t border-[#d97706]/30 space-y-1 text-xs text-[#92400e]">
                       <strong className="block">Risk & Cap Guardrails</strong>
                       {verdict.riskWarnings.map((w) => (
                         <p key={w}>• {w}</p>
@@ -529,7 +527,7 @@ export default function StockCompareView() {
 
               {/* 2. Normalized Performance Chart & Pairwise Correlation */}
               {!result.insufficientData && (
-                <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-6">
+                <div className="pb-6 border-b border-black/[0.08] space-y-6">
                   <NormalizedPerformanceChart series={result.chartSeries} symbols={stocks.filter((s) => s.hasVerifiedData).map((s) => s.symbol)} />
 
                   {/* Head-to-Head Quant Metrics Table */}
@@ -655,7 +653,7 @@ export default function StockCompareView() {
 
               {/* 3. Multi-Model Debate Clash */}
               {result.debateTranscript && (
-                <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-4">
+                <div className="pb-6 border-b border-black/[0.08] space-y-4">
                   <div>
                     <p className="text-xs font-semibold text-[#0071e3] uppercase">Cross-Model Adversarial Debate</p>
                     <h3 className="text-base font-semibold text-[#1d1d1f] mt-0.5">
@@ -670,8 +668,8 @@ export default function StockCompareView() {
                     />
                   )}
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                    <div className="rounded-2xl border border-[#16a34a]/20 bg-[#16a34a]/[0.03] p-4 space-y-2">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs pt-2">
+                    <div className="pt-3 border-t-2 border-[#16a34a]/50 space-y-2">
                       <div className="flex items-center justify-between">
                         <strong className="text-[#16a34a]">Growth & Relative Strength Advocate</strong>
                         <span className="text-[11px] text-[#6e6e73]">{result.debateModels?.strategistModel}</span>
@@ -682,7 +680,7 @@ export default function StockCompareView() {
                       <p className="text-[#6e6e73] leading-relaxed">{result.debateTranscript.strategist?.thesis}</p>
                     </div>
 
-                    <div className="rounded-2xl border border-[#dc2626]/20 bg-[#dc2626]/[0.03] p-4 space-y-2">
+                    <div className="pt-3 border-t-2 border-[#dc2626]/50 space-y-2">
                       <div className="flex items-center justify-between">
                         <strong className="text-[#dc2626]">Contrarian Risk & Correlation Auditor</strong>
                         <span className="text-[11px] text-[#6e6e73]">{result.debateModels?.contrarianModel}</span>
@@ -692,7 +690,7 @@ export default function StockCompareView() {
                       </p>
                       <p className="text-[#6e6e73] leading-relaxed">{result.debateTranscript.contrarian?.thesis}</p>
                       {result.debateTranscript.contrarian?.correlationAndSectorWarning && (
-                        <p className="text-[#92400e] bg-[#d97706]/10 rounded-xl p-2.5 leading-relaxed">
+                        <p className="text-[#92400e] pt-1 border-t border-[#d97706]/25 leading-relaxed">
                           {result.debateTranscript.contrarian.correlationAndSectorWarning}
                         </p>
                       )}
@@ -701,21 +699,21 @@ export default function StockCompareView() {
                 </div>
               )}
 
-              {/* 4. Per-Stock Bull/Bear & Invalidation Cards */}
+              {/* 4. Per-Stock Bull/Bear & Invalidation */}
               {verdict?.perStockAnalysis?.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                   {verdict.perStockAnalysis.map((item) => (
-                    <div key={item.symbol} className="rounded-3xl bg-white p-5 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-3 text-xs">
+                    <div key={item.symbol} className="pt-4 border-t border-black/[0.08] space-y-3 text-xs">
                       <div className="flex items-center justify-between">
                         <h4 className="text-sm font-semibold text-[#1d1d1f]">{item.symbol}</h4>
                         <span className="text-[#6e6e73]">Why:</span>
                       </div>
                       <p className="text-[#1d1d1f] leading-relaxed">{item.whyChosenOrRejected}</p>
-                      <div className="rounded-2xl bg-[#16a34a]/[0.05] p-3 space-y-1">
+                      <div className="pt-2 border-t border-[#16a34a]/25 space-y-1">
                         <strong className="text-[#16a34a] block">Bull Case</strong>
                         <p className="text-[#6e6e73] leading-relaxed">{item.bullCase}</p>
                       </div>
-                      <div className="rounded-2xl bg-[#dc2626]/[0.05] p-3 space-y-1">
+                      <div className="pt-2 border-t border-[#dc2626]/25 space-y-1">
                         <strong className="text-[#dc2626] block">Bear Case</strong>
                         <p className="text-[#6e6e73] leading-relaxed">{item.bearCase}</p>
                       </div>

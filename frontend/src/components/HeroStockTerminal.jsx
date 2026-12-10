@@ -205,9 +205,8 @@ export default function HeroStockTerminal({
         : null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-      {/* LEFT 8 COLS: GROWW + SCREENER HERO STOCK TERMINAL */}
-      <div className="lg:col-span-8 rounded-3xl bg-white border border-black/[0.06] p-6 sm:p-7 flex flex-col justify-between gap-6">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch pt-2 pb-4">
+      <div className="lg:col-span-8 flex flex-col justify-between gap-6">
         {/* 1. Stock Name + Live Price + Up/Down */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="space-y-2 min-w-0">
@@ -445,16 +444,14 @@ export default function HeroStockTerminal({
               </svg>
             </div>
           ) : (
-            <div className="h-56 rounded-2xl bg-[#f5f5f7] flex items-center justify-center text-xs text-[#6e6e73]">
+            <div className="h-56 border-y border-black/[0.08] flex items-center justify-center text-xs text-[#6e6e73]">
               {overviewLoading ? 'Loading live NSE price history…' : 'Price history chart unavailable for this ticker.'}
             </div>
           )}
         </div>
 
-        {/* 3. HIGHLIGHTED BIG-LETTER HIGHEST & LOWEST PRICE + KEY STATS */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-black/[0.06] tabular-nums">
-          {/* Today's High & Low Highlight */}
-          <div className="rounded-2xl bg-[#fafafa] border border-black/[0.06] p-4 space-y-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-black/[0.08] tabular-nums">
+          <div className="py-1 space-y-2.5">
             <div className="flex items-center justify-between text-xs font-medium text-[#6e6e73]">
               <span>Today’s Price Range</span>
               {quote?.open && <span>Open {formatInr(quote.open)}</span>}
@@ -484,8 +481,7 @@ export default function HeroStockTerminal({
             )}
           </div>
 
-          {/* 52-Week High & Low Highlight */}
-          <div className="rounded-2xl bg-[#fafafa] border border-black/[0.06] p-4 space-y-2.5">
+          <div className="py-1 md:border-l md:border-black/[0.08] md:pl-6 space-y-2.5">
             <div className="flex items-center justify-between text-xs font-medium text-[#6e6e73]">
               <span>52-Week (1-Year) Range</span>
               {pos52Pct !== null && <span>{pos52Pct.toFixed(0)}% from 1Y low</span>}
@@ -519,12 +515,11 @@ export default function HeroStockTerminal({
           </div>
         </div>
 
-        {/* 4. Compact Screener-Style Interactive Strip (Click any metric to inspect 4 questions) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 border border-black/[0.06] rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] bg-white text-xs tabular-nums overflow-hidden">
+        <div className="grid grid-cols-2 sm:grid-cols-4 border-y border-black/[0.08] divide-y sm:divide-y-0 sm:divide-x divide-black/[0.08] text-xs tabular-nums">
           <button
             type="button"
             onClick={() => onInspectMetric?.('benchmark_outperformance')}
-            className="p-3.5 text-left hover:bg-[#f5f5f7]/70 transition-colors cursor-pointer"
+            className="p-3.5 text-left hover:bg-black/[0.03] transition-colors cursor-pointer"
           >
             <span className="text-[11px] text-[#6e6e73] block">1M vs NIFTY 50</span>
             <span className={cn('text-base font-bold mt-0.5 block', (excess20 ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
@@ -535,7 +530,7 @@ export default function HeroStockTerminal({
           <button
             type="button"
             onClick={() => onInspectMetric?.('rsi_14')}
-            className="p-3.5 text-left hover:bg-[#f5f5f7]/70 transition-colors cursor-pointer"
+            className="p-3.5 text-left hover:bg-black/[0.03] transition-colors cursor-pointer"
           >
             <span className="text-[11px] text-[#6e6e73] block">RSI-14 Momentum</span>
             <span className="text-base font-bold text-[#1d1d1f] mt-0.5 block">
@@ -546,7 +541,7 @@ export default function HeroStockTerminal({
           <button
             type="button"
             onClick={() => onInspectMetric?.('volatility_20d')}
-            className="p-3.5 text-left hover:bg-[#f5f5f7]/70 transition-colors cursor-pointer"
+            className="p-3.5 text-left hover:bg-black/[0.03] transition-colors cursor-pointer"
           >
             <span className="text-[11px] text-[#6e6e73] block">20D Volatility</span>
             <span className="text-base font-bold text-[#1d1d1f] mt-0.5 block">
@@ -557,7 +552,7 @@ export default function HeroStockTerminal({
           <button
             type="button"
             onClick={() => onInspectMetric?.('beta')}
-            className="p-3.5 text-left hover:bg-[#f5f5f7]/70 transition-colors cursor-pointer"
+            className="p-3.5 text-left hover:bg-black/[0.03] transition-colors cursor-pointer"
           >
             <span className="text-[11px] text-[#6e6e73] block">Market Beta</span>
             <span className="text-base font-bold text-[#1d1d1f] mt-0.5 block">
@@ -567,10 +562,8 @@ export default function HeroStockTerminal({
         </div>
       </div>
 
-      {/* RIGHT 4 COLS: GROWW-INSPIRED AI RESEARCH VERDICT & ACTION PANEL */}
-      <div className="lg:col-span-4 rounded-3xl bg-white border border-black/[0.06] p-6 flex flex-col justify-between gap-5">
+      <div className="lg:col-span-4 lg:border-l lg:border-black/[0.08] lg:pl-8 flex flex-col justify-between gap-5">
         <div className="space-y-5">
-          {/* Primary Run Action */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#0071e3]">AI Research Verdict</span>
@@ -580,12 +573,12 @@ export default function HeroStockTerminal({
                     type="button"
                     onClick={() => onOpenQualityScorecard?.()}
                     className={cn(
-                      'px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-85',
+                      'px-2 py-0.5 rounded-md border text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-85',
                       qualityGate.criticalFailureOverride
-                        ? 'bg-[#dc2626]/12 text-[#dc2626]'
+                        ? 'border-[#dc2626]/30 text-[#dc2626]'
                         : qualityGate.finalScore >= 90
-                          ? 'bg-[#16a34a]/12 text-[#16a34a]'
-                          : 'bg-[#d97706]/12 text-[#92400e]'
+                          ? 'border-[#16a34a]/30 text-[#16a34a]'
+                          : 'border-[#d97706]/30 text-[#92400e]'
                     )}
                     title="Inspect 100-point Quality Gate Scorecard"
                   >
@@ -631,8 +624,7 @@ export default function HeroStockTerminal({
             )}
           </div>
 
-          {/* Forecast Score + Posture Highlight */}
-          <div className="rounded-2xl bg-[#f5f5f7] p-4 space-y-3 tabular-nums">
+          <div className="py-4 border-y border-black/[0.08] space-y-3 tabular-nums">
             <div className="flex items-baseline justify-between gap-2">
               <div>
                 <GlossaryTerm
@@ -650,14 +642,14 @@ export default function HeroStockTerminal({
                 <span className="text-[11px] text-[#6e6e73] block">Decision Verdict</span>
                 <span
                   className={cn(
-                    'inline-block mt-1 px-2.5 py-0.5 rounded-lg text-xs font-bold',
+                    'inline-block mt-1 text-xs font-bold uppercase tracking-wide',
                     actionDecision?.verdict === 'YES' || suggestedQty > 0
-                      ? 'bg-[#16a34a] text-white'
+                      ? 'text-[#16a34a]'
                       : actionDecision?.verdict === 'NO' || stance === 'bearish'
-                        ? 'bg-[#dc2626] text-white'
+                        ? 'text-[#dc2626]'
                         : forecast
-                          ? 'bg-[#d97706] text-white'
-                          : 'bg-[#e5e7eb] text-[#1d1d1f]'
+                          ? 'text-[#d97706]'
+                          : 'text-[#1d1d1f]'
                   )}
                 >
                   {postureLabel}
@@ -759,9 +751,9 @@ export default function HeroStockTerminal({
               </p>
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-black/[0.12] p-4 text-xs text-[#6e6e73] leading-relaxed">
+            <p className="pt-2 border-t border-black/[0.08] text-xs text-[#6e6e73] leading-relaxed">
               Click <strong className="text-[#1d1d1f]">Analyze {symbol} Now</strong> above to launch 6 independent specialist AI analysts, a 2-round Bull vs Bear debate, and a paper-portfolio risk check.
-            </div>
+            </p>
           )}
         </div>
 

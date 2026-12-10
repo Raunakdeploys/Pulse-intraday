@@ -379,8 +379,9 @@
 }
 
 .threeui-background.predictive-arc--light,
-.threeui-background.data-pixel-arc--light {
-  background: #f3f6f1;
+.threeui-background.data-pixel-arc--light,
+.threeui-background.ribbon-field {
+  background: #ffffff;
 }
 
 .typography-vortex-component.typography-vortex-component--light {
