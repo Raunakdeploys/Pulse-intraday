@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import express from 'express';
 import { initDatabase, ensureInstrument } from '../server/db/database.js';
 import { upsertEvidenceItem } from '../server/services/evidence.js';
 import { startAnalysisRun } from '../server/services/pipeline.js';
 import { computeQuantAnalyticsFallback } from '../server/services/quantFallback.js';
 import { buildDecisionCard } from '../server/services/decisionWorkflow.js';
+import { createPulseRouter } from '../server/routes/pulseApi.js';
 import {
+  auditSourceCorroboration,
   buildActionableDecisionSummary,
   buildCanonicalReasoningChains,
   buildForecastControlSummary,
@@ -114,9 +117,10 @@ test('Quality Gate detects and sanitizes all 9 false-reasoning rules', () => {
   }
 });
 
-test('Sector classification & fundamental audit enforce Banking/IT/General rules without inventing missing data', () => {
+test('Sector classification & fundamental audit enforce Banking/IT/Telecom/General rules without inventing missing data', () => {
   assert.equal(classifySectorFramework('HDFCBANK', 'Financial Services').code, 'BANKING_FINANCE');
   assert.equal(classifySectorFramework('TCS', 'Information Technology').code, 'IT_SERVICES');
+  assert.equal(classifySectorFramework('BHARTIARTL', 'Telecom Services').code, 'TELECOM');
   assert.equal(classifySectorFramework('RELIANCE', 'Energy').code, 'GENERAL_EQUITY');
 
   const bankMissingAudit = buildSectorFundamentalAudit({
@@ -128,10 +132,35 @@ test('Sector classification & fundamental audit enforce Banking/IT/General rules
   assert.equal(bankMissingAudit.framework.code, 'BANKING_FINANCE');
   const nimItem = bankMissingAudit.checklist.find((c) => c.metric === 'NIM');
   const gnpaItem = bankMissingAudit.checklist.find((c) => c.metric === 'GNPA');
+  const carItem = bankMissingAudit.checklist.find((c) => c.metric === 'CAR');
   assert.equal(nimItem.status, 'UNAVAILABLE');
   assert.equal(gnpaItem.status, 'UNAVAILABLE');
+  assert.equal(carItem.status, 'UNAVAILABLE');
   assert.ok(bankMissingAudit.missingMetrics.includes('NIM'));
   assert.ok(bankMissingAudit.missingMetrics.includes('GNPA'));
+  assert.ok(bankMissingAudit.missingMetrics.includes('CAR'));
+
+  const telecomAudit = buildSectorFundamentalAudit({
+    symbol: 'BHARTIARTL',
+    sector: 'Telecom Services',
+    fundamentals: { peRatio: 42.1, roe: 19.4, debtToEquity: 1.85 },
+    evidenceItems: [
+      {
+        id: 'ev_arpu',
+        title: 'Bharti Airtel ARPU rises to ₹233 in Q2 with steady 4G subscriber additions',
+        excerpt: 'Mobile ARPU expanded alongside post-paid subscriber base growth.',
+        publisher: 'NSE Corporate Filings',
+        trust_status: 'verified_exchange',
+      },
+    ],
+  });
+  assert.equal(telecomAudit.framework.code, 'TELECOM');
+  const arpuRow = telecomAudit.checklist.find((c) => c.metric === 'ARPU');
+  const subRow = telecomAudit.checklist.find((c) => c.metric === 'SUBSCRIBERS');
+  const ebitdaRow = telecomAudit.checklist.find((c) => c.metric === 'EBITDAMARGIN');
+  assert.equal(arpuRow.status, 'SUPPORTED INFERENCE');
+  assert.equal(subRow.status, 'SUPPORTED INFERENCE');
+  assert.equal(ebitdaRow.status, 'UNAVAILABLE');
 });
 
 test('News audit cleanly separates verified positive/negative announcements from rumours & quarantined injection', () => {
@@ -446,4 +475,97 @@ test('buildActionableDecisionSummary produces YES/HOLD/NO verdicts, verified pea
   assert.equal(withheldRes.yesNoDecision.verdict, 'NO');
   assert.equal(withheldRes.highestPeak.observedPeak, null, 'Must never invent highest peak when prices are missing');
 });
+
+test('Single-source echo detection flags duplicated single-publisher citations and surfaces conflicts', () => {
+  const packet = {
+    instrument: { symbol: 'BHARTIARTL', sector: 'Telecom' },
+    marketObservation: {
+      stockQuote: { symbol: 'BHARTIARTL', lastPrice: 1640, freshness: 'fresh', source: 'NSE_MOCK' },
+      benchmarkQuote: { symbol: 'NIFTY 50', lastPrice: 24500 },
+      corporateActions: [],
+    },
+    analytics: computeQuantAnalyticsFallback({
+      symbol: 'BHARTIARTL',
+      stock_bars: makeMockBars(1550, 45),
+      benchmark_bars: makeMockBars(24000, 45),
+    }),
+    evidenceItems: [
+      { id: 'ev_single', title: 'Single press note', publisher: 'SingleSource', trust_status: 'cited_news', excerpt: 'Note' },
+    ],
+    conflicts: [{ field: 'price_source', description: 'Source A vs Source B divergence 0.3%' }],
+    skills: {},
+  };
+
+  const reports = [
+    { agent: 'fundamental_analyst', failed: false, evidenceIds: ['ev_single'], claims: [{ claim: 'A', evidenceIds: ['ev_single'] }] },
+    { agent: 'quant_analyst', failed: false, evidenceIds: ['ev_single'], claims: [{ claim: 'B', evidenceIds: ['ev_single'] }] },
+  ];
+
+  const corr = auditSourceCorroboration({ evidencePacket: packet, analystReports: reports, judge: { cited_evidence_ids: ['ev_single'] } });
+  assert.equal(corr.singleSourceEchoWarning, true);
+  assert.equal(corr.crossSourceConflictCount, 1);
+
+  const chains = buildCanonicalReasoningChains({ evidencePacket: packet, analystReports: reports, judge: { probability_outperform: 0.54 } });
+  assert.match(chains.agentReconciliation.limitation, /single-source echo/i);
+  assert.match(chains.newsSentiment.observation, /cross-source discrepancy/i);
+  assert.match(chains.forecast.interpretation, /SEPARATION RULE/i);
+});
+
+test('POST /api/analyze withholds probability as null when bias or evidence is insufficient instead of defaulting to 0.50', async () => {
+  const db = initDatabase(':memory:');
+  const adapter = makeMockMarketAdapter({ price: 1640, benchPrice: 24500 });
+  const mockInvoke = async ({ systemInstruction }) => {
+    if (systemInstruction.includes('Bull / Setup Catalyst')) {
+      return { text: JSON.stringify({ stance: 'neutral', thesis: 'Insufficient verified filings.', keyPoints: ['No filings'], strongestRisk: 'Missing evidence', confidence: 0.2 }) };
+    }
+    if (systemInstruction.includes('Bear / Risk & Valuation')) {
+      return { text: JSON.stringify({ stance: 'insufficient_evidence', thesis: 'Cannot score without filings.', keyPoints: ['No evidence'], strongestRisk: 'Data gap', confidence: 0.2 }) };
+    }
+    return {
+      text: JSON.stringify({
+        bias: 'Insufficient Data',
+        conviction: 'Low',
+        recommendedAction: 'Wait in cash until verified filings arrive',
+        sizingGuidance: '0% allocation — insufficient verified evidence.',
+        headline: 'Insufficient Evidence to Estimate Probability',
+        summary: 'Verified evidence is insufficient to commit a directional probability.',
+        bullCase: 'Limited price action only.',
+        bearCase: 'Zero verified news or filings in packet.',
+        debateSummary: 'Both sides note missing audited evidence.',
+        keyLevels: ['Support ₹1590'],
+        riskChecks: ['Hold 100% cash'],
+        invalidation: 'Re-run after audited filings arrive.',
+        citations: [],
+      }),
+    };
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createPulseRouter({ marketAdapter: adapter, db, invokeModelFn: mockInvoke }));
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/api`;
+    const authRes = await fetch(`${base}/auth/demo`, { method: 'POST' });
+    const { token } = await authRes.json();
+
+    const res = await fetch(`${base}/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ mode: 'equity_deep_dive', symbol: 'BHARTIARTL' }),
+    });
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.insufficientEvidence, true);
+    assert.equal(json.analysis.estimatedOutperformanceProb, null);
+    assert.match(json.analysis.insufficientEvidenceDisclosure, /INSUFFICIENT EVIDENCE/i);
+    assert.equal(json.qualityGate.forecastControl.benchmarkOutperformanceProb, null);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 

@@ -190,7 +190,7 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
         onClick={handleDemoLogin}
       >
         <Sparkles className="w-4 h-4" />
-        Continue as Demo Investor (Instant Access)
+        Continue as Demo Trader (Instant Access)
       </Button>
 
       <Button
@@ -217,7 +217,7 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
         <form onSubmit={handleRequestOtp} className="space-y-3.5">
           {mode === 'signup' && (
             <div>
-              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Investor name</label>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Trader name</label>
               <Input
                 type="text"
                 placeholder="Aarav Mehta"
@@ -268,10 +268,12 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
       ) : (
         <form onSubmit={handleVerifyOtp} className="space-y-4">
           <div className="rounded-2xl bg-[#f5f5f7] p-4 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[#6e6e73] flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#0071e3]" />
-                Code sent to <strong className="text-[#1d1d1f]">{email}</strong>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+              <span className="text-[#6e6e73] flex items-center gap-1.5 min-w-0">
+                <ShieldCheck className="w-4 h-4 text-[#0071e3] shrink-0" />
+                <span className="truncate">
+                  Code sent to <strong className="text-[#1d1d1f]">{email}</strong>
+                </span>
               </span>
               <span className="font-semibold text-[#1d1d1f] tabular-nums">
                 {formatClock(expiresSeconds)}
@@ -329,20 +331,39 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
 
 export function InlineWorkspaceGate({ onAuthenticated }) {
   return (
-    <section id="workspace-gate" className="border-t border-black/[0.06] bg-[#f8fafc] py-16 sm:py-20">
-      <div className="mx-auto max-w-[1280px] px-6 lg:px-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-        <div className="lg:col-span-6 space-y-3">
-          <h2 className="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-[#1d1d1f] leading-[1.1] text-balance">
-            Open your AI research desk in one click.
-          </h2>
-          <p className="text-sm sm:text-base leading-relaxed text-[#6e6e73] max-w-md">
-            Zero brokerage account or real money required. Start as Demo Investor to inspect verified citations, reject speculation, and test a risk-adjusted paper portfolio.
-          </p>
-        </div>
+    <section id="workspace-gate" className="bg-transparent pb-16 sm:pb-24">
+      <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10">
+        <div className="rounded-3xl bg-white/95 backdrop-blur-md border border-black/[0.06] p-5 sm:p-8 lg:p-12 shadow-[0_4px_24px_rgba(15,23,42,0.06)] grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
+          <div className="lg:col-span-6 space-y-4">
+            <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
+              Free Educational Workspace
+            </p>
+            <h2 className="text-2xl sm:text-4xl font-semibold tracking-[-0.035em] text-[#1d1d1f] leading-[1.1]">
+              Step inside the pulse intraday desk.
+            </h2>
+            <p className="text-sm sm:text-base leading-relaxed text-[#6e6e73] max-w-lg">
+              No brokerage account or real money needed. Open the interactive demo in one click to log trades, set NSE alerts, export backups, and test AI stock audits.
+            </p>
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-4 pt-4 border-t border-black/[0.06] tabular-nums">
+              <div>
+                <p className="text-base sm:text-xl font-semibold text-[#1d1d1f]">Journal</p>
+                <p className="text-[11px] sm:text-xs text-[#6e6e73]">Log, edit &amp; delete</p>
+              </div>
+              <div>
+                <p className="text-base sm:text-xl font-semibold text-[#1d1d1f]">NSE Live</p>
+                <p className="text-[11px] sm:text-xs text-[#6e6e73]">Real stock quotes</p>
+              </div>
+              <div>
+                <p className="text-base sm:text-xl font-semibold text-[#1d1d1f]">1-Click</p>
+                <p className="text-[11px] sm:text-xs text-[#6e6e73]">Demo &amp; CSV/JSON</p>
+              </div>
+            </div>
+          </div>
 
-        <div className="lg:col-span-6">
-          <div className="mx-auto max-w-md rounded-2xl border border-black/[0.06] bg-white p-6 sm:p-7 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.08)]">
-            <AuthCardContent initialMode="signin" onAuthenticated={onAuthenticated} />
+          <div className="lg:col-span-6">
+            <div className="mx-auto max-w-md rounded-3xl border border-black/[0.06] bg-white p-5 sm:p-7 shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
+              <AuthCardContent initialMode="signin" onAuthenticated={onAuthenticated} />
+            </div>
           </div>
         </div>
       </div>
@@ -355,11 +376,11 @@ export function AuthModal({ open, initialMode, redirectLabel, onClose, onAuthent
     <Modal
       open={open}
       onClose={onClose}
-      title={initialMode === 'signup' ? 'Create pulse intraday research access' : 'Sign in to pulse intraday'}
+      title={initialMode === 'signup' ? 'Create pulse intraday access' : 'Sign in to pulse intraday'}
       subtitle={
         redirectLabel
-          ? `Sign in or tap Demo Investor to open the ${redirectLabel} directly.`
-          : 'Use one-click Demo Investor access or verify via email 6-digit OTP.'
+          ? `Sign in or tap Demo Trader to open the ${redirectLabel} directly.`
+          : 'Use one-click Demo Trader access or verify via email 6-digit OTP.'
       }
       maxWidth="max-w-md"
     >

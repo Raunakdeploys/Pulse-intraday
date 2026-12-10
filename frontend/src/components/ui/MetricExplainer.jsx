@@ -376,6 +376,17 @@ export function FourQuestionMetricGrid({ items, selectedId: controlledId, onSele
                 </p>
               </div>
 
+              {active.whatItCannotProve && (
+                <div className="space-y-1 pt-0.5">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-[#d97706] block">
+                    What this indicator cannot prove
+                  </span>
+                  <p className="text-xs sm:text-sm text-[#424245] leading-relaxed">
+                    {active.whatItCannotProve}
+                  </p>
+                </div>
+              )}
+
               {/* Progressive Read More: Professional Definition & Formula */}
               <div className="pt-2 border-t border-black/[0.06]">
                 <button

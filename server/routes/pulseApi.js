@@ -1488,8 +1488,12 @@ Decide which model had stronger verified evidence, explain their exact clash in 
       });
 
       const obj = judgeRes.data || {};
-      const estProb =
-        typeof obj.estimatedOutperformanceProb === 'number' && Number.isFinite(obj.estimatedOutperformanceProb)
+      const biasTextRaw = String(obj.bias || 'Neutral');
+      const insufficientEvidenceFlag =
+        /insufficient/i.test(biasTextRaw) || !analytics?.dataSufficient || verifiedEvidence.length === 0;
+      const estProb = insufficientEvidenceFlag
+        ? null
+        : typeof obj.estimatedOutperformanceProb === 'number' && Number.isFinite(obj.estimatedOutperformanceProb)
           ? Math.min(0.85, Math.max(0.15, Number(obj.estimatedOutperformanceProb.toFixed(3))))
           : obj.bias === 'Bullish'
             ? 0.58
@@ -1508,7 +1512,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
           sector: refreshedInst.sector,
           price: quote.lastPrice,
           probability_outperform: estProb,
-          stance: String(obj.bias || 'Neutral').toLowerCase(),
+          stance: insufficientEvidenceFlag ? 'insufficient_evidence' : biasTextRaw.toLowerCase(),
           daily_vol: analytics.dailyVol20d,
           atr_pct: atrPctRaw ?? null,
           stale_blocked: false,
@@ -1523,7 +1527,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
       const stopPct = Math.min(0.08, Math.max(0.03, 2 * dailyVol, 1.5 * atrRatio));
       const upsidePct = Math.min(0.14, Math.max(0.04, 2.2 * stopPct));
       const allocDecision = suggestedRiskPlan?.allocationDecision || {};
-      const biasLower = String(obj.bias || '').toLowerCase();
+      const biasLower = insufficientEvidenceFlag ? 'insufficient_evidence' : biasTextRaw.toLowerCase();
 
       const stopPrice = isShortSide
         ? mode === 'trade_review' && Number(stopLoss) > priceNow && Number(stopLoss) <= priceNow * 1.25
@@ -1586,10 +1590,16 @@ Decide which model had stronger verified evidence, explain their exact clash in 
       const newsAudit = classifyNewsEvidence(gatheredEvidence?.items || [], gatheredEvidence?.conflicts || []);
 
       const analysis = {
-        bias: String(obj.bias || 'Neutral'),
-        conviction: String(obj.conviction || 'Moderate'),
-        recommendedAction: String(obj.recommendedAction || 'Wait for Confirmation'),
+        bias: insufficientEvidenceFlag ? 'Insufficient Evidence' : biasTextRaw,
+        conviction: insufficientEvidenceFlag ? 'Withheld' : String(obj.conviction || 'Moderate'),
+        recommendedAction: insufficientEvidenceFlag
+          ? 'Withheld — Insufficient Verified Evidence'
+          : String(obj.recommendedAction || 'Wait for Confirmation'),
         estimatedOutperformanceProb: estProb,
+        insufficientEvidence: insufficientEvidenceFlag,
+        insufficientEvidenceDisclosure: insufficientEvidenceFlag
+          ? 'INSUFFICIENT EVIDENCE — Verified analytics or evidence threshold not met; probability withheld cleanly.'
+          : null,
         sizingGuidance: String(obj.sizingGuidance || allocDecision?.reasons?.[0] || ''),
         headline: String(obj.headline || `${cleanSymbol} Multi-Model Audit`),
         summary: summarySan.text,
@@ -1636,9 +1646,9 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         })),
       };
       const synthJudge = {
-        stance: String(obj.bias || 'neutral').toLowerCase(),
+        stance: insufficientEvidenceFlag ? 'insufficient_evidence' : biasTextRaw.toLowerCase(),
         probability_outperform: estProb,
-        confidence: String(obj.conviction || 'moderate').toLowerCase(),
+        confidence: insufficientEvidenceFlag ? 'low' : String(obj.conviction || 'moderate').toLowerCase(),
         thesis: summarySan.text,
         plain_language_summary: summarySan.text,
         accepted_arguments: [
@@ -1733,6 +1743,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         sector: refreshedInst.sector,
         resolutionNote: resolution.resolutionNote,
         insufficientData: false,
+        insufficientEvidence: insufficientEvidenceFlag,
         educationalDisclaimer: EDUCATIONAL_DISCLAIMER,
         modelUsed: `${bullDebateRes.modelUsed} vs ${bearDebateRes.modelUsed}${nvidiaDebateOk ? ` vs ${nvidiaDebateRes.modelUsed}` : ''} -> Judge: ${judgeRes.modelUsed}`,
         debateModels: {

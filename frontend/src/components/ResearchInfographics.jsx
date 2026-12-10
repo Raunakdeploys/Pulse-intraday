@@ -379,6 +379,7 @@ export function FundamentalHealthInfographic({
   evidenceById,
 }) {
   const isBank = sectorAudit?.framework?.code === 'BANKING_FINANCE' || /bank|financial/i.test(sector || '');
+  const isTelecom = sectorAudit?.framework?.code === 'TELECOM' || /telecom|wireless/i.test(sector || '');
   const earningsSkill = skills?.earnings_review;
   const valSkill = skills?.valuation_review;
   const bsSkill = skills?.balance_sheet_review;
@@ -406,10 +407,10 @@ export function FundamentalHealthInfographic({
             {(sectorAudit.checklist || []).map((item) => (
               <div key={item.metric} className="space-y-1">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] text-[#6e6e73] truncate">{item.metric}</span>
+                  <span className="text-[11px] text-[#6e6e73] truncate">{item.label || item.metric}</span>
                 </div>
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-sm font-bold text-[#1d1d1f]">
+                  <span className="text-sm font-bold text-[#1d1d1f] truncate">
                     {item.value !== null && item.value !== undefined ? item.value : '—'}
                   </span>
                   <EpistemicBadge label={item.status} />
@@ -498,7 +499,7 @@ export function FundamentalHealthInfographic({
 
             <div className="lg:col-span-5 rounded-2xl bg-white border border-black/[0.06] p-5 space-y-3 text-sm tabular-nums">
               <span className="font-bold text-[#1d1d1f] block">
-                {isBank ? 'Banking Quality & Margins' : 'Margins, Cash Flow & Debt'}
+                {isBank ? 'Banking Quality & Margins' : isTelecom ? 'Telecom ARPU, Margins & Leverage' : 'Margins, Cash Flow & Debt'}
               </span>
               <div className="divide-y divide-black/[0.06]">
                 <div className="py-2 flex items-center justify-between">
@@ -580,7 +581,7 @@ export function FundamentalHealthInfographic({
               <p className="text-sm sm:text-base text-[#424245] leading-relaxed">
                 Live NSE feeds provide stock prices and corporate actions—not quarterly income statements. To guarantee zero hallucinated numbers, we leave{' '}
                 <GlossaryTerm term="P/E" label="P/E" />, <GlossaryTerm term="P/B" label="P/B" />, <GlossaryTerm term="ROE" label="ROE" />, and{' '}
-                {isBank ? <GlossaryTerm term="GNPA" label="NIM / GNPA" /> : <GlossaryTerm term="ROA" label="ROA" />}{' '}
+                {isBank ? <GlossaryTerm term="GNPA" label="NIM / GNPA / CAR" /> : isTelecom ? 'ARPU / Subscribers / EBITDA Margin' : <GlossaryTerm term="ROA" label="ROA" />}{' '}
                 blank until audited filings are ingested.
               </p>
             </div>

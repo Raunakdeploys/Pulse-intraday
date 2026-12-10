@@ -326,6 +326,7 @@ export function buildFourQuestionMetrics({ symbol, quote, analytics, riskData })
         : excess20 >= 0
           ? 'Relative strength shows buyers preferred this stock over the broad index, though durability still depends on volume and fundamentals.'
           : 'Lagging the market means capital parked here recently earned less than a simple index fund unless a turnaround catalyst exists.',
+    whatItCannotProve: 'Past 20-day outperformance or lag alone cannot prove the next 20 days will repeat the same trend or deliver positive absolute profits.',
     howCalculated: 'Stock 20D return (%) minus NIFTY 50 20D return (%) on date-matched closing bars.',
   });
 
@@ -354,6 +355,7 @@ export function buildFourQuestionMetrics({ symbol, quote, analytics, riskData })
       volRatio !== null && volRatio < 0.75
         ? 'Price moves on lower-than-usual volume have weaker confirmation and do not independently prove institutional buying or selling.'
         : 'Volume confirms whether big market participants are backing the price move or sitting on the sidelines.',
+    whatItCannotProve: 'Low total volume does NOT prove institutions are absent; NSE delivery volume and bulk/block filings are required to see institutional flows.',
     howCalculated: 'Latest Daily Volume ÷ Mean Volume of the preceding 20 trading sessions.',
   });
 
@@ -381,6 +383,7 @@ export function buildFourQuestionMetrics({ symbol, quote, analytics, riskData })
       rsi14 !== null && rsi14 >= 65
         ? 'Approaching upper momentum levels means entries need discipline; indicator alone does not guarantee a pullback.'
         : 'Helps time whether momentum supports the thesis or warns of exhaustion.',
+    whatItCannotProve: 'RSI > 70 or < 30 cannot prove an immediate reversal; strong trends often stay stretched for weeks.',
     howCalculated: 'Wilder 14-period smoothed ratio of average positive daily closes to negative daily closes.',
   });
 
@@ -404,6 +407,7 @@ export function buildFourQuestionMetrics({ symbol, quote, analytics, riskData })
             : 'Moderate daily price swings typical for active large-cap NSE stocks.',
     whyShouldICare:
       'Higher volatility automatically shrinks our allowed paper position size and widens stop-loss buffers so normal swings do not trigger premature exits.',
+    whatItCannotProve: 'Historical volatility cannot predict whether future moves will be upward or downward, nor capture overnight earnings gaps.',
     howCalculated: 'Sample standard deviation of 20 daily % returns × √252 trading days.',
   });
 
@@ -427,6 +431,7 @@ export function buildFourQuestionMetrics({ symbol, quote, analytics, riskData })
             : 'Moves roughly in step with the broader NIFTY 50 index.',
     whyShouldICare:
       'Helps anticipate how much this stock could drop in a broad -15% market stress scenario.',
+    whatItCannotProve: 'Beta measures index sensitivity, not company-specific risks like quarterly earnings misses or regulatory shocks.',
     howCalculated: 'Covariance(Stock daily returns, NIFTY 50 daily returns) ÷ Variance(NIFTY 50 daily returns).',
   });
 
@@ -449,6 +454,7 @@ export function buildFourQuestionMetrics({ symbol, quote, analytics, riskData })
         : `At its worst point in this window, the stock fell ${maxDd.toFixed(1)}% from its recent peak.`,
     whyShouldICare:
       'Shows realistic downside pain before recovery; our paper portfolio enforces a hard 12% portfolio drawdown limit.',
+    whatItCannotProve: 'A small past drawdown in a calm market cannot guarantee future drawdowns stay shallow during severe crashes.',
     howCalculated: 'Maximum of (Peak Close − Subsequent Trough Close) ÷ Peak Close across all bars.',
   });
 
@@ -481,6 +487,7 @@ export function buildFourQuestionMetrics({ symbol, quote, analytics, riskData })
           : `Price is below its 20-day average (₹${sma20.toLocaleString('en-IN')}), meaning recent sellers have had the upper hand.`,
     whyShouldICare:
       'Moving averages act as dynamic trend guides—reclaiming them improves trend odds, while staying below warns against fighting downtrends.',
+    whatItCannotProve: 'Price sitting above SMA-20 alone does not confirm a durable uptrend without volume and fundamental backing.',
     howCalculated: 'Simple average of the last 20 and 50 daily closing prices.',
   });
 
@@ -497,6 +504,7 @@ export function buildFourQuestionMetrics({ symbol, quote, analytics, riskData })
       whatIsValue: `VaR: -${varVal.var95DailyPct}% · CVaR: -${varVal.cvar95DailyPct}%`,
       whatDoesItMean: `In a typical bad 1-in-20 trading day, losses reached ${varVal.var95DailyPct}%; on the worst 5% of days combined, the average drop was ${varVal.cvar95DailyPct}%.`,
       whyShouldICare: 'Helps stress-test whether your stop-loss and position size can survive a sudden negative shock.',
+      whatItCannotProve: 'Historical VaR/CVaR cannot predict unprecedented black-swan gap-downs or circuit-breaker halts.',
       howCalculated: 'Empirical 5th percentile of historical daily returns (VaR) and mean of returns in that worst 5% tail (CVaR).',
     });
   } else if (macdVal) {
@@ -514,6 +522,7 @@ export function buildFourQuestionMetrics({ symbol, quote, analytics, riskData })
           ? 'Short-term momentum is above the signal line, indicating positive trend acceleration.'
           : 'Short-term momentum sits below the signal line, indicating cooling or downward pressure.',
       whyShouldICare: 'Confirms whether trend momentum agrees with the Bull or Bear thesis.',
+      whatItCannotProve: 'MACD is lagging and often produces false crossovers in sideways, range-bound markets.',
       howCalculated: 'EMA(12) − EMA(26) compared to its 9-period EMA signal line.',
     });
   }

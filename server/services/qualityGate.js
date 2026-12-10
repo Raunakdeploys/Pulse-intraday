@@ -15,12 +15,17 @@ export const SECTOR_FRAMEWORKS = {
   BANKING_FINANCE: {
     code: 'BANKING_FINANCE',
     label: 'Banking & Financial Services',
-    requiredMetrics: ['NIM', 'GNPA', 'NNPA', 'ROA', 'P/B', 'ROE'],
+    requiredMetrics: ['NIM', 'GNPA', 'NNPA', 'ROA', 'CAR', 'P/B', 'ROE'],
   },
   IT_SERVICES: {
     code: 'IT_SERVICES',
     label: 'IT Services & Technology',
     requiredMetrics: ['Revenue Growth', 'Operating Margin (OPM)', 'Net Margin', 'Deal Wins / Guidance / Attrition', 'P/E', 'ROE'],
+  },
+  TELECOM: {
+    code: 'TELECOM',
+    label: 'Telecom & Digital Connectivity',
+    requiredMetrics: ['ARPU', 'Subscriber Trends', 'EBITDA Margin', 'Net Debt / EBITDA', 'P/E', 'ROE'],
   },
   GENERAL_EQUITY: {
     code: 'GENERAL_EQUITY',
@@ -31,6 +36,7 @@ export const SECTOR_FRAMEWORKS = {
 
 const BANK_SYMBOL_RE = /^(HDFCBANK|ICICIBANK|SBIN|AXISBANK|KOTAKBANK|INDUSINDBK|BANKBARODA|PNB|FEDERALBNK|IDFCFIRSTB|AUBANK|BANDHANBNK|BAJFINANCE|BAJAJFINSV|JIOFIN|SBILIFE|HDFCLIFE)$/i;
 const IT_SYMBOL_RE = /^(TCS|INFY|WIPRO|HCLTECH|TECHM|LTIM|PERSISTENT|COFORGE|MPHASIS|LTTS|TATAELXSI|OFSS)$/i;
+const TELECOM_SYMBOL_RE = /^(BHARTIARTL|IDEA|INDUSTOWER|TATACOMM|TEJASNET|ITI|HFCL|ROUTE|RAILTEL|MTNL)$/i;
 
 export function classifySectorFramework(symbol = '', sector = '') {
   const sym = String(symbol || '').trim().toUpperCase();
@@ -40,6 +46,9 @@ export function classifySectorFramework(symbol = '', sector = '') {
   }
   if (IT_SYMBOL_RE.test(sym) || /(\bit\b|software|technology|tech\s+services|digital\s+services)/i.test(sec)) {
     return SECTOR_FRAMEWORKS.IT_SERVICES;
+  }
+  if (TELECOM_SYMBOL_RE.test(sym) || /(telecom|wireless|broadband|communication\s+service|tower)/i.test(sec)) {
+    return SECTOR_FRAMEWORKS.TELECOM;
   }
   return SECTOR_FRAMEWORKS.GENERAL_EQUITY;
 }
@@ -215,6 +224,7 @@ export function buildSectorFundamentalAudit({ symbol, sector, fundamentals, evid
     pushItem('gnpa', 'Gross NPA (GNPA)', fundamentals?.gnpa ?? null, '%');
     pushItem('nnpa', 'Net NPA (NNPA)', fundamentals?.nnpa ?? null, '%');
     pushItem('roa', 'Return on Assets (ROA)', fundamentals?.roa ?? null, '%');
+    pushItem('car', 'Capital Adequacy (CAR / CET1)', fundamentals?.car ?? fundamentals?.capitalAdequacyPct ?? null, '%');
     pushItem('pbRatio', 'Price-to-Book (P/B)', fundamentals?.pbRatio ?? null, '×');
     pushItem('roe', 'Return on Equity (ROE)', fundamentals?.roe ?? null, '%');
     items.push({
@@ -254,6 +264,58 @@ export function buildSectorFundamentalAudit({ symbol, sector, fundamentals, evid
         label: 'Deal Wins / Guidance / Attrition',
         value: hasDealMention && dealEv ? `Referenced in ${dealEv.publisher}: "${String(dealEv.title).slice(0, 80)}"` : null,
         epistemicLabel: hasDealMention ? 'SUPPORTED INFERENCE' : 'UNAVAILABLE',
+      },
+      {
+        key: 'peRatio',
+        label: 'P/E Ratio',
+        value: fundamentals?.peRatio ?? null,
+        epistemicLabel: fundamentals?.peRatio !== null && fundamentals?.peRatio !== undefined ? 'VERIFIED' : 'UNAVAILABLE',
+      },
+      {
+        key: 'roe',
+        label: 'Return on Equity (ROE)',
+        value: fundamentals?.roe !== null && fundamentals?.roe !== undefined ? `${fundamentals.roe}%` : null,
+        epistemicLabel: fundamentals?.roe !== null && fundamentals?.roe !== undefined ? 'VERIFIED' : 'UNAVAILABLE',
+      }
+    );
+  } else if (framework.code === 'TELECOM') {
+    const arpuEv = trusted.find((e) => /\b(arpu|average\s+revenue\s+per\s+user)\b/i.test(`${e.title || ''} ${e.excerpt || ''}`));
+    const subEv = trusted.find((e) => /\b(subscriber|4g|5g|wireless\s+user|customer\s+addition)\b/i.test(`${e.title || ''} ${e.excerpt || ''}`));
+    const arpuVal = fundamentals?.arpu ?? null;
+    items.push(
+      {
+        key: 'arpu',
+        label: 'ARPU (Avg Revenue Per User)',
+        value: arpuVal !== null && arpuVal !== undefined
+          ? `₹${arpuVal}`
+          : arpuEv
+            ? `Referenced in ${arpuEv.publisher}: "${String(arpuEv.title).slice(0, 72)}"`
+            : null,
+        epistemicLabel: arpuVal !== null && arpuVal !== undefined ? 'VERIFIED' : arpuEv ? 'SUPPORTED INFERENCE' : 'UNAVAILABLE',
+      },
+      {
+        key: 'subscribers',
+        label: 'Subscriber Additions / Mix',
+        value: fundamentals?.subscribers !== null && fundamentals?.subscribers !== undefined
+          ? String(fundamentals.subscribers)
+          : subEv
+            ? `Referenced in ${subEv.publisher}: "${String(subEv.title).slice(0, 72)}"`
+            : null,
+        epistemicLabel: fundamentals?.subscribers !== null && fundamentals?.subscribers !== undefined ? 'VERIFIED' : subEv ? 'SUPPORTED INFERENCE' : 'UNAVAILABLE',
+      },
+      {
+        key: 'ebitdaMargin',
+        label: 'EBITDA / Operating Margin',
+        value: fundamentals?.profitMargins?.operatingMarginPct !== null && fundamentals?.profitMargins?.operatingMarginPct !== undefined
+          ? `${fundamentals.profitMargins.operatingMarginPct}%`
+          : null,
+        epistemicLabel: fundamentals?.profitMargins?.operatingMarginPct !== null && fundamentals?.profitMargins?.operatingMarginPct !== undefined ? 'VERIFIED' : 'UNAVAILABLE',
+      },
+      {
+        key: 'netDebtEbitda',
+        label: 'Debt / Equity & Spectrum Leverage',
+        value: fundamentals?.debtToEquity !== null && fundamentals?.debtToEquity !== undefined ? `${fundamentals.debtToEquity}×` : null,
+        epistemicLabel: fundamentals?.debtToEquity !== null && fundamentals?.debtToEquity !== undefined ? 'VERIFIED' : 'UNAVAILABLE',
       },
       {
         key: 'peRatio',
@@ -423,6 +485,62 @@ export function classifyNewsEvidence(evidenceItems = [], conflicts = []) {
   };
 }
 
+export function auditSourceCorroboration({ evidencePacket, analystReports = [], bullReport = null, bearReport = null, judge = {} }) {
+  const evidenceItems = evidencePacket?.evidenceItems || [];
+  const evidenceMap = new Map(evidenceItems.map((e) => [e.id, e]));
+  const conflicts = Array.isArray(evidencePacket?.conflicts) ? evidencePacket.conflicts : [];
+  const participants = [
+    ...(analystReports || []).filter((r) => r && !r.failed),
+    ...(bullReport && !bullReport.failed ? [bullReport] : []),
+    ...(bearReport && !bearReport.failed ? [bearReport] : []),
+  ];
+
+  const evidenceUsage = new Map();
+  const publisherSet = new Set();
+
+  for (const rep of participants) {
+    const repIds = new Set([
+      ...(Array.isArray(rep.evidenceIds) ? rep.evidenceIds : []),
+      ...((rep.claims || []).flatMap((c) => c.evidenceIds || [])),
+    ]);
+    for (const id of repIds) {
+      const ev = evidenceMap.get(id);
+      if (!ev || ev.trust_status === 'quarantined_injection' || ev.trust_status === 'unverified_rumour') continue;
+      evidenceUsage.set(id, (evidenceUsage.get(id) || 0) + 1);
+      if (ev.publisher) publisherSet.add(String(ev.publisher).trim().toLowerCase());
+    }
+  }
+
+  for (const id of Array.isArray(judge?.cited_evidence_ids) ? judge.cited_evidence_ids : []) {
+    const ev = evidenceMap.get(id);
+    if (ev && ev.publisher && ev.trust_status !== 'quarantined_injection' && ev.trust_status !== 'unverified_rumour') {
+      publisherSet.add(String(ev.publisher).trim().toLowerCase());
+    }
+  }
+
+  const distinctCitedEvidenceCount = evidenceUsage.size;
+  const distinctPublisherCount = publisherSet.size;
+  const maxReuseOfSingleSource = evidenceUsage.size > 0 ? Math.max(...evidenceUsage.values()) : 0;
+  const singleSourceEchoWarning =
+    participants.length >= 2 &&
+    ((distinctCitedEvidenceCount === 1 && maxReuseOfSingleSource >= 2) ||
+      (distinctCitedEvidenceCount > 1 && distinctPublisherCount <= 1 && maxReuseOfSingleSource >= 2));
+
+  return {
+    distinctCitedEvidenceCount,
+    distinctPublisherCount,
+    maxReuseOfSingleSource,
+    singleSourceEchoWarning,
+    crossSourceConflictCount: conflicts.length,
+    crossSourceConflicts: conflicts,
+    corroborationNote: singleSourceEchoWarning
+      ? 'Multiple agents cite the same underlying source — treated as a single observation, NOT independent cross-source confirmation.'
+      : distinctPublisherCount >= 2
+        ? `Cross-checked across ${distinctPublisherCount} distinct trusted source/publisher channel(s)${conflicts.length > 0 ? ` (${conflicts.length} source discrepancy flagged)` : ''}.`
+        : 'Limited source diversity in frozen packet; single-source conclusions are treated cautiously.',
+  };
+}
+
 export function buildCanonicalReasoningChains({ evidencePacket, analystReports = [], bullReport, bearReport, debateRecord, judge, riskResult, decisionMemory }) {
   const inst = evidencePacket?.instrument || {};
   const symbol = inst.symbol || 'UNKNOWN';
@@ -451,6 +569,7 @@ export function buildCanonicalReasoningChains({ evidencePacket, analystReports =
   });
 
   const newsAudit = classifyNewsEvidence(evidencePacket?.evidenceItems || [], evidencePacket?.conflicts || []);
+  const corroboration = auditSourceCorroboration({ evidencePacket, analystReports, bullReport, bearReport, judge });
   const prob = judge?.probability_outperform;
 
   return {
@@ -461,10 +580,10 @@ export function buildCanonicalReasoningChains({ evidencePacket, analystReports =
         quote.lastPrice !== null && quote.lastPrice !== undefined
           ? `${symbol} last traded at ₹${quote.lastPrice} (${quote.changePct ?? 'N/A'}% daily); 20D return is ${ret20 !== null ? `${ret20}%` : 'unavailable'} vs NIFTY 50 (${excess20 !== null ? `${excess20 >= 0 ? '+' : ''}${excess20} pts relative` : 'pending aligned dates'}).`
           : `Verified live quote unavailable for ${symbol}.`,
-      evidence: `Python deterministic analytics over ${analytics.observationCount || 0} sessions: RSI-14=${rsi14 ?? 'N/A'}, SMA-20=${sma20 ?? 'N/A'}, SMA-50=${sma50 ?? 'N/A'}, MACD(12,26,9)=${macdVal ? `${macdVal.macdLine}/${macdVal.signalLine} (${macdVal.trend})` : 'N/A'}, Relative Volume=${volRatio ? `${volRatio}x` : 'N/A'}, 20D Floor/Ceiling=₹${sr.support20d ?? 'N/A'}/₹${sr.resistance20d ?? 'N/A'}.`,
+      evidence: `VERIFIED CALCULATIONS over ${analytics.observationCount || 0} sessions: RSI-14=${rsi14 ?? 'N/A'}, SMA-20=${sma20 ?? 'N/A'}, SMA-50=${sma50 ?? 'N/A'}, MACD(12,26,9)=${macdVal ? `${macdVal.macdLine}/${macdVal.signalLine} (${macdVal.trend})` : 'N/A'}, Relative Volume=${volRatio ? `${volRatio}x` : 'N/A'}, 20D Floor/Ceiling=₹${sr.support20d ?? 'N/A'}/₹${sr.resistance20d ?? 'N/A'}.`,
       interpretation:
         analytics.dataSufficient
-          ? `${quote.lastPrice && sma20 ? (quote.lastPrice >= sma20 ? 'Price sits above SMA-20 showing supportive short-term posture' : 'Price trades below SMA-20 reflecting near-term supply pressure') : 'Moving average baseline pending'}, while RSI-14 at ${rsi14 ?? 'N/A'} indicates ${rsi14 >= 70 ? 'stretched upward momentum' : rsi14 <= 30 ? 'oversold selling pressure' : 'non-extreme momentum'}.`
+          ? `SUPPORTED INFERENCE: ${quote.lastPrice && sma20 ? (quote.lastPrice >= sma20 ? 'Price sits above SMA-20 showing supportive short-term posture' : 'Price trades below SMA-20 reflecting near-term supply pressure') : 'Moving average baseline pending'}, while RSI-14 at ${rsi14 ?? 'N/A'} indicates ${rsi14 >= 70 ? 'stretched upward momentum' : rsi14 <= 30 ? 'oversold selling pressure' : 'non-extreme momentum'}.`
           : 'Historical OHLCV depth is insufficient for reliable moving-average or momentum interpretation.',
       limitation: `Daily OHLCV bars lack institutional delivery-percentage breakdown; support/resistance uses ${sr.methodology || '20D/60D swing high-low + Pivot/S1/R1'} and requires daily closing confirmation rather than intraday wicks.`,
       implication: sr.support20d
@@ -490,12 +609,12 @@ export function buildCanonicalReasoningChains({ evidencePacket, analystReports =
           : `Single-period snapshot from ${sectorAudit.source || 'verified dataset'}; multi-year peer multiples are excluded.`,
       implication: sectorAudit.structuredStatementsAvailable
         ? 'Cross-check valuation against sector growth/ROE before sizing any multi-week position.'
-        : 'Avoid conviction fundamental claims until audited quarterly results and sector-specific disclosures (e.g., NIM/GNPA for banks or deal wins/margins for IT) are ingested.',
+        : 'Avoid conviction fundamental claims until audited quarterly results and sector-specific disclosures (e.g., NIM/GNPA/CAR for banks, ARPU/subscribers for telecom, deal wins/margins for IT) are ingested.',
     },
     newsSentiment: {
       title: 'News & Sentiment Audit',
       epistemicLabel: newsAudit.epistemicLabel,
-      observation: `${newsAudit.verifiedPositive.length} positive, ${newsAudit.verifiedNegative.length} negative, and ${newsAudit.verifiedNeutral.length} neutral trusted item(s); ${newsAudit.unverifiedOrRumour.length} unverified/rumour and ${newsAudit.quarantined.length} quarantined injection item(s).`,
+      observation: `${newsAudit.verifiedPositive.length} positive, ${newsAudit.verifiedNegative.length} negative, and ${newsAudit.verifiedNeutral.length} neutral trusted item(s); ${newsAudit.unverifiedOrRumour.length} unverified/rumour and ${newsAudit.quarantined.length} quarantined injection item(s). ${corroboration.crossSourceConflictCount > 0 ? `${corroboration.crossSourceConflictCount} cross-source discrepancy flagged openly.` : ''}`,
       evidence:
         [...newsAudit.verifiedPositive, ...newsAudit.verifiedNegative]
           .slice(0, 4)
@@ -516,22 +635,24 @@ export function buildCanonicalReasoningChains({ evidencePacket, analystReports =
       title: 'Agent & Debate Reconciliation',
       epistemicLabel: judge?.rejected_arguments?.length > 0 || debateRecord?.disputedClaims?.length > 0 ? 'CONTESTED' : 'SUPPORTED INFERENCE',
       observation: `${analystReports.filter((r) => !r.failed).length}/${analystReports.length} independent specialists completed alongside ${bullReport && !bullReport.failed ? 'Bull' : 'no Bull'} vs ${bearReport && !bearReport.failed ? 'Bear' : 'no Bear'} cross-model debate.`,
-      evidence: `Judge accepted ${(judge?.accepted_arguments || []).length} grounded argument(s) and rejected ${(judge?.rejected_arguments || []).length} unsupported/unverified argument(s).`,
+      evidence: `Judge accepted ${(judge?.accepted_arguments || []).length} grounded argument(s) and rejected ${(judge?.rejected_arguments || []).length} unsupported/unverified argument(s). ${corroboration.corroborationNote}`,
       interpretation: debateRecord?.moderatorSummary || 'Judge weighed quant metrics against cited evidence rather than averaging agent votes.',
-      limitation: 'AI analysts share the same frozen evidence packet; agreement across agents does not equal independent external proof.',
-      implication: 'Weight the Judge conclusion by verified evidence strength rather than majority agent headcount.',
+      limitation: corroboration.singleSourceEchoWarning
+        ? 'Single-source echo detected: multiple agents referenced the same source without independent external corroboration.'
+        : 'AI analysts share the same frozen evidence packet; agreement across agents does not equal independent external proof.',
+      implication: 'Weight the Judge conclusion by independent verified evidence strength rather than majority agent headcount.',
     },
     forecast: {
       title: 'Four-Week Forecast Integrity',
       epistemicLabel: prob !== null && prob !== undefined ? 'CALCULATED' : 'UNAVAILABLE',
       observation:
         prob !== null && prob !== undefined
-          ? `4-week NIFTY 50 outperformance probability estimated at ${(prob * 100).toFixed(1)}% (${judge?.confidence || 'low'} confidence).`
-          : 'Insufficient validated evidence to provide a reliable numerical probability.',
-      evidence: `Baseline ₹${quote.lastPrice ?? 'N/A'} vs NIFTY 50 ${bench.lastPrice ?? 'N/A'}; 20D relative=${excess20 ?? 'N/A'} pts; 20D annualized vol=${vol20Pct ?? 'N/A'}%; verified evidence items=${evidencePacket?.evidenceItems?.filter((e) => e.trust_status !== 'quarantined_injection' && e.trust_status !== 'unverified_rumour').length || 0}.`,
+          ? `MODEL FORECAST: 4-week NIFTY 50 outperformance probability estimated at ${(prob * 100).toFixed(1)}% (${judge?.confidence || 'low'} confidence).`
+          : 'INSUFFICIENT EVIDENCE: Insufficient validated evidence to provide a reliable numerical probability.',
+      evidence: `VERIFIED FACTS: Baseline ₹${quote.lastPrice ?? 'N/A'} vs NIFTY 50 ${bench.lastPrice ?? 'N/A'}; 20D relative=${excess20 ?? 'N/A'} pts; 20D annualized vol=${vol20Pct ?? 'N/A'}%; verified evidence items=${evidencePacket?.evidenceItems?.filter((e) => e.trust_status !== 'quarantined_injection' && e.trust_status !== 'unverified_rumour').length || 0}.`,
       interpretation:
         prob !== null && prob !== undefined
-          ? `Separates relative index-beating odds (${(prob * 100).toFixed(1)}%) from absolute price gain—a stock can lag NIFTY 50 even if slightly positive, or beat NIFTY 50 by falling less in a market drop.`
+          ? `SEPARATION RULE: Facts (prices/ratios) -> Interpretation -> Statistical Scenarios -> Model Probability (${(prob * 100).toFixed(1)}%). A stock can beat NIFTY 50 by falling less in a broad decline.`
           : 'Because verified pricing, analytics, or evidence thresholds failed, deterministic policy withholds a numeric probability.',
       limitation: `Sample calibration memory has ${decisionMemory?.count ?? 0} prior resolved record(s); forecast is uncalibrated until >=10 out-of-sample resolutions exist.`,
       implication:
@@ -1025,6 +1146,20 @@ export function evaluateResearchQuality({
   const claimPassRate = allClaims.length > 0 ? verifiedClaimsCount / allClaims.length : 1;
   evidenceCitationIntegrity += Math.round(3 * claimPassRate);
 
+  const corroborationAudit = auditSourceCorroboration({
+    evidencePacket,
+    analystReports,
+    bullReport,
+    bearReport,
+    judge,
+  });
+  if (corroborationAudit.singleSourceEchoWarning) {
+    findings.push(corroborationAudit.corroborationNote);
+  }
+  if (corroborationAudit.crossSourceConflictCount > 0) {
+    findings.push(`Cross-source discrepancy detected (${corroborationAudit.crossSourceConflictCount} conflict item(s) disclosed).`);
+  }
+
   // ── 3. Reasoning & Reconciliation (20 pts) ─────────────────────────────────
   let financialReasoningQuality = 0;
   const judgeFalseFindings = detectFalseReasoningInText(judgeFullText);
@@ -1187,6 +1322,7 @@ export function evaluateResearchQuality({
     },
     findings,
     repairableIssues: Array.from(new Set(repairableIssues)),
+    corroborationAudit,
     falseReasoningDetections: [...judgeFalseFindings, ...agentFalseDetections],
     agentFalseDetectionsCount: agentFalseDetections.length,
     judgeFalseDetectionsCount: judgeFalseFindings.length,
@@ -1508,6 +1644,7 @@ Fix ONLY the identified reasoning weaknesses, missing closing-confirmation inval
       maxRepairCycles: MAX_REPAIR_CYCLES,
       breakdown: audit.breakdown,
       findings: audit.findings,
+      corroborationAudit: audit.corroborationAudit,
       falseReasoningDetections: audit.falseReasoningDetections,
       repairLog,
       sectorAudit,
