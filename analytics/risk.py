@@ -109,7 +109,9 @@ def evaluate_portfolio_risk(payload):
         price = float(price)
         prob = float(prob)
         vol_est = float(daily_vol) if isinstance(daily_vol, (int, float)) and daily_vol > 0 else 0.025
-        stop_pct = min(0.08, max(0.03, 2.0 * vol_est))
+        raw_atr_pct = candidate.get("atr_pct")
+        atr_est = (float(raw_atr_pct) / 100.0) if isinstance(raw_atr_pct, (int, float)) and raw_atr_pct > 0 else 0.0
+        stop_pct = min(0.08, max(0.03, 2.0 * vol_est, 1.5 * atr_est))
 
         # Volatility-adjusted risk budget sizing
         risk_budget_inr = virtual_capital * policy["riskBudgetPerPosition"]
@@ -230,6 +232,7 @@ def evaluate_portfolio_risk(payload):
             "allocatedValue": new_position["market_value"] if new_position else 0.0,
             "allocatedWeight": new_position["weight"] if new_position else 0.0,
             "stopPrice": new_position["stop_price"] if new_position else None,
+            "stopPct": new_position["stop_pct"] if new_position else None,
         },
         "positions": final_positions,
         "sectorWeights": final_sector_weights,

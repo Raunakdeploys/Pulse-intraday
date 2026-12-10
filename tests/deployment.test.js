@@ -29,10 +29,15 @@ test('computeQuantAnalyticsFallback produces RSI, SMA-20, volatility, and NIFTY 
   });
   assert.equal(out.symbol, 'RELIANCE');
   assert.equal(out.observationCount, 35);
-  assert.ok(typeof out.metrics.sma20 === 'number');
-  assert.ok(typeof out.metrics.rsi14 === 'number' && out.metrics.rsi14 >= 0 && out.metrics.rsi14 <= 100);
+  assert.equal(out.metrics.sma20?.sufficient, true);
+  assert.ok(typeof out.metrics.sma20?.value?.sma === 'number');
+  assert.equal(out.metrics.rsi14?.sufficient, true);
+  assert.ok(typeof out.metrics.rsi14?.value === 'number' && out.metrics.rsi14.value >= 0 && out.metrics.rsi14.value <= 100);
+  assert.equal(out.metrics.atr14?.sufficient, true);
+  assert.ok(typeof out.metrics.atr14?.value?.atrPct === 'number' && out.metrics.atr14.value.atrPct > 0);
   assert.ok(typeof out.metrics.annualizedVolatility20dPct === 'number');
-  assert.ok(typeof out.metrics.betaVsNifty50 === 'number');
+  assert.equal(out.metrics.betaVsNifty50?.sufficient, true);
+  assert.ok(typeof out.metrics.betaVsNifty50?.value === 'number');
   assert.ok(out.plainLanguageSummary.includes('RELIANCE'));
 });
 

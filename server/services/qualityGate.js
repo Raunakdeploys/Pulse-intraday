@@ -181,6 +181,16 @@ export function sanitizeFalseReasoningText(text = '') {
   return { text: out, applied };
 }
 
+function formatCompactInr(val) {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return null;
+  const num = Number(val);
+  const sign = num < 0 ? '-' : '';
+  const abs = Math.abs(num);
+  if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr`;
+  if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toLocaleString('en-IN', { maximumFractionDigits: 2 })} L`;
+  return `${sign}₹${abs.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+}
+
 export function buildSectorFundamentalAudit({ symbol, sector, fundamentals, evidenceItems = [], corporateActions = [] }) {
   const framework = classifySectorFramework(symbol, sector);
   const trusted = (evidenceItems || []).filter(
@@ -206,7 +216,12 @@ export function buildSectorFundamentalAudit({ symbol, sector, fundamentals, evid
     pushItem('roa', 'Return on Assets (ROA)', fundamentals?.roa ?? null, '%');
     pushItem('pbRatio', 'Price-to-Book (P/B)', fundamentals?.pbRatio ?? null, '×');
     pushItem('roe', 'Return on Equity (ROE)', fundamentals?.roe ?? null, '%');
-    pushItem('netProfit', 'Net Profit', fundamentals?.netProfit ?? null, '');
+    items.push({
+      key: 'netProfit',
+      label: 'Net Profit',
+      value: formatCompactInr(fundamentals?.netProfit),
+      epistemicLabel: fundamentals?.netProfit !== null && fundamentals?.netProfit !== undefined ? 'VERIFIED' : 'UNAVAILABLE',
+    });
   } else if (framework.code === 'IT_SERVICES') {
     const hasDealMention = /(deal\s+win|tcv|order\s+book|guidance|attrition)/i.test(corpus);
     const dealEv = trusted.find((e) => /(deal\s+win|tcv|order\s+book|guidance|attrition)/i.test(`${e.title || ''} ${e.excerpt || ''}`));
@@ -214,7 +229,7 @@ export function buildSectorFundamentalAudit({ symbol, sector, fundamentals, evid
       {
         key: 'revenue',
         label: 'Revenue & Trend',
-        value: fundamentals?.revenue ?? null,
+        value: formatCompactInr(fundamentals?.revenue),
         epistemicLabel: fundamentals?.revenue !== null && fundamentals?.revenue !== undefined ? 'VERIFIED' : 'UNAVAILABLE',
       },
       {
@@ -257,25 +272,25 @@ export function buildSectorFundamentalAudit({ symbol, sector, fundamentals, evid
       {
         key: 'revenue',
         label: 'Revenue',
-        value: fundamentals?.revenue ?? null,
+        value: formatCompactInr(fundamentals?.revenue),
         epistemicLabel: fundamentals?.revenue !== null && fundamentals?.revenue !== undefined ? 'VERIFIED' : 'UNAVAILABLE',
       },
       {
         key: 'netProfit',
         label: 'Net Profit (PAT)',
-        value: fundamentals?.netProfit ?? null,
+        value: formatCompactInr(fundamentals?.netProfit),
         epistemicLabel: fundamentals?.netProfit !== null && fundamentals?.netProfit !== undefined ? 'VERIFIED' : 'UNAVAILABLE',
       },
       {
         key: 'eps',
         label: 'Earnings Per Share (EPS)',
-        value: fundamentals?.eps ?? null,
+        value: fundamentals?.eps !== null && fundamentals?.eps !== undefined ? `₹${fundamentals.eps}` : null,
         epistemicLabel: fundamentals?.eps !== null && fundamentals?.eps !== undefined ? 'VERIFIED' : 'UNAVAILABLE',
       },
       {
         key: 'operatingCashFlow',
         label: 'Operating Cash Flow',
-        value: fundamentals?.cashFlow?.operatingCashFlow ?? null,
+        value: formatCompactInr(fundamentals?.cashFlow?.operatingCashFlow),
         epistemicLabel: fundamentals?.cashFlow?.operatingCashFlow !== null && fundamentals?.cashFlow?.operatingCashFlow !== undefined ? 'VERIFIED' : 'UNAVAILABLE',
       },
       {
@@ -632,7 +647,9 @@ export function buildActionableDecisionSummary({
     typeof analytics?.dailyVol20d === 'number' && analytics.dailyVol20d > 0
       ? analytics.dailyVol20d
       : null;
-  const stopPct = dailyVol ? Math.min(0.08, Math.max(0.03, 2 * dailyVol)) : 0.05;
+  const atrVal = m.atr14?.sufficient ? m.atr14.value : null;
+  const atrPct = typeof atrVal?.atrPct === 'number' && atrVal.atrPct > 0 ? atrVal.atrPct / 100 : null;
+  const stopPct = dailyVol || atrPct ? Math.min(0.08, Math.max(0.03, 2 * (dailyVol || 0), 1.5 * (atrPct || 0))) : 0.05;
   const horizonSigma = dailyVol ? dailyVol * Math.sqrt(20) : 0.09;
   const upsidePct = upsideScenario?.illustrativeHorizonBandPct
     ? upsideScenario.illustrativeHorizonBandPct / 100
@@ -643,19 +660,18 @@ export function buildActionableDecisionSummary({
 
   const round2 = (n) => (typeof n === 'number' && Number.isFinite(n) ? Number(n.toFixed(2)) : null);
 
-  // 1. Highest Peak (Strictly observed from NSE quote & bars; null if absent)
+  // 1. Highest Peak (Strictly observed max across NSE 52W High, 60D swing high, and intraday high; null if absent)
   const high52 = typeof quote?.fiftyTwoWeekHigh === 'number' && Number.isFinite(quote.fiftyTwoWeekHigh) ? quote.fiftyTwoWeekHigh : null;
   const low52 = typeof quote?.fiftyTwoWeekLow === 'number' && Number.isFinite(quote.fiftyTwoWeekLow) ? quote.fiftyTwoWeekLow : null;
   const swing60High = typeof sr.resistance60d === 'number' ? sr.resistance60d : null;
   const swing20High = typeof sr.resistance20d === 'number' ? sr.resistance20d : null;
   const sessionHigh = typeof quote?.high === 'number' && Number.isFinite(quote.high) ? quote.high : null;
-  const observedPeak = high52 ?? swing60High ?? swing20High ?? sessionHigh ?? null;
-  const pctFrom52wHigh =
-    lastPrice !== null && high52 !== null && high52 > 0
-      ? round2(((lastPrice - high52) / high52) * 100)
-      : lastPrice !== null && observedPeak !== null && observedPeak > 0
-        ? round2(((lastPrice - observedPeak) / observedPeak) * 100)
-        : null;
+  const peakCandidates = [high52, swing60High, swing20High, sessionHigh].filter((v) => typeof v === 'number' && v > 0);
+  const observedPeak = peakCandidates.length > 0 ? Math.max(...peakCandidates) : null;
+  const pctFromPeak =
+    lastPrice !== null && observedPeak !== null && observedPeak > 0
+      ? round2(((lastPrice - observedPeak) / observedPeak) * 100)
+      : null;
 
   const highestPeak = {
     fiftyTwoWeekHigh: high52,
@@ -664,8 +680,15 @@ export function buildActionableDecisionSummary({
     swing20dHigh: swing20High,
     sessionHigh,
     observedPeak,
-    pctFromPeak: pctFrom52wHigh,
-    peakSourceLabel: high52 ? '52-Week High (NSE)' : swing60High ? '60-Session Swing High' : 'Observed High',
+    pctFromPeak,
+    peakSourceLabel:
+      observedPeak === null
+        ? 'Observed High'
+        : high52 && observedPeak <= high52 + 0.01
+          ? '52-Week High (NSE)'
+          : swing60High && observedPeak === swing60High
+            ? '60-Session Swing High'
+            : 'Observed High',
   };
 
   // 2. Binary YES / HOLD / NO Decision + Trigger Rules
@@ -837,11 +860,11 @@ export function buildActionableDecisionSummary({
     },
     {
       id: 'vol_stop_sizing',
-      name: 'Volatility-Adjusted Sizing & Stop',
-      formula: 'Stop = clamp(2×σ₂₀, 3%, 8%); Risk = 1.5% Cap',
-      liveValue: `-${(downsidePct * 100).toFixed(1)}% Stop${annVol20 !== null ? ` (${annVol20}% Ann. Vol)` : ''}`,
+      name: 'Volatility & ATR-14 Stop Sizing',
+      formula: 'Stop = clamp(max(2×σ₂₀, 1.5×ATR₁₄), 3%, 8%)',
+      liveValue: `-${(downsidePct * 100).toFixed(1)}% Stop${atrVal ? ` · ATR ₹${atrVal.atr} (${atrVal.atrPct}%)` : annVol20 !== null ? ` (${annVol20}% Ann. Vol)` : ''}`,
       status: 'CALCULATED',
-      simpleMeaning: 'Automatically shrinks share quantity when volatility spikes so normal swings cannot cause oversized portfolio damage.',
+      simpleMeaning: 'Adapts share count and stop distance to both daily volatility and Wilder ATR-14 true range so normal swings do not stop you out early.',
     },
     {
       id: 'beta_stress',

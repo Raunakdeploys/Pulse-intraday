@@ -113,6 +113,22 @@ class TestRiskEngine(unittest.TestCase):
         self.assertEqual(buf_res["allocationDecision"]["status"], "rejected")
         self.assertIn("MIN_CASH_BUFFER_BREACHED", buf_res["allocationDecision"]["riskFlags"])
 
+    def test_atr_stop_widening(self):
+        res = evaluate_portfolio_risk({
+            "candidate": {
+                "symbol": "HAL",
+                "sector": "Industrials",
+                "price": 5000.0,
+                "probability_outperform": 0.68,
+                "stance": "bullish",
+                "daily_vol": 0.012,
+                "atr_pct": 3.2,
+            }
+        })
+        self.assertEqual(res["allocationDecision"]["status"], "accepted")
+        self.assertEqual(res["allocationDecision"]["stopPct"], 0.048)
+        self.assertEqual(res["allocationDecision"]["stopPrice"], 4760.0)
+
 
 if __name__ == "__main__":
     unittest.main()

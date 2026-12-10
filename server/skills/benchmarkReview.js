@@ -37,6 +37,10 @@ export function runBenchmarkReviewSkill(input = {}) {
     limitations.push('Beta vs NIFTY 50 could not be estimated from available aligned sessions.');
   }
 
+  const excessReturn1dPct = typeof relObj?.excessReturn1d === 'number' ? Number((relObj.excessReturn1d * 100).toFixed(2)) : null;
+  const excessReturn5dPct = typeof relObj?.excessReturn5d === 'number' ? Number((relObj.excessReturn5d * 100).toFixed(2)) : null;
+  const excessReturn60dPct = typeof relObj?.excessReturn60d === 'number' ? Number((relObj.excessReturn60d * 100).toFixed(2)) : null;
+
   return {
     skill: 'benchmark_review',
     sufficient: relativeReturn20dPct !== null && relativeReturn20dPct !== undefined,
@@ -53,6 +57,10 @@ export function runBenchmarkReviewSkill(input = {}) {
       return20dPct,
       benchmarkReturn20dPct,
       relativeReturn20dPct,
+      excessReturn1dPct,
+      excessReturn5dPct,
+      excessReturn60dPct,
+      benchmarkReturnsPct: metrics.benchmarkReturnsPct || null,
       betaVsNifty,
     },
     metricNames: ['return20dPct', 'benchmarkReturn20dPct', 'relativeReturn20dPct', 'betaVsNifty'],

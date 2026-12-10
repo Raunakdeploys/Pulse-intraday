@@ -84,13 +84,15 @@ function betaAgainstBenchmark(stockBars, benchBars) {
       aligned.push([Number(s.close), bc]);
     }
   }
-  if (aligned.length < 20) return null;
+  // Must have >= 21 aligned dates to form >= 20 daily return pairs (matching analytics/engine.py)
+  if (aligned.length < 21) return null;
   const sr = [];
   const br = [];
   for (let i = 1; i < aligned.length; i++) {
     sr.push((aligned[i][0] - aligned[i - 1][0]) / aligned[i - 1][0]);
     br.push((aligned[i][1] - aligned[i - 1][1]) / aligned[i - 1][1]);
   }
+  if (sr.length < 20) return null;
   const sMean = sr.reduce((a, b) => a + b, 0) / sr.length;
   const bMean = br.reduce((a, b) => a + b, 0) / br.length;
   let cov = 0;
@@ -101,6 +103,26 @@ function betaAgainstBenchmark(stockBars, benchBars) {
   }
   if (bVar <= 1e-12) return null;
   return round(cov / bVar, 3);
+}
+
+function computeAtr(bars, period = 14) {
+  if (!bars || bars.length < period + 1) return null;
+  const trs = [];
+  for (let i = 1; i < bars.length; i++) {
+    const h = Number(bars[i].high);
+    const l = Number(bars[i].low);
+    const prevC = Number(bars[i - 1].close);
+    const tr = Math.max(h - l, Math.abs(h - prevC), Math.abs(l - prevC));
+    trs.push(Math.max(0, tr));
+  }
+  if (trs.length < period) return null;
+  let atr = trs.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  for (let i = period; i < trs.length; i++) {
+    atr = (atr * (period - 1) + trs[i]) / period;
+  }
+  const lastClose = Number(bars[bars.length - 1].close);
+  const atrPct = lastClose > 0 ? round((atr / lastClose) * 100, 2) : null;
+  return { atr: round(atr, 2), atrPct };
 }
 
 function computeEmaSeries(closes, period = 20) {
@@ -177,10 +199,14 @@ function computeVarCvar(closes, confidence = 0.95) {
 export function computeQuantAnalyticsFallback(payload) {
   const computedAt = new Date().toISOString();
   const symbol = String(payload?.symbol || 'UNKNOWN').toUpperCase();
+  const corpActions = payload?.corporate_actions || [];
   const stockByDate = new Map();
   for (const b of payload?.stock_bars || []) {
     const close = Number(b?.close);
     if (b?.date && Number.isFinite(close) && close > 0) {
+      const rawTurn = b?.turnover;
+      const turnoverVal =
+        typeof rawTurn === 'number' && Number.isFinite(rawTurn) && rawTurn >= 0 ? rawTurn : null;
       stockByDate.set(b.date, {
         date: b.date,
         open: Number(b.open) || close,
@@ -188,6 +214,7 @@ export function computeQuantAnalyticsFallback(payload) {
         low: Number(b.low) || close,
         close,
         volume: Number(b.volume) || 0,
+        turnover: turnoverVal,
       });
     }
   }
@@ -210,6 +237,7 @@ export function computeQuantAnalyticsFallback(payload) {
   const volumes = stockBars.map((b) => b.volume);
   const benchCloses = benchBars.map((b) => b.close);
   const n = stockBars.length;
+  const nb = benchCloses.length;
   const lastClose = n ? closes[n - 1] : null;
   const latestDate = n ? stockBars[n - 1].date : null;
 
@@ -219,6 +247,20 @@ export function computeQuantAnalyticsFallback(payload) {
   const ret60d = pctReturn(closes, 60);
 
   const alignedDates = stockBars.filter((b) => benchByDate.has(b.date)).map((b) => b.date);
+  const alignedExcess = (sessions) => {
+    if (alignedDates.length <= sessions) return null;
+    const sS = stockByDate.get(alignedDates[alignedDates.length - 1 - sessions]).close;
+    const sE = stockByDate.get(alignedDates[alignedDates.length - 1]).close;
+    const bS = benchByDate.get(alignedDates[alignedDates.length - 1 - sessions]).close;
+    const bE = benchByDate.get(alignedDates[alignedDates.length - 1]).close;
+    if (!(sS > 0 && sE > 0 && bS > 0 && bE > 0)) return null;
+    return round((sE - sS) / sS - (bE - bS) / bS, 4);
+  };
+
+  const excess1dDec = alignedExcess(1);
+  const excess5dDec = alignedExcess(5);
+  const excess60dDec = alignedExcess(60);
+
   let alignedStock20 = null;
   let alignedBench20 = null;
   let excess20d = null;
@@ -242,6 +284,7 @@ export function computeQuantAnalyticsFallback(payload) {
   const ema20Series = computeEmaSeries(closes, 20);
   const ema20Val = ema20Series.length ? ema20Series[ema20Series.length - 1] : null;
   const macdVal = computeMacd(closes);
+  const atrVal = computeAtr(stockBars, 14);
   const { var95, cvar95, count: retCount } = computeVarCvar(closes, 0.95);
   const rsi14 = wilderRsi(closes, 14);
   const volStats20 = volatilityStats(closes, 20);
@@ -255,11 +298,14 @@ export function computeQuantAnalyticsFallback(payload) {
     const recent60 = stockBars.slice(-60);
     const lastB = stockBars[n - 1];
     const pivot = round((lastB.high + lastB.low + lastB.close) / 3, 2);
+    const res60 = round(Math.max(...recent60.map((b) => b.high)), 2);
+    const dist60h = res60 > 0 ? round(((lastB.close - res60) / res60) * 100, 2) : null;
     supportResistance = {
       support20d: round(Math.min(...recent20.map((b) => b.low)), 2),
       resistance20d: round(Math.max(...recent20.map((b) => b.high)), 2),
       support60d: round(Math.min(...recent60.map((b) => b.low)), 2),
-      resistance60d: round(Math.max(...recent60.map((b) => b.high)), 2),
+      resistance60d: res60,
+      distanceFrom60dHighPct: dist60h,
       pivot,
       s1: round(2 * pivot - lastB.high, 2),
       r1: round(2 * pivot - lastB.low, 2),
@@ -286,6 +332,46 @@ export function computeQuantAnalyticsFallback(payload) {
     };
   }
 
+  // Corporate action distortion warnings (matches engine.py)
+  const corporateActionWarnings = [];
+  const caDates = new Map((corpActions || []).filter((c) => c?.exDate).map((c) => [c.exDate, c]));
+  for (let i = 1; i < n; i++) {
+    if (closes[i - 1] > 0) {
+      const r = (closes[i] - closes[i - 1]) / closes[i - 1];
+      if (Math.abs(r) >= 0.15) {
+        const matched = caDates.get(stockBars[i].date);
+        if (matched) {
+          corporateActionWarnings.push(
+            `Single-day price move of ${(r * 100).toFixed(1)}% on ${stockBars[i].date} coincides with NSE corporate action (${matched.purpose || matched.actionType}).`
+          );
+        }
+      }
+    }
+  }
+
+  // Benchmark period returns (matching engine.py)
+  const benchPeriodReturn = (sessions) => {
+    if (nb > sessions) {
+      const r = (benchCloses[nb - 1] - benchCloses[nb - 1 - sessions]) / benchCloses[nb - 1 - sessions];
+      return { value: round(r, 4), window: `${sessions} trading sessions (NIFTY 50)`, observations: sessions + 1, computedAt, sufficient: true, limitation: null };
+    }
+    return {
+      value: null,
+      window: `${sessions} trading sessions (NIFTY 50)`,
+      observations: nb,
+      computedAt,
+      sufficient: false,
+      limitation: `Need ${sessions + 1} benchmark bars; only ${nb} available.`,
+    };
+  };
+
+  const benchmarkReturns = {
+    return1d: benchPeriodReturn(1),
+    return5d: benchPeriodReturn(5),
+    return20d: benchPeriodReturn(20),
+    return60d: benchPeriodReturn(60),
+  };
+
   const rollingByDate = new Map();
   for (let i = 0; i < stockBars.length; i++) {
     const s20 = i >= 19 ? round(closes.slice(i - 19, i + 1).reduce((a, b) => a + b, 0) / 20, 2) : null;
@@ -310,6 +396,7 @@ export function computeQuantAnalyticsFallback(payload) {
         low: sb.low,
         close: sb.close,
         volume: Math.round(sb.volume),
+        turnover: sb.turnover,
         dailyChange: prevC ? round(sb.close - prevC, 2) : null,
         dailyReturnPct: prevC ? round(((sb.close - prevC) / prevC) * 100, 4) : null,
         sma20: ma.sma20 ?? null,
@@ -331,6 +418,7 @@ export function computeQuantAnalyticsFallback(payload) {
         low: sb.low,
         close: sb.close,
         volume: Math.round(sb.volume),
+        turnover: sb.turnover,
         dailyChange: prevC ? round(sb.close - prevC, 2) : null,
         dailyReturnPct: prevC ? round(((sb.close - prevC) / prevC) * 100, 4) : null,
         sma20: ma.sma20 ?? null,
@@ -350,17 +438,17 @@ export function computeQuantAnalyticsFallback(payload) {
     returnsPct: { '1d': ret1d, '5d': ret5d, '20d': ret20d, '60d': ret60d },
     benchmarkReturnsPct: { '20d': alignedBench20 },
     excessReturnVsNifty20dPct: excess20d,
-    sma20,
-    sma50,
+    sma20: sma20 !== null ? { value: { sma: sma20, priceVsSmaPct: round((lastClose - sma20) / sma20, 4) }, sufficient: true, observations: 20 } : { value: null, sufficient: false, observations: n },
+    sma50: sma50 !== null ? { value: { sma: sma50, priceVsSmaPct: round((lastClose - sma50) / sma50, 4) }, sufficient: true, observations: 50 } : { value: null, sufficient: false, observations: n },
     ema20: ema20Val !== null ? { value: { ema: ema20Val, priceVsEmaPct: round((lastClose - ema20Val) / ema20Val, 4) }, sufficient: true, observations: 20 } : { value: null, sufficient: false, observations: n },
+    atr14: atrVal !== null ? { value: atrVal, sufficient: true, observations: n } : { value: null, sufficient: false, observations: n },
     macd: macdVal !== null ? { value: macdVal, sufficient: true, observations: n } : { value: null, sufficient: false, observations: n },
     varCvar: var95 !== null ? { value: { var95DailyPct: var95, cvar95DailyPct: cvar95 }, sufficient: true, observations: retCount } : { value: null, sufficient: false, observations: retCount },
-    rsi14,
+    rsi14: rsi14 !== null ? { value: rsi14, sufficient: true, observations: n } : { value: null, sufficient: false, observations: n },
     annualizedVolatility20dPct: volStats20.annualizedPct,
     annualizedVolatility60dPct: volStats60.annualizedPct,
     maxDrawdownPct: mdd,
-    betaVsNifty50: beta,
-    // Full nested v2 structured entries for UI + skills compatibility
+    betaVsNifty50: beta !== null ? { value: beta, sufficient: true, observations: alignedDates.length - 1 } : { value: null, sufficient: false, observations: Math.max(0, alignedDates.length - 1) },
     return1d: { value: ret1d !== null ? round(ret1d / 100, 4) : null, sufficient: ret1d !== null, observations: n },
     return5d: { value: ret5d !== null ? round(ret5d / 100, 4) : null, sufficient: ret5d !== null, observations: n },
     return20d: { value: ret20d !== null ? round(ret20d / 100, 4) : null, sufficient: ret20d !== null, observations: n },
@@ -388,6 +476,9 @@ export function computeQuantAnalyticsFallback(payload) {
               stockReturn20d: alignedStock20 !== null ? round(alignedStock20 / 100, 4) : round((ret20d || 0) / 100, 4),
               benchmarkReturn20d: alignedBench20 !== null ? round(alignedBench20 / 100, 4) : null,
               excessReturn20d: round(excess20d / 100, 4),
+              excessReturn1d: excess1dDec,
+              excessReturn5d: excess5dDec,
+              excessReturn60d: excess60dDec,
             }
           : null,
       sufficient: excess20d !== null,
@@ -396,12 +487,14 @@ export function computeQuantAnalyticsFallback(payload) {
   };
 
   const parts = [];
-  if (lastClose !== null) parts.push(`${symbol} last daily close ₹${lastClose.toFixed(2)}`);
+  if (lastClose !== null) parts.push(`${symbol} last daily close INR ${lastClose.toFixed(2)}`);
   if (ret20d !== null) parts.push(`20D return ${ret20d >= 0 ? '+' : ''}${ret20d}%`);
-  if (sma20 !== null) parts.push(`SMA-20 ₹${sma20}`);
+  if (sma20 !== null) parts.push(`SMA-20 INR ${sma20}`);
+  if (atrVal !== null) parts.push(`14-day ATR INR ${atrVal.atr} (${atrVal.atrPct}% of spot)`);
   if (rsi14 !== null) parts.push(`RSI-14 ${rsi14}`);
   if (volStats20.annualizedPct !== null) parts.push(`20D annualized volatility ${volStats20.annualizedPct}%`);
   if (beta !== null) parts.push(`NIFTY 50 beta ${beta}`);
+  if (corporateActionWarnings.length > 0) parts.push(...corporateActionWarnings);
 
   return {
     symbol,
@@ -414,7 +507,9 @@ export function computeQuantAnalyticsFallback(payload) {
     dailyVol20d: volStats20.dailyVol,
     supportResistance,
     metrics,
-    corporateActionWarnings: [],
+    benchmarkReturns,
+    latestTurnover: stockBars[n - 1]?.turnover ?? null,
+    corporateActionWarnings,
     chartSeries,
     plainLanguageSummary: parts.length ? `${parts.join('; ')}.` : `Limited historical window (${n} bars) for ${symbol}.`,
     engine: 'js-quant-fallback',
@@ -426,6 +521,8 @@ const DEFAULT_RISK_POLICY = {
   maxSingleStockWeight: 0.2,
   maxSectorWeight: 0.35,
   maxTotalInvested: 0.8,
+  minCashBuffer: 0.2,
+  maxDailyLossPct: 0.03,
   maxPortfolioDrawdown: 0.12,
   riskBudgetPerPosition: 0.015,
   minForecastProbability: 0.52,
@@ -435,7 +532,7 @@ const DEFAULT_RISK_POLICY = {
 
 /**
  * Pure JavaScript mirror of analytics/risk.py so Node-only serverless platforms (e.g., Vercel)
- * still enforce full deterministic risk caps and stress testing when python3 is absent.
+ * enforce identical deterministic risk caps, cash buffer, daily loss limit, stop-price sizing, and stress testing.
  */
 export function computeRiskFallback(payload) {
   const now = new Date().toISOString();
@@ -444,6 +541,7 @@ export function computeRiskFallback(payload) {
   const existingPositions = payload?.existing_positions || [];
   const candidate = payload?.candidate || {};
   const currentDrawdown = Number(payload?.current_drawdown || 0);
+  const currentDailyLossPct = Number(payload?.current_daily_loss_pct || 0);
 
   const symbol = String(candidate.symbol || '').toUpperCase();
   const sector = String(candidate.sector || 'Equities');
@@ -451,6 +549,7 @@ export function computeRiskFallback(payload) {
   const prob = candidate.probability_outperform;
   const stance = candidate.stance || 'neutral';
   const dailyVol = candidate.daily_vol;
+  const atrPct = candidate.atr_pct;
   const staleBlocked = Boolean(candidate.stale_blocked);
   const runId = candidate.run_id || 'unknown';
 
@@ -497,6 +596,12 @@ export function computeRiskFallback(payload) {
     decisionReasons.push(
       `Portfolio drawdown ${(currentDrawdown * 100).toFixed(2)}% reached/exceeded max limit ${(policy.maxPortfolioDrawdown * 100).toFixed(1)}%. New risk halted.`
     );
+  } else if (currentDailyLossPct >= policy.maxDailyLossPct) {
+    allocationStatus = 'rejected';
+    riskFlags.push('DAILY_LOSS_LIMIT_BREACHED');
+    decisionReasons.push(
+      `Daily paper loss ${(currentDailyLossPct * 100).toFixed(2)}% reached/exceeded daily limit ${(policy.maxDailyLossPct * 100).toFixed(1)}%. New risk halted.`
+    );
   } else if (staleBlocked) {
     allocationStatus = 'rejected';
     riskFlags.push('STALE_MARKET_DATA');
@@ -522,7 +627,8 @@ export function computeRiskFallback(payload) {
     const pNum = Number(price);
     const prNum = Number(prob);
     const volEst = typeof dailyVol === 'number' && dailyVol > 0 ? dailyVol : 0.025;
-    const stopPct = Math.min(0.08, Math.max(0.03, 2.0 * volEst));
+    const atrEst = typeof atrPct === 'number' && atrPct > 0 ? atrPct / 100 : 0;
+    const stopPct = Math.min(0.08, Math.max(0.03, 2.0 * volEst, 1.5 * atrEst));
     const riskBudgetInr = virtualCapital * policy.riskBudgetPerPosition;
     const convictionScalar = Math.min(1.0, Math.max(0.25, (prNum - 0.5) / 0.25));
     const rawTargetNotional = (riskBudgetInr / stopPct) * convictionScalar;
@@ -531,14 +637,15 @@ export function computeRiskFallback(payload) {
     const sectorUsed = sectorExposure[sector] || 0;
     const sectorHeadroomInr = Math.max(0, (policy.maxSectorWeight - sectorUsed) * virtualCapital);
     const totalHeadroomInr = Math.max(0, policy.maxTotalInvested * virtualCapital - retainedEquity);
-    const cashAvailableInr = Math.max(0, retainedCash);
+    const minCashInr = virtualCapital * Number(policy.minCashBuffer ?? 0.2);
+    const cashBufferHeadroomInr = Math.max(0, retainedCash - minCashInr);
 
     const cappedNotional = Math.min(
       rawTargetNotional,
       maxSingleInr,
       sectorHeadroomInr,
       totalHeadroomInr,
-      cashAvailableInr
+      cashBufferHeadroomInr
     );
 
     if (sectorHeadroomInr <= 0) {
@@ -549,10 +656,12 @@ export function computeRiskFallback(payload) {
       allocationStatus = 'rejected';
       riskFlags.push('MAX_TOTAL_EXPOSURE_LIMIT');
       decisionReasons.push(`Total invested exposure already at ${((retainedEquity / virtualCapital) * 100).toFixed(1)}%.`);
-    } else if (cashAvailableInr < pNum) {
+    } else if (cashBufferHeadroomInr < pNum) {
       allocationStatus = 'rejected';
-      riskFlags.push('INSUFFICIENT_CASH');
-      decisionReasons.push(`Available paper cash INR ${cashAvailableInr.toFixed(2)} is below 1 share price INR ${pNum.toFixed(2)}.`);
+      riskFlags.push('MIN_CASH_BUFFER_BREACHED');
+      decisionReasons.push(
+        `Cash buffer headroom INR ${cashBufferHeadroomInr.toFixed(2)} above minimum cash reserve (${(Number(policy.minCashBuffer ?? 0.2) * 100).toFixed(0)}%) is below 1 share price INR ${pNum.toFixed(2)}.`
+      );
     } else {
       const qty = Math.floor(cappedNotional / pNum);
       if (qty <= 0) {
@@ -578,6 +687,8 @@ export function computeRiskFallback(payload) {
           current_price: pNum,
           market_value: mv,
           weight,
+          stop_price: stopPrice,
+          stop_pct: round(stopPct, 4),
           stop_or_exit_rule: `Stop-loss at INR ${stopPrice} (-${(stopPct * 100).toFixed(1)}%); invalidate if probability drops below 50%`,
           rationale: `Run ${runId}: ${(prNum * 100).toFixed(1)}% 20-session NIFTY 50 outperformance probability.`,
           status: 'active',
@@ -610,10 +721,12 @@ export function computeRiskFallback(payload) {
     virtualCapital,
     cash,
     cashWeight: virtualCapital > 0 ? round(cash / virtualCapital, 4) : 1.0,
+    minCashBuffer: Number(policy.minCashBuffer ?? 0.2),
     equityValue,
     investedWeight: virtualCapital > 0 ? round(equityValue / virtualCapital, 4) : 0.0,
     totalValue,
     currentDrawdown,
+    currentDailyLossPct,
     allocationDecision: {
       symbol,
       status: allocationStatus,
@@ -622,6 +735,8 @@ export function computeRiskFallback(payload) {
       allocatedQuantity: newPosition ? newPosition.quantity : 0,
       allocatedValue: newPosition ? newPosition.market_value : 0.0,
       allocatedWeight: newPosition ? newPosition.weight : 0.0,
+      stopPrice: newPosition ? newPosition.stop_price : null,
+      stopPct: newPosition ? newPosition.stop_pct : null,
     },
     positions: finalPositions,
     sectorWeights: finalSectorWeights,

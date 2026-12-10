@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { createId, ensureInstrument, logAuditEvent, sha256 } from '../db/database.js';
-import { persistMarketObservation } from '../providers/marketData.js';
+import { persistMarketObservation, reconcileBarsWithQuote } from '../providers/marketData.js';
 import {
   getModelConfig,
   runBullBearResearch,
@@ -18,6 +18,7 @@ import {
 import { getDecisionMemory } from '../services/decisionMemory.js';
 import { evaluateHumanReviewEscalation } from '../services/escalation.js';
 import { commitImmutableForecast, getForecastHistoryForSymbol } from '../services/forecastLedger.js';
+import { ensureLiveFundamentals } from '../services/liveFundamentals.js';
 import { runQualityGateWithRepair } from '../services/qualityGate.js';
 import { runPythonScript } from '../services/pythonBridge.js';
 import {
@@ -419,6 +420,7 @@ async function executePipeline(
     let benchHist = null;
     let corpActions = null;
     let marketBreadth = null;
+    let marketRegime = null;
     let quote = null;
     let benchmarkQuote = null;
     let evidenceResult = null;
@@ -437,6 +439,7 @@ async function executePipeline(
       benchmarkQuote = evidencePacket.marketObservation.benchmarkQuote;
       corpActions = { actions: evidencePacket.marketObservation.corporateActions || [] };
       marketBreadth = evidencePacket.marketObservation.marketBreadth || null;
+      marketRegime = evidencePacket.marketObservation.marketRegime || null;
       emitStageEvent(db, runId, 'data_fetch', 'running', 'Checkpoint hit: reusing fetched market data.');
     } else {
       emitStageEvent(db, runId, 'data_fetch', 'running', `Fetching permitted NSE market data for ${symbol}...`);
@@ -448,14 +451,22 @@ async function executePipeline(
         incrementAttempt: true,
       });
 
-      [quoteRes, benchRes, stockHist, benchHist, corpActions, marketBreadth] = await Promise.all([
+      [quoteRes, benchRes, stockHist, benchHist, corpActions, marketBreadth, marketRegime] = await Promise.all([
         marketAdapter.getQuote(symbol),
         marketAdapter.getBenchmarkQuote(),
         marketAdapter.getHistory(symbol, 3),
         marketAdapter.getHistory('NIFTY 50', 3),
         marketAdapter.getCorporateActions(symbol),
         marketAdapter.getMarketBreadth(),
+        typeof marketAdapter.getMarketRegimeContext === 'function'
+          ? marketAdapter.getMarketRegimeContext().catch(() => null)
+          : Promise.resolve(null),
       ]);
+
+      await ensureLiveFundamentals(db, marketAdapter, symbol, {
+        companyName: inst.company_name,
+        sector: inst.sector,
+      });
 
       quote = quoteRes.normalized;
       benchmarkQuote = benchRes.normalized;
@@ -553,12 +564,14 @@ async function executePipeline(
       symbol,
       barsLen: stockHist?.bars?.length ?? analytics?.observationCount ?? 0,
       latestBar: stockHist?.bars?.[stockHist.bars.length - 1]?.date || null,
+      livePrice: quote?.lastPrice ?? null,
+      quoteTs: quote?.sourceTimestamp ?? null,
       actionsCount: corpActions?.actions?.length || 0,
     });
-    if (isResume && stages.analytics.status === 'completed' && analytics) {
+    if (isResume && stages.analytics.status === 'completed' && stages.analytics.inputHash === analyticsInputHash && analytics) {
       emitStageEvent(db, runId, 'analytics', 'running', 'Checkpoint hit: reusing deterministic Python analytics.');
     } else {
-      emitStageEvent(db, runId, 'analytics', 'running', 'Computing deterministic returns, volatility, RSI, beta, and NIFTY 50 relative performance in Python...');
+      emitStageEvent(db, runId, 'analytics', 'running', 'Computing deterministic returns, volatility, RSI, ATR-14, beta, and NIFTY 50 relative performance...');
       recordStageTransition(db, stages, {
         runId,
         stage: 'analytics',
@@ -574,10 +587,13 @@ async function executePipeline(
         ]);
       }
 
+      const reconciledStock = reconcileBarsWithQuote(stockHist.bars || [], quote);
+      const reconciledBench = reconcileBarsWithQuote(benchHist.bars || [], benchmarkQuote);
+
       analytics = await runPythonScript('analytics/engine.py', {
         symbol,
-        stock_bars: stockHist.bars,
-        benchmark_bars: benchHist.bars,
+        stock_bars: reconciledStock.bars,
+        benchmark_bars: reconciledBench.bars,
         corporate_actions: corpActions?.actions || [],
       });
       db.prepare('UPDATE analysis_runs SET analytics_json = ? WHERE id = ?').run(JSON.stringify(analytics), runId);
@@ -626,6 +642,12 @@ async function executePipeline(
       const fundRow = db
         .prepare('SELECT * FROM company_fundamentals WHERE symbol = ? ORDER BY as_of_date DESC LIMIT 1')
         .get(symbol);
+      let rawFundMeta = {};
+      try {
+        rawFundMeta = fundRow?.raw_metrics_json ? JSON.parse(fundRow.raw_metrics_json) : {};
+      } catch {
+        rawFundMeta = {};
+      }
       const fundamentals = fundRow
         ? {
             fiscalPeriod: fundRow.fiscal_period,
@@ -638,6 +660,18 @@ async function executePipeline(
             pbRatio: fundRow.pb_ratio,
             roe: fundRow.roe,
             roce: fundRow.roce,
+            roa: rawFundMeta.roa ?? null,
+            forwardPe: rawFundMeta.forwardPe ?? null,
+            marketCap: rawFundMeta.marketCap ?? null,
+            revenueGrowthPct: rawFundMeta.revenueGrowthPct ?? null,
+            earningsGrowthPct: rawFundMeta.earningsGrowthPct ?? null,
+            dividendYieldPct: rawFundMeta.dividendYieldPct ?? null,
+            analystTargetMean: rawFundMeta.analystTargetMean ?? null,
+            analystConsensusKey: rawFundMeta.analystConsensusKey ?? null,
+            analystOpinionsCount: rawFundMeta.analystOpinionsCount ?? null,
+            nim: rawFundMeta.nim ?? null,
+            gnpa: rawFundMeta.gnpa ?? null,
+            nnpa: rawFundMeta.nnpa ?? null,
             debtToEquity: fundRow.debt_to_equity,
             profitMargins: {
               operatingMarginPct: fundRow.operating_margin_pct,
@@ -652,13 +686,15 @@ async function executePipeline(
           }
         : null;
 
+      const latestInst = db.prepare('SELECT * FROM instruments WHERE symbol = ?').get(symbol) || inst;
       evidencePacket = buildFrozenEvidencePacket({
         runId,
-        instrument: inst,
+        instrument: latestInst,
         quote,
         benchmarkQuote,
         corporateActions: corpActions?.actions || [],
         marketBreadth,
+        marketRegime,
         evidenceItems: evidenceResult.items,
         conflicts: evidenceResult.conflicts,
         analytics,
@@ -1109,11 +1145,12 @@ async function executePipeline(
       candidate: {
         instrument_id: inst.id,
         symbol,
-        sector: inst.sector,
+        sector: evidencePacket?.instrument?.sector || inst.sector,
         price: quote.lastPrice,
         probability_outperform: forecast.probability_outperform,
         stance: judgeStageRes.judge.stance,
         daily_vol: analytics.dailyVol20d,
+        atr_pct: analytics?.metrics?.atr14?.value?.atrPct ?? null,
         stale_blocked: quote.freshness === 'stale' && !acknowledgeStale,
         run_id: runId,
       },

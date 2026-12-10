@@ -223,9 +223,22 @@ export function validateFundamentalsRecord(raw = {}, envelope = {}) {
     errors
   );
 
+  const roa = toNullableFiniteNumber(raw.roa, 'roa', errors);
+  const forwardPe = toNullableFiniteNumber(raw.forwardPe ?? raw.forward_pe, 'forwardPe', errors);
+  const marketCap = toNullableFiniteNumber(raw.marketCap ?? raw.market_cap, 'marketCap', errors);
+  const revenueGrowthPct = toNullableFiniteNumber(raw.revenueGrowthPct ?? raw.revenue_growth_pct, 'revenueGrowthPct', errors);
+  const earningsGrowthPct = toNullableFiniteNumber(raw.earningsGrowthPct ?? raw.earnings_growth_pct, 'earningsGrowthPct', errors);
+  const dividendYieldPct = toNullableFiniteNumber(raw.dividendYieldPct ?? raw.dividend_yield_pct, 'dividendYieldPct', errors);
+  const analystTargetMean = toNullableFiniteNumber(raw.analystTargetMean ?? raw.analyst_target_mean, 'analystTargetMean', errors);
+  const analystOpinionsCount = toNullableFiniteNumber(raw.analystOpinionsCount ?? raw.analyst_opinions_count, 'analystOpinionsCount', errors);
+  const nim = toNullableFiniteNumber(raw.nim, 'nim', errors);
+  const gnpa = toNullableFiniteNumber(raw.gnpa, 'gnpa', errors);
+  const nnpa = toNullableFiniteNumber(raw.nnpa, 'nnpa', errors);
+
   const hasAnyMetric = [
     revenue, netProfit, eps, peRatio, pbRatio, roe, roce, debtToEquity,
     operatingMarginPct, netMarginPct, operatingCashFlow, freeCashFlow,
+    roa, forwardPe, marketCap,
   ].some((v) => v !== null);
 
   if (!hasAnyMetric) {
@@ -254,6 +267,18 @@ export function validateFundamentalsRecord(raw = {}, envelope = {}) {
       pbRatio,
       roe,
       roce,
+      roa,
+      forwardPe,
+      marketCap,
+      revenueGrowthPct,
+      earningsGrowthPct,
+      dividendYieldPct,
+      analystTargetMean,
+      analystConsensusKey: raw.analystConsensusKey ? String(raw.analystConsensusKey) : null,
+      analystOpinionsCount,
+      nim,
+      gnpa,
+      nnpa,
       debtToEquity,
       profitMargins: {
         operatingMarginPct,

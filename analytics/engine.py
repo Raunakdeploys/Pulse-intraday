@@ -115,6 +115,26 @@ def compute_var_cvar(daily_returns, confidence=0.95):
     return round(abs(var_val) * 100, 2), round(abs(cvar_val) * 100, 2)
 
 
+def compute_atr(bars, period=14):
+    if len(bars) < period + 1:
+        return None
+    trs = []
+    for i in range(1, len(bars)):
+        h = bars[i]["high"]
+        l = bars[i]["low"]
+        prev_c = bars[i - 1]["close"]
+        tr = max(h - l, abs(h - prev_c), abs(l - prev_c))
+        trs.append(max(0.0, tr))
+    if len(trs) < period:
+        return None
+    atr = sum(trs[:period]) / period
+    for tr in trs[period:]:
+        atr = (atr * (period - 1) + tr) / period
+    last_close = bars[-1]["close"]
+    atr_pct = round((atr / last_close) * 100.0, 2) if last_close > 0 else None
+    return {"atr": round(atr, 2), "atrPct": atr_pct}
+
+
 def compute_max_drawdown(bars):
     if len(bars) < 2:
         return None, None, None
@@ -245,6 +265,13 @@ def compute_analytics(payload):
     vol_20d, daily_vol_20d = vol_metric(20)
     vol_60d, _ = vol_metric(60)
 
+    atr_val = compute_atr(stock_bars, 14)
+    atr_14 = (
+        _metric(atr_val, "14-day Wilder ATR", n, computed_at, True)
+        if atr_val is not None
+        else _metric(None, "14-day Wilder ATR", n, computed_at, False, f"Need at least 15 OHLC bars; only {n} available.")
+    )
+
     # Moving averages
     def sma_metric(window):
         if n >= window:
@@ -302,11 +329,14 @@ def compute_analytics(payload):
         recent60 = stock_bars[-60:]
         last_b = stock_bars[-1]
         pivot = round((last_b["high"] + last_b["low"] + last_b["close"]) / 3.0, 2)
+        res60 = round(max(b["high"] for b in recent60), 2)
+        dist_60h_pct = round(((last_b["close"] - res60) / res60) * 100.0, 2) if res60 > 0 else None
         support_resistance = {
             "support20d": round(min(b["low"] for b in recent20), 2),
             "resistance20d": round(max(b["high"] for b in recent20), 2),
             "support60d": round(min(b["low"] for b in recent60), 2),
-            "resistance60d": round(max(b["high"] for b in recent60), 2),
+            "resistance60d": res60,
+            "distanceFrom60dHighPct": dist_60h_pct,
             "pivot": pivot,
             "s1": round(2 * pivot - last_b["high"], 2),
             "r1": round(2 * pivot - last_b["low"], 2),
@@ -370,6 +400,24 @@ def compute_analytics(payload):
     # Benchmark alignment (NIFTY 50)
     aligned_dates = [b["date"] for b in stock_bars if b["date"] in bench_by_date]
     aligned_count = len(aligned_dates)
+
+    def aligned_excess(sessions):
+        if aligned_count <= sessions:
+            return None
+        s_s = stock_by_date[aligned_dates[-1 - sessions]]["close"]
+        s_e = stock_by_date[aligned_dates[-1]]["close"]
+        b_s = bench_by_date[aligned_dates[-1 - sessions]]["close"]
+        b_e = bench_by_date[aligned_dates[-1]]["close"]
+        sr_val = _safe_return(s_s, s_e)
+        br_val = _safe_return(b_s, b_e)
+        if sr_val is None or br_val is None:
+            return None
+        return round(sr_val - br_val, 4)
+
+    excess_1d = aligned_excess(1)
+    excess_5d = aligned_excess(5)
+    excess_60d = aligned_excess(60)
+
     if aligned_count >= 21:
         s_start = stock_by_date[aligned_dates[-21]]["close"]
         s_end = stock_by_date[aligned_dates[-1]]["close"]
@@ -383,6 +431,9 @@ def compute_analytics(payload):
                 "stockReturn20d": round(s_20, 4),
                 "benchmarkReturn20d": round(b_20, 4),
                 "excessReturn20d": rel_20,
+                "excessReturn1d": excess_1d,
+                "excessReturn5d": excess_5d,
+                "excessReturn60d": excess_60d,
             },
             "20 aligned trading sessions vs NIFTY 50",
             21,
@@ -559,6 +610,8 @@ def compute_analytics(payload):
         )
     if vol_20d["sufficient"]:
         summary_parts.append(f"20-day annualized volatility stands at {vol_20d['value']*100:.1f}%.")
+    if atr_14["sufficient"]:
+        summary_parts.append(f"14-day ATR is INR {atr_val['atr']:,.2f} ({atr_val['atrPct']}% of spot).")
     if rsi_14["sufficient"]:
         summary_parts.append(f"14-day Wilder RSI is {rsi_14['value']}.")
     if ca_warnings:
@@ -584,6 +637,7 @@ def compute_analytics(payload):
             "returnPeriod": ret_period,
             "volatility20d": vol_20d,
             "volatility60d": vol_60d,
+            "atr14": atr_14,
             "sma20": sma_20,
             "sma50": sma_50,
             "ema20": ema_20,

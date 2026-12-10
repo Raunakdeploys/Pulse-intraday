@@ -287,7 +287,10 @@ test('POST /api/analyze & /api/compare return Screener tradeReport, Hindi explan
         }),
       };
     }
-    if (systemInstruction.includes('Model A: Growth & Relative-Strength Strategist') || systemInstruction.includes('Model B: Contrarian Risk & Correlation Auditor')) {
+    if (
+      systemInstruction.includes('Model A: Growth, Valuation & Relative-Strength Strategist') ||
+      systemInstruction.includes('Model B: Contrarian Risk, Cash-Flow & Correlation Auditor')
+    ) {
       return {
         text: JSON.stringify({
           topPickSymbol: 'RELIANCE',

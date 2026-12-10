@@ -68,6 +68,7 @@ export function buildFrozenEvidencePacket({
   benchmarkQuote = null,
   corporateActions = [],
   marketBreadth = null,
+  marketRegime = null,
   evidenceItems = [],
   conflicts = [],
   analytics = null,
@@ -83,6 +84,7 @@ export function buildFrozenEvidencePacket({
     benchmarkQuote,
     corporateActions,
     marketBreadth,
+    marketRegime,
     evidenceItems: normalizedEvidence,
     conflicts,
     analytics,
@@ -141,6 +143,7 @@ export function buildFrozenEvidencePacket({
         : null,
       corporateActions: Array.isArray(corporateActions) ? corporateActions.slice(-10) : [],
       marketBreadth: marketBreadth || null,
+      marketRegime: marketRegime || null,
     },
     analytics: analytics
       ? {

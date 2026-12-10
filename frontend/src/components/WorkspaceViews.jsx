@@ -1294,42 +1294,77 @@ export function AiAnalyzerView({ seedTrade }) {
                     </div>
                   )}
 
-                  {report.quantSnapshot?.metrics && (
-                    <div className="grid grid-cols-3 sm:grid-cols-6 border border-black/[0.06] rounded-2xl divide-x divide-black/[0.06] text-xs tabular-nums">
-                      <div className="p-2.5">
-                        <span className="text-[10px] text-[#86868b] block">20D Ret</span>
-                        <span className="font-semibold text-[#1d1d1f]">
-                          {report.quantSnapshot.metrics.returnsPct?.['20d'] !== undefined ? `${report.quantSnapshot.metrics.returnsPct['20d']}%` : '—'}
-                        </span>
+                  {report.quantSnapshot?.metrics && (() => {
+                    const m = report.quantSnapshot.metrics;
+                    const ret20 =
+                      m.returnsPct?.['20d'] ??
+                      (m.return20d?.sufficient && typeof m.return20d?.value === 'number'
+                        ? Number((m.return20d.value * 100).toFixed(2))
+                        : null);
+                    const excess20 =
+                      m.excessReturnVsNifty20dPct ??
+                      (m.benchmarkRelative20d?.sufficient && typeof m.benchmarkRelative20d?.value?.excessReturn20d === 'number'
+                        ? Number((m.benchmarkRelative20d.value.excessReturn20d * 100).toFixed(2))
+                        : null);
+                    const rsiVal =
+                      typeof m.rsi14 === 'number'
+                        ? m.rsi14
+                        : m.rsi14?.sufficient && typeof m.rsi14?.value === 'number'
+                          ? m.rsi14.value
+                          : null;
+                    const vol20 =
+                      m.annualizedVolatility20dPct ??
+                      (m.volatility20d?.sufficient && typeof m.volatility20d?.value === 'number'
+                        ? Number((m.volatility20d.value * 100).toFixed(2))
+                        : null);
+                    const mddVal =
+                      m.maxDrawdownPct ??
+                      (m.maxDrawdown?.sufficient && typeof m.maxDrawdown?.value?.drawdown === 'number'
+                        ? Number((m.maxDrawdown.value.drawdown * 100).toFixed(2))
+                        : null);
+                    const betaVal =
+                      typeof m.betaVsNifty50 === 'number'
+                        ? m.betaVsNifty50
+                        : m.betaVsNifty50?.sufficient && typeof m.betaVsNifty50?.value === 'number'
+                          ? m.betaVsNifty50.value
+                          : null;
+                    return (
+                      <div className="grid grid-cols-3 sm:grid-cols-6 border border-black/[0.06] rounded-2xl divide-x divide-black/[0.06] text-xs tabular-nums">
+                        <div className="p-2.5">
+                          <span className="text-[10px] text-[#86868b] block">20D Ret</span>
+                          <span className="font-semibold text-[#1d1d1f]">
+                            {ret20 !== null && ret20 !== undefined ? `${ret20}%` : '—'}
+                          </span>
+                        </div>
+                        <div className="p-2.5">
+                          <GlossaryTerm term="Relative strength" label="vs NIFTY" className="text-[10px] text-[#86868b]" />
+                          <span className="font-semibold text-[#1d1d1f] block">
+                            {excess20 !== null && excess20 !== undefined ? `${excess20}%` : '—'}
+                          </span>
+                        </div>
+                        <div className="p-2.5">
+                          <GlossaryTerm term="RSI" label="RSI-14" className="text-[10px] text-[#86868b]" />
+                          <span className="font-semibold text-[#1d1d1f] block">{rsiVal ?? '—'}</span>
+                        </div>
+                        <div className="p-2.5">
+                          <GlossaryTerm term="Volatility" label="20D Vol" className="text-[10px] text-[#86868b]" />
+                          <span className="font-semibold text-[#1d1d1f] block">
+                            {vol20 !== null && vol20 !== undefined ? `${vol20}%` : '—'}
+                          </span>
+                        </div>
+                        <div className="p-2.5">
+                          <GlossaryTerm term="Drawdown" label="Max DD" className="text-[10px] text-[#86868b]" />
+                          <span className="font-semibold text-[#1d1d1f] block">
+                            {mddVal !== null && mddVal !== undefined ? `${mddVal}%` : '—'}
+                          </span>
+                        </div>
+                        <div className="p-2.5">
+                          <GlossaryTerm term="Beta" label="Beta" className="text-[10px] text-[#86868b]" />
+                          <span className="font-semibold text-[#1d1d1f] block">{betaVal ?? '—'}</span>
+                        </div>
                       </div>
-                      <div className="p-2.5">
-                        <GlossaryTerm term="Relative strength" label="vs NIFTY" className="text-[10px] text-[#86868b]" />
-                        <span className="font-semibold text-[#1d1d1f] block">
-                          {report.quantSnapshot.metrics.excessReturnVsNifty20dPct !== undefined ? `${report.quantSnapshot.metrics.excessReturnVsNifty20dPct}%` : '—'}
-                        </span>
-                      </div>
-                      <div className="p-2.5">
-                        <GlossaryTerm term="RSI" label="RSI-14" className="text-[10px] text-[#86868b]" />
-                        <span className="font-semibold text-[#1d1d1f] block">{report.quantSnapshot.metrics.rsi14 ?? '—'}</span>
-                      </div>
-                      <div className="p-2.5">
-                        <GlossaryTerm term="Volatility" label="20D Vol" className="text-[10px] text-[#86868b]" />
-                        <span className="font-semibold text-[#1d1d1f] block">
-                          {report.quantSnapshot.metrics.annualizedVolatility20dPct !== undefined ? `${report.quantSnapshot.metrics.annualizedVolatility20dPct}%` : '—'}
-                        </span>
-                      </div>
-                      <div className="p-2.5">
-                        <GlossaryTerm term="Drawdown" label="Max DD" className="text-[10px] text-[#86868b]" />
-                        <span className="font-semibold text-[#1d1d1f] block">
-                          {report.quantSnapshot.metrics.maxDrawdownPct !== undefined ? `${report.quantSnapshot.metrics.maxDrawdownPct}%` : '—'}
-                        </span>
-                      </div>
-                      <div className="p-2.5">
-                        <GlossaryTerm term="Beta" label="Beta" className="text-[10px] text-[#86868b]" />
-                        <span className="font-semibold text-[#1d1d1f] block">{report.quantSnapshot.metrics.betaVsNifty50 ?? '—'}</span>
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
 
                 {report.analysis?.debateSummary && (

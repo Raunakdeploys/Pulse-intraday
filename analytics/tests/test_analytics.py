@@ -40,6 +40,12 @@ class TestAnalyticsEngine(unittest.TestCase):
         self.assertGreater(res["metrics"]["rsi14"]["value"], 70.0)
         self.assertTrue(res["metrics"]["benchmarkRelative20d"]["sufficient"])
         self.assertGreater(res["metrics"]["benchmarkRelative20d"]["value"]["excessReturn20d"], 0.0)
+        self.assertIsNotNone(res["metrics"]["benchmarkRelative20d"]["value"]["excessReturn1d"])
+        self.assertIsNotNone(res["metrics"]["benchmarkRelative20d"]["value"]["excessReturn5d"])
+        self.assertTrue(res["metrics"]["atr14"]["sufficient"])
+        self.assertGreater(res["metrics"]["atr14"]["value"]["atrPct"], 0.0)
+        self.assertTrue(res["benchmarkReturns"]["return5d"]["sufficient"])
+        self.assertTrue(res["benchmarkReturns"]["return20d"]["sufficient"])
         self.assertTrue(res["metrics"]["betaVsNifty50"]["sufficient"])
 
     def test_insufficient_history_never_fabricates_metrics(self):

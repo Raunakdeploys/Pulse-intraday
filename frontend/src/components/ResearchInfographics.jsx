@@ -12,6 +12,17 @@ import { DualLayerBox, GlossaryTerm, ReadMoreDisclosure } from '@/components/ui/
 import { buildEvidenceQualityStats, unwrapMetricNumber } from '@/lib/financialExplainers';
 import { cn, formatInr } from '@/lib/utils';
 
+function formatCompactInr(val) {
+  if (val === null || val === undefined || val === '') return '—';
+  const num = Number(val);
+  if (!Number.isFinite(num)) return String(val);
+  const sign = num < 0 ? '-' : '';
+  const abs = Math.abs(num);
+  if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr`;
+  if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toLocaleString('en-IN', { maximumFractionDigits: 2 })} L`;
+  return formatInr(num);
+}
+
 const EPISTEMIC_BADGE_STYLE = {
   VERIFIED: 'bg-[#16a34a]/10 text-[#16a34a]',
   'VERIFIED FACT': 'bg-[#16a34a]/10 text-[#16a34a]',
@@ -464,8 +475,8 @@ export function FundamentalHealthInfographic({
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-[#1d1d1f]">{row.fiscalPeriod}</span>
                         <span className="text-[#6e6e73]">
-                          Sales: <strong className="text-[#1d1d1f]">{row.revenue ?? '—'}</strong> · Profit:{' '}
-                          <strong className="text-[#16a34a]">{row.netProfit ?? '—'}</strong>
+                          Sales: <strong className="text-[#1d1d1f]">{formatCompactInr(row.revenue)}</strong> · Profit:{' '}
+                          <strong className="text-[#16a34a]">{formatCompactInr(row.netProfit)}</strong>
                         </span>
                       </div>
                       <div className="space-y-1.5">
@@ -486,7 +497,7 @@ export function FundamentalHealthInfographic({
 
             <div className="lg:col-span-5 rounded-2xl bg-white border border-black/[0.06] p-5 space-y-3 text-sm tabular-nums">
               <span className="font-bold text-[#1d1d1f] block">
-                {isBank ? 'Banking Quality & Margins' : 'Margins & Debt Check'}
+                {isBank ? 'Banking Quality & Margins' : 'Margins, Cash Flow & Debt'}
               </span>
               <div className="divide-y divide-black/[0.06]">
                 <div className="py-2 flex items-center justify-between">
@@ -501,6 +512,37 @@ export function FundamentalHealthInfographic({
                   <span className="text-xs text-[#6e6e73]">Debt / Equity</span>
                   <span className="font-bold text-[#1d1d1f]">{fundamentals.debtToEquity ?? '—'}</span>
                 </div>
+                {fundamentals.forwardPe !== null && fundamentals.forwardPe !== undefined && (
+                  <div className="py-2 flex items-center justify-between">
+                    <span className="text-xs text-[#6e6e73]">Forward P/E</span>
+                    <span className="font-bold text-[#1d1d1f]">{fundamentals.forwardPe}×</span>
+                  </div>
+                )}
+                {fundamentals.cashFlow?.operatingCashFlow !== null && fundamentals.cashFlow?.operatingCashFlow !== undefined && (
+                  <div className="py-2 flex items-center justify-between">
+                    <span className="text-xs text-[#6e6e73]">Operating / Free Cash Flow</span>
+                    <span className="font-bold text-[#1d1d1f]">
+                      {formatCompactInr(fundamentals.cashFlow.operatingCashFlow)}
+                      {fundamentals.cashFlow?.freeCashFlow !== null && fundamentals.cashFlow?.freeCashFlow !== undefined
+                        ? ` / ${formatCompactInr(fundamentals.cashFlow.freeCashFlow)}`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+                {(fundamentals.revenueGrowthPct !== null && fundamentals.revenueGrowthPct !== undefined) && (
+                  <div className="py-2 flex items-center justify-between">
+                    <span className="text-xs text-[#6e6e73]">YoY Sales / Profit Growth</span>
+                    <span className="font-bold text-[#1d1d1f]">
+                      {fundamentals.revenueGrowthPct}% / {fundamentals.earningsGrowthPct ?? '—'}%
+                    </span>
+                  </div>
+                )}
+                {fundamentals.marketCap !== null && fundamentals.marketCap !== undefined && (
+                  <div className="py-2 flex items-center justify-between">
+                    <span className="text-xs text-[#6e6e73]">Market Cap</span>
+                    <span className="font-bold text-[#1d1d1f]">{formatCompactInr(fundamentals.marketCap)}</span>
+                  </div>
+                )}
                 {isBank && (
                   <>
                     <div className="py-2 flex items-center justify-between">

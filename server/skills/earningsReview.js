@@ -1,5 +1,13 @@
 const EARNINGS_REGEX = /(quarter|q[1-4]|fy\d{2,4}|revenue|ebitda|profit|pat|net income|margin|results|guidance|cash flow)/i;
 
+function fmtInrCr(val) {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 'N/A';
+  const sign = val < 0 ? '-' : '';
+  const abs = Math.abs(val);
+  if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr`;
+  return `${sign}₹${abs.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+}
+
 export function runEarningsReviewSkill(input = {}) {
   const { evidenceItems = [], fundamentals = null } = input;
   const missingInputs = [];
@@ -30,7 +38,7 @@ export function runEarningsReviewSkill(input = {}) {
     skill: 'earnings_review',
     sufficient: earningsEvidence.length > 0 || hasFinancialMetrics,
     summary: hasFinancialMetrics
-      ? `Verified financial dataset (${fundamentals.fiscalPeriod || 'TTM'}) reports revenue ${fundamentals.revenue ?? 'N/A'}, net profit ${fundamentals.netProfit ?? 'N/A'}, net margin ${fundamentals.profitMargins?.netMarginPct ?? 'N/A'}%, operating cash flow ${fundamentals.cashFlow?.operatingCashFlow ?? 'N/A'}.`
+      ? `Verified financial dataset (${fundamentals.fiscalPeriod || 'TTM'}) reports revenue ${fmtInrCr(fundamentals.revenue)}, net profit ${fmtInrCr(fundamentals.netProfit)}, net margin ${fundamentals.profitMargins?.netMarginPct ?? 'N/A'}%, operating cash flow ${fmtInrCr(fundamentals.cashFlow?.operatingCashFlow)}.`
       : earningsEvidence.length > 0
         ? `Found ${earningsEvidence.length} trusted evidence item(s) referencing earnings, revenue, or margins.`
         : 'No verified quarterly revenue, margin, or cash-flow statements present in the frozen evidence packet.',
@@ -48,6 +56,8 @@ export function runEarningsReviewSkill(input = {}) {
         ? {
             revenue: fundamentals.revenue ?? null,
             netProfit: fundamentals.netProfit ?? null,
+            revenueGrowthPct: fundamentals.revenueGrowthPct ?? null,
+            earningsGrowthPct: fundamentals.earningsGrowthPct ?? null,
             profitMargins: fundamentals.profitMargins ?? null,
             cashFlow: fundamentals.cashFlow ?? null,
             fiscalPeriod: fundamentals.fiscalPeriod || null,

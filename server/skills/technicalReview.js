@@ -60,6 +60,7 @@ export function runTechnicalReviewSkill(input = {}) {
       : null);
 
   const macd = metrics.macd?.sufficient ? metrics.macd.value : null;
+  const atr14 = metrics.atr14?.sufficient ? metrics.atr14.value : null;
   const supportResistance = analytics?.supportResistance || null;
 
   return {
@@ -69,10 +70,12 @@ export function runTechnicalReviewSkill(input = {}) {
     data: {
       observationCount: analytics?.observationCount ?? 0,
       dataSufficient: Boolean(analytics?.dataSufficient),
+      returnsPct: metrics.returnsPct || null,
       return20dPct,
       return60dPct,
       annualizedVol20dPct,
       dailyVol20d: analytics?.dailyVol20d ?? null,
+      atr14,
       sma20,
       sma50,
       rsi14,
@@ -85,6 +88,7 @@ export function runTechnicalReviewSkill(input = {}) {
       'return20dPct',
       'return60dPct',
       'annualizedVol20dPct',
+      'atr14',
       'sma20',
       'sma50',
       'rsi14',

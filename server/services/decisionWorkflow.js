@@ -65,7 +65,9 @@ export function buildDecisionCard(db, runId) {
 
   const entryPrice = quote?.lastPrice ?? forecast?.baseline_price ?? null;
   const vol = typeof analytics?.dailyVol20d === 'number' && analytics.dailyVol20d > 0 ? analytics.dailyVol20d : 0.025;
-  const stopPct = Math.min(0.08, Math.max(0.03, 2 * vol));
+  const atrPctRaw = analytics?.metrics?.atr14?.sufficient ? analytics.metrics.atr14.value?.atrPct : null;
+  const atrPct = typeof atrPctRaw === 'number' && atrPctRaw > 0 ? atrPctRaw / 100 : 0;
+  const stopPct = Math.min(0.08, Math.max(0.03, 2 * vol, 1.5 * atrPct));
   const horizonMovePct = Math.min(0.25, Math.max(0.04, vol * Math.sqrt(20) * 1.1));
 
   const upsideScenario = {
@@ -287,6 +289,8 @@ export async function recordDecisionCheckpoint(
 
     const prob = card?.forecastSnapshot?.probabilityOutperform ?? 0.58;
     const stance = prob >= 0.52 ? 'bullish' : 'neutral';
+    const cardRunRow = runId ? db.prepare('SELECT analytics_json FROM analysis_runs WHERE id = ?').get(runId) : null;
+    const cardAnalytics = cardRunRow?.analytics_json ? safeJsonParse(cardRunRow.analytics_json, null) : null;
     const riskResult = await runPythonScript('analytics/risk.py', {
       existing_positions: existingPositions,
       current_drawdown: latestSnap?.drawdown || 0.0,
@@ -298,7 +302,8 @@ export async function recordDecisionCheckpoint(
         price: entryPrice,
         probability_outperform: prob,
         stance,
-        daily_vol: 0.02,
+        daily_vol: cardAnalytics?.dailyVol20d || 0.02,
+        atr_pct: cardAnalytics?.metrics?.atr14?.sufficient ? cardAnalytics.metrics.atr14.value?.atrPct : null,
         stale_blocked: quoteRes?.normalized?.freshness === 'stale' && !card,
         run_id: runId || decisionId,
       },

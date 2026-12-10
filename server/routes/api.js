@@ -2,9 +2,10 @@ import express from 'express';
 import { NSE_INDEX_CATALOG, createId, ensureInstrument, logAuditEvent } from '../db/database.js';
 import { ingestFundamentalsDataset, ingestMarketActivityDataset, ingestStockOhlcvDataset } from '../datasets/ingestion.js';
 import { listDatasetMetadata } from '../datasets/metadata.js';
-import { getDetailedProviderHealth, persistMarketObservation, resolveQuickAlias } from '../providers/marketData.js';
+import { getDetailedProviderHealth, persistMarketObservation, reconcileBarsWithQuote, resolveQuickAlias } from '../providers/marketData.js';
 import { getNvidiaModelConfig, isNvidiaConfigured } from '../providers/nvidiaNim.js';
 import { PERMISSION_CATEGORIES } from '../providers/policy.js';
+import { ensureLiveFundamentals } from '../services/liveFundamentals.js';
 import { inspectUserClaim, listClaimLedger, resolveClaimLedgerEntry } from '../services/claimInspector.js';
 import { buildDecisionCard, recordDecisionCheckpoint, listPaperTrades } from '../services/decisionWorkflow.js';
 import { getDecisionMemory } from '../services/decisionMemory.js';
@@ -40,6 +41,14 @@ function mapFundamentalRow(row) {
     roe: row.roe,
     roce: row.roce,
     roa: rawMetrics.roa ?? rawMetrics.ROA ?? null,
+    forwardPe: rawMetrics.forwardPe ?? rawMetrics.forward_pe ?? null,
+    marketCap: rawMetrics.marketCap ?? rawMetrics.market_cap ?? null,
+    revenueGrowthPct: rawMetrics.revenueGrowthPct ?? rawMetrics.revenue_growth_pct ?? null,
+    earningsGrowthPct: rawMetrics.earningsGrowthPct ?? rawMetrics.earnings_growth_pct ?? null,
+    dividendYieldPct: rawMetrics.dividendYieldPct ?? rawMetrics.dividend_yield_pct ?? null,
+    analystTargetMean: rawMetrics.analystTargetMean ?? rawMetrics.analyst_target_mean ?? null,
+    analystConsensusKey: rawMetrics.analystConsensusKey ?? null,
+    analystOpinionsCount: rawMetrics.analystOpinionsCount ?? null,
     nim: rawMetrics.nim ?? rawMetrics.NIM ?? rawMetrics.netInterestMargin ?? null,
     gnpa: rawMetrics.gnpa ?? rawMetrics.GNPA ?? rawMetrics.grossNpa ?? null,
     nnpa: rawMetrics.nnpa ?? rawMetrics.NNPA ?? rawMetrics.netNpa ?? null,
@@ -284,14 +293,24 @@ export function createApiRouter({ db, marketAdapter }) {
       });
       const allowFixture = req.query.allowFixture === 'true';
 
-      const [quoteRes, benchRes, stockHist, benchHist, corpActions, breadth] = await Promise.all([
+      const [quoteRes, benchRes, stockHist, benchHist, corpActions, breadth, marketRegime] = await Promise.all([
         marketAdapter.getQuote(symbol, { allowFixture }),
         marketAdapter.getBenchmarkQuote().catch((err) => ({ normalized: null, error: err.message })),
         marketAdapter.getHistory(symbol, 3).catch((err) => ({ bars: [], error: err.message, source: 'UNAVAILABLE' })),
         marketAdapter.getHistory('NIFTY 50', 3).catch((err) => ({ bars: [], error: err.message, source: 'UNAVAILABLE' })),
         marketAdapter.getCorporateActions(symbol),
         marketAdapter.getMarketBreadth(),
+        typeof marketAdapter.getMarketRegimeContext === 'function'
+          ? marketAdapter.getMarketRegimeContext().catch(() => null)
+          : Promise.resolve(null),
       ]);
+
+      await ensureLiveFundamentals(db, marketAdapter, symbol, {
+        companyName: inst.company_name,
+        sector: inst.sector,
+      });
+
+      const refreshedInst = db.prepare('SELECT * FROM instruments WHERE symbol = ?').get(symbol) || inst;
 
       persistMarketObservation(db, {
         symbol,
@@ -300,10 +319,13 @@ export function createApiRouter({ db, marketAdapter }) {
         rawPayload: quoteRes.rawPayload,
       });
 
+      const reconciledStock = reconcileBarsWithQuote(stockHist.bars || [], quoteRes.normalized);
+      const reconciledBench = reconcileBarsWithQuote(benchHist.bars || [], benchRes.normalized || null);
+
       const analytics = await runPythonScript('analytics/engine.py', {
         symbol,
-        stock_bars: stockHist.bars || [],
-        benchmark_bars: benchHist.bars || [],
+        stock_bars: reconciledStock.bars,
+        benchmark_bars: reconciledBench.bars,
         corporate_actions: corpActions.actions || [],
       });
 
@@ -317,7 +339,7 @@ export function createApiRouter({ db, marketAdapter }) {
       if (evidence.length === 0) {
         const gathered = await gatherSymbolEvidence(db, {
           symbol,
-          companyName: inst.company_name,
+          companyName: refreshedInst.company_name,
           marketAdapter,
         });
         evidence = gathered.items;
@@ -337,21 +359,22 @@ export function createApiRouter({ db, marketAdapter }) {
       const latestFund = fundRows[0] || null;
 
       const skills = runResearchSkills({
-        instrument: inst,
+        instrument: refreshedInst,
         quote: quoteRes.normalized,
         benchmarkQuote: benchRes.normalized || null,
         corporateActions: corpActions.actions || [],
         marketBreadth: breadth,
+        marketRegime,
         evidenceItems: evidence,
         conflicts: [],
         analytics,
         fundamentals: latestFund,
       });
 
-      const sectorFramework = classifySectorFramework(symbol, inst.sector);
+      const sectorFramework = classifySectorFramework(symbol, refreshedInst.sector);
       const sectorAudit = buildSectorFundamentalAudit({
         symbol,
-        sector: inst.sector,
+        sector: refreshedInst.sector,
         fundamentals: latestFund,
         evidenceItems: evidence,
         corporateActions: corpActions.actions || [],
@@ -359,18 +382,20 @@ export function createApiRouter({ db, marketAdapter }) {
       const newsAudit = classifyNewsEvidence(evidence, []);
 
       res.json({
-        instrument: inst,
+        instrument: refreshedInst,
         resolutionNote: resolution.resolutionNote,
         quote: quoteRes.normalized,
         benchmarkQuote: benchRes.normalized || null,
         historyMeta: {
           stockSource: stockHist.source,
-          stockBarsCount: stockHist.bars?.length || 0,
+          stockBarsCount: reconciledStock.bars.length,
+          stitchedLiveSession: reconciledStock.stitchedLiveSession,
           adjustedForCorporateActions: Boolean(stockHist.adjustedForCorporateActions),
           limitation: stockHist.limitation || null,
         },
         corporateActions: corpActions.actions || [],
         marketBreadth: breadth,
+        marketRegime,
         analytics,
         fundamentals: latestFund,
         fundamentalsHistory: [...fundRows].reverse(),
