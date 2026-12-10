@@ -1,0 +1,254 @@
+.ltp-section {
+  position: relative;
+  overflow: hidden;
+  background-color: #ffffff;
+  color: #1d1d1f;
+  --ltp-cell: 52px;
+  --ltp-grid-ox: 0px;
+}
+
+@media (min-width: 640px) {
+  .ltp-section {
+    --ltp-cell: 66px;
+  }
+}
+
+.ltp-grid-mask {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000000 7%,
+    #000000 93%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000000 7%,
+    #000000 93%,
+    transparent 100%
+  );
+  opacity: 0;
+  transition: opacity 420ms ease-out;
+}
+
+.ltp-grid-mask--active {
+  opacity: 1;
+}
+
+.ltp-grid-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, #eef0f3 1px, transparent 1px),
+    linear-gradient(to bottom, #eef0f3 1px, transparent 1px);
+  background-size: var(--ltp-cell) var(--ltp-cell);
+  background-position: var(--ltp-grid-ox) 0px;
+}
+
+.ltp-tile {
+  position: absolute;
+  width: calc(var(--ltp-cell) - 1px);
+  height: calc(var(--ltp-cell) - 1px);
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.92);
+  transition:
+    opacity 350ms ease-out,
+    transform 350ms ease-out;
+  will-change: opacity, transform;
+}
+
+.ltp-tile--visible {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ltp-tile--reduced {
+  transition: none;
+  transform: none;
+}
+
+.ltp-tile-artwork {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ltp-reveal {
+  opacity: 0;
+  transform: translate3d(0, 20px, 0);
+  transition:
+    opacity 500ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 500ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ltp-reveal--visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.ltp-card-top-fade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 36px;
+  pointer-events: none;
+  border-top-left-radius: 24px;
+  border-top-right-radius: 24px;
+  background: linear-gradient(
+    to bottom,
+    rgba(248, 250, 252, 0.92) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+
+@keyframes ltpDrawLine {
+  from {
+    stroke-dashoffset: 1000;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ltpAreaFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ltpDotAppear {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ltpDotHaloPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.14;
+    transform: scale(1.85);
+  }
+}
+
+.ltp-chart-line {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+}
+
+.ltp-chart-line--drawn {
+  animation: ltpDrawLine 1200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ltp-chart-line--static {
+  stroke-dashoffset: 0;
+}
+
+.ltp-chart-area {
+  opacity: 0;
+}
+
+.ltp-chart-area--drawn {
+  animation: ltpAreaFade 700ms ease-out 380ms forwards;
+}
+
+.ltp-chart-area--static {
+  opacity: 1;
+}
+
+.ltp-dot-core {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ltp-dot-core--drawn {
+  animation: ltpDotAppear 240ms ease-out 980ms forwards;
+}
+
+.ltp-dot-core--static {
+  opacity: 1;
+}
+
+.ltp-dot-halo {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ltp-dot-halo--pulsing {
+  animation:
+    ltpDotAppear 240ms ease-out 980ms forwards,
+    ltpDotHaloPulse 2000ms ease-in-out 1250ms infinite;
+}
+
+.ltp-dot-halo--paused {
+  opacity: 0.3;
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ltp-grid-mask,
+  .ltp-tile,
+  .ltp-tile--visible,
+  .ltp-reveal {
+    transition: none;
+  }
+  .ltp-reveal {
+    opacity: 1;
+    transform: none;
+  }
+  .ltp-grid-mask {
+    opacity: 1;
+  }
+  .ltp-tile {
+    transform: none;
+  }
+  .ltp-tile--visible {
+    opacity: 1;
+    transform: none;
+  }
+  .ltp-chart-line,
+  .ltp-chart-line--drawn {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .ltp-chart-area,
+  .ltp-chart-area--drawn {
+    animation: none;
+    opacity: 1;
+  }
+  .ltp-dot-core,
+  .ltp-dot-core--drawn {
+    animation: none;
+    opacity: 1;
+  }
+  .ltp-dot-halo,
+  .ltp-dot-halo--pulsing {
+    animation: none;
+    opacity: 0.28;
+  }
+}

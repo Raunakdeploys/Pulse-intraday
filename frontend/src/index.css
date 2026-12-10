@@ -192,6 +192,62 @@
   box-shadow: 0 2px 12px rgba(255, 255, 255, 0.16);
 }
 
+/* Tactile studio matte paper & stone backdrop surfaces for the beginner tutorial */
+.matte-stone-backdrop {
+  background-color: #eceae4;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 200 200'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.24  0 0 0 0 0.23  0 0 0 0 0.21  0 0 0 0.048 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23s)'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse at 50% 14%, rgba(255, 255, 255, 0.56) 0%, rgba(236, 234, 228, 0.18) 54%, rgba(214, 210, 201, 0.48) 100%);
+  background-repeat: repeat, no-repeat;
+  background-size: 200px 200px, 100% 100%;
+}
+
+.matte-paper-sheet {
+  background-color: #ffffff;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.20  0 0 0 0 0.19  0 0 0 0 0.17  0 0 0 0.042 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23p)'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #ffffff 0%, #fcfcfb 100%);
+  background-repeat: repeat, no-repeat;
+  background-size: 180px 180px, 100% 100%;
+  box-shadow:
+    0 1px 2px rgba(30, 32, 34, 0.05),
+    0 18px 38px -18px rgba(30, 32, 34, 0.15),
+    0 32px 68px -28px rgba(66, 91, 118, 0.12);
+}
+
+.matte-paper-inset {
+  background-color: #f6f5f1;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='i'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.20  0 0 0 0 0.19  0 0 0 0 0.17  0 0 0 0.032 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23i)'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #f7f6f2 0%, #f3f1ec 100%);
+  background-repeat: repeat, no-repeat;
+  background-size: 160px 160px, 100% 100%;
+}
+
+/* Ruled notebook page surface for the horizontal page-turn tour */
+.notebook-paper-sheet {
+  background-color: #fbf9f3;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.22  0 0 0 0 0.20  0 0 0 0 0.17  0 0 0 0.038 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 29px,
+      rgba(120, 149, 178, 0.16) 29px,
+      rgba(120, 149, 178, 0.16) 30px
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(246, 241, 228, 0.22) 100%);
+  background-repeat: repeat, repeat, no-repeat;
+  background-size: 180px 180px, 100% 30px, 100% 100%;
+  background-position: 0 0, 0 26px, 0 0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 1px 0 0 rgba(255, 255, 255, 0.65),
+    0 2px 5px rgba(30, 32, 34, 0.06),
+    0 16px 36px -14px rgba(30, 32, 34, 0.16),
+    0 28px 60px -24px rgba(30, 32, 34, 0.12);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
