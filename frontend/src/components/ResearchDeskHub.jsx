@@ -988,9 +988,9 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     >
       {forecast ? (
         <div className="space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs sm:text-sm">
-            <div className="rounded-2xl border border-[#16a34a]/20 bg-[#f0fdf4]/60 p-5 space-y-2">
-              <div className="flex items-center justify-between">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 text-xs sm:text-sm">
+            <div className="rounded-2xl border border-[#16a34a]/20 bg-[#f0fdf4]/60 p-4 sm:p-5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <strong className="text-[#16a34a]">Accepted Grounded Arguments</strong>
                 <EpistemicBadge label="VERIFIED" />
               </div>
@@ -1003,8 +1003,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
               )}
             </div>
 
-            <div className="rounded-2xl border border-[#dc2626]/20 bg-[#fef2f2]/60 p-5 space-y-2">
-              <div className="flex items-center justify-between">
+            <div className="rounded-2xl border border-[#dc2626]/20 bg-[#fef2f2]/60 p-4 sm:p-5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <strong className="text-[#dc2626]">Rejected / Filtered Arguments</strong>
                 <EpistemicBadge label="UNVERIFIED" />
               </div>
@@ -1188,9 +1188,9 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         </summary>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start pt-4 mt-4 border-t border-black/[0.06]">
-          <form onSubmit={handleAddFeedAndRun} className="lg:col-span-5 rounded-2xl border border-black/[0.06] bg-white p-5 space-y-3.5">
+          <form onSubmit={handleAddFeedAndRun} className="lg:col-span-5 rounded-2xl border border-black/[0.06] bg-white p-4 sm:p-5 space-y-3.5">
             <div className="flex items-center gap-2">
-              <FileSearch className="w-4 h-4 text-[#0071e3]" />
+              <FileSearch className="w-4 h-4 text-[#0071e3] shrink-0" />
               <h3 className="text-sm font-semibold text-[#1d1d1f]">Live Judge Feed Injection ({symbol})</h3>
             </div>
             <p className="text-xs text-[#6e6e73]">
@@ -1232,16 +1232,16 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
             )}
           </form>
 
-          <div className="lg:col-span-7 rounded-2xl border border-black/[0.06] bg-white p-5 space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
+          <div className="lg:col-span-7 rounded-2xl border border-black/[0.06] bg-white p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <FlaskConical className="w-4 h-4 text-[#0071e3]" />
+                <FlaskConical className="w-4 h-4 text-[#0071e3] shrink-0" />
                 <h3 className="text-sm font-semibold text-[#1d1d1f]">Market Shock Judging Harness</h3>
               </div>
               <span className="text-[11px] text-[#86868b]">Real · Fake · Poisoned Document</span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3">
               {(shocksData.scenarios || []).map((sc) => (
                 <div key={sc.id} className="rounded-xl bg-[#fafafa] border border-black/[0.07] p-3.5 flex flex-col justify-between gap-3">
                   <div>
@@ -1362,7 +1362,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       {/* TOP BAR: CLEAN WATCHLIST + SEARCH + GLOSSARY */}
       <div className="rounded-2xl bg-white px-4 py-3 border border-black/[0.06] space-y-2.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0">
             {QUICK_SYMBOLS.map((sym) => (
               <button
                 key={sym}
@@ -1381,7 +1381,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
-            <form onSubmit={handleCustomSearchSubmit} className="flex items-center gap-2 flex-1 lg:w-72">
+            <form onSubmit={handleCustomSearchSubmit} className="flex items-center gap-2 basis-full sm:basis-auto sm:flex-1 lg:flex-none lg:w-72">
               <SymbolSearchInput
                 value={searchInput}
                 onChange={setSearchInput}
@@ -1390,7 +1390,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                   setSearchInput('');
                 }}
                 placeholder="Search NSE stock (TCS, HDFC, Trent)…"
-                className="flex-1"
+                className="flex-1 min-w-0"
               />
               <Button type="submit" variant="outline" size="sm" className="shrink-0">
                 Load
@@ -1413,18 +1413,18 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       {/* LIVE 11-STAGE PROGRESS BAR (ONLY WHILE RUNNING OR FAILED) */}
       {(isRunning || runStatus?.status === 'failed') && (
         <div className="rounded-2xl bg-white border border-black/[0.06] p-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs gap-3">
-            <span className="font-semibold text-[#1d1d1f] flex items-center gap-2">
+          <div className="flex flex-wrap items-start sm:items-center justify-between text-xs gap-2 sm:gap-3">
+            <span className="font-semibold text-[#1d1d1f] flex items-start sm:items-center gap-2 min-w-0 flex-1">
               {runStatus.status === 'failed' ? (
-                <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0" />
+                <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0 mt-0.5 sm:mt-0" />
               ) : (
-                <Sparkles className="w-4 h-4 text-[#0071e3] animate-pulse shrink-0" />
+                <Sparkles className="w-4 h-4 text-[#0071e3] animate-pulse shrink-0 mt-0.5 sm:mt-0" />
               )}
-              <span className="truncate">{runStatus.message}</span>
+              <span className="min-w-0 break-words sm:truncate">{runStatus.message}</span>
             </span>
-            <span className="text-[#86868b] tabular-nums shrink-0">{activeRunId || ''}</span>
+            <span className="text-[#86868b] tabular-nums shrink-0 text-[11px] sm:text-xs">{activeRunId || ''}</span>
           </div>
-          <div className="grid grid-cols-4 sm:grid-cols-11 gap-1.5">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-11 gap-1.5">
             {STAGE_ORDER.map((st, idx) => {
               const stObj = (runDetail?.stages || []).find((s) => s.stage === st);
               const done = stObj?.status === 'completed' || (runStatus.status === 'running' && idx < stageIdx);
@@ -1487,7 +1487,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       <div
         role="tablist"
         aria-label="Stock research sections"
-        className="rounded-2xl bg-white border border-black/[0.06] p-1.5 flex items-center gap-1 overflow-x-auto"
+        className="rounded-2xl bg-white border border-black/[0.06] p-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar"
       >
         {SCREENER_TABS.map((tab) => (
           <button
@@ -1548,7 +1548,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         <div className="space-y-6">
           <nav
             aria-label="Full report reading order"
-            className="rounded-2xl bg-white border border-black/[0.06] px-4 py-2.5 flex items-center gap-1.5 overflow-x-auto"
+            className="rounded-2xl bg-white border border-black/[0.06] px-4 py-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar"
           >
             {navSections.map((sec) => (
               <a

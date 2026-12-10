@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogOut, Menu, Plus, X } from 'lucide-react';
+import { ArrowRight, LogOut, Menu, Plus, X } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { AuthCardContent, AuthModal, InlineWorkspaceGate } from '@/components/AuthGatePanel';
+import ProductLandingIntro from '@/components/ProductLandingIntro';
 import ScrollStoryShowcase from '@/components/ScrollStoryShowcase';
 import { ImportReviewModal, LegalModal, LogTradeModal, TradeInspectorDrawer } from '@/components/TradeOverlays';
 import { AiAnalyzerView, AlertsView, JournalView, OverviewView, SettingsView } from '@/components/WorkspaceViews';
@@ -26,6 +27,13 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+const INTRO_LINKS = [
+  { id: 'why-pulse', label: 'Why Pulse' },
+  { id: 'nse-data', label: 'NSE Data' },
+  { id: 'ai-debate', label: 'AI Debate' },
+  { id: 'verdict', label: 'Verdict' },
+];
 
 const SHOWCASE_LINKS = [
   { id: 'story', label: 'Story' },
@@ -73,6 +81,7 @@ function PulseAppShell() {
   const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
 
   const hasToken = Boolean(getStoredToken());
+  const isIntroRoute = location.pathname === '/';
   const isWorkspaceRoute = location.pathname.startsWith('/workspace');
 
   // Session query
@@ -230,11 +239,30 @@ function PulseAppShell() {
     navigate('/');
   };
 
+  const handleIntroLink = (id) => {
+    setMobileMenuOpen(false);
+    if (location.pathname !== '/') {
+      navigate('/');
+      window.setTimeout(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
+      }, 60);
+    } else {
+      document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
+    }
+  };
+
   const handleShowcaseLink = (id) => {
     setMobileMenuOpen(false);
     if (id === 'workspace') {
       if (isAuthenticated) {
         navigate('/workspace/overview');
+      } else if (location.pathname !== '/home') {
+        navigate('/home');
+        window.setTimeout(() => {
+          document.getElementById('workspace-gate')?.scrollIntoView({
+            behavior: reducedMotion ? 'auto' : 'smooth',
+          });
+        }, 60);
       } else {
         document.getElementById('workspace-gate')?.scrollIntoView({
           behavior: reducedMotion ? 'auto' : 'smooth',
@@ -242,8 +270,8 @@ function PulseAppShell() {
       }
       return;
     }
-    if (location.pathname !== '/') {
-      navigate('/');
+    if (location.pathname !== '/home') {
+      navigate('/home');
       window.setTimeout(() => {
         document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
       }, 60);
@@ -283,13 +311,13 @@ function PulseAppShell() {
     }
   };
 
-  const navItems = isWorkspaceRoute ? WORKSPACE_LINKS : SHOWCASE_LINKS;
+  const navItems = isWorkspaceRoute ? WORKSPACE_LINKS : isIntroRoute ? INTRO_LINKS : SHOWCASE_LINKS;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f5f5f7] text-[#1d1d1f]">
       {/* TOP STICKY 3-ZONE FROSTED NAVBAR */}
       <header className="sticky top-0 z-40 border-b border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
-        <div className="mx-auto max-w-[1280px] h-14 px-6 lg:px-10 flex items-center justify-between gap-4">
+        <div className="mx-auto max-w-[1280px] h-14 px-4 sm:px-6 lg:px-10 flex items-center justify-between gap-2 sm:gap-4">
           {/* Left: sculpted wordmark */}
           <button
             type="button"
@@ -304,8 +332,8 @@ function PulseAppShell() {
             <BrandWordmark size="md" />
           </button>
 
-          {/* Center: 5 clean single-line text links */}
-          <nav className="hidden md:flex items-center gap-7" aria-label="Primary navigation">
+          {/* Center: clean single-line text links */}
+          <nav className="hidden md:flex items-center md:gap-4 lg:gap-7" aria-label="Primary navigation">
             {isWorkspaceRoute
               ? WORKSPACE_LINKS.map((item) => {
                   const active = location.pathname === item.path;
@@ -323,27 +351,51 @@ function PulseAppShell() {
                     </button>
                   );
                 })
-              : SHOWCASE_LINKS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleShowcaseLink(item.id)}
-                    className="text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    {item.label}
-                  </button>
-                ))}
+              : isIntroRoute
+                ? INTRO_LINKS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleIntroLink(item.id)}
+                      className="text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))
+                : SHOWCASE_LINKS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleShowcaseLink(item.id)}
+                      className="text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] whitespace-nowrap transition-colors cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
           </nav>
 
-          {/* Right: Auth / Workspace CTAs + Mobile Toggle */}
-          <div className="flex items-center gap-2.5">
-            {isAuthenticated ? (
+          {/* Right: Intro CTA or Auth / Workspace CTAs + Mobile Toggle */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            {isIntroRoute ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate('/home');
+                  window.scrollTo({ top: 0, behavior: 'auto' });
+                }}
+              >
+                Enter home
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            ) : isAuthenticated ? (
               <>
                 {!isWorkspaceRoute && (
                   <Button
                     variant="outline"
                     size="sm"
-                    className="hidden sm:inline-flex"
+                    className="hidden lg:inline-flex"
                     onClick={() => navigate('/workspace/overview')}
                   >
                     Workspace
@@ -387,7 +439,7 @@ function PulseAppShell() {
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label="Toggle navigation menu"
-              className="glass-btn md:hidden h-9 w-9 rounded-full bg-white/75 border border-black/10 text-[#1d1d1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-center cursor-pointer"
+              className="glass-btn md:hidden h-9 w-9 rounded-full bg-white/75 border border-black/10 text-[#1d1d1f] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] flex items-center justify-center shrink-0 cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -396,18 +448,36 @@ function PulseAppShell() {
 
         {/* Mobile Horizontal Scrollable Sub-Bar */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-black/[0.06] bg-[#fbfbfd]/95 px-6 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <div className="md:hidden border-t border-black/[0.06] bg-[#fbfbfd]/95 px-4 sm:px-6 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
             {navItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => (isWorkspaceRoute ? handleWorkspaceLink(item.path) : handleShowcaseLink(item.id))}
+                onClick={() =>
+                  isWorkspaceRoute
+                    ? handleWorkspaceLink(item.path)
+                    : isIntroRoute
+                      ? handleIntroLink(item.id)
+                      : handleShowcaseLink(item.id)
+                }
                 className="glass-btn h-8 px-3.5 rounded-full bg-white/80 border border-black/10 text-xs font-medium text-[#1d1d1f] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {item.label}
               </button>
             ))}
-            {isAuthenticated && (
+            {isAuthenticated && !isWorkspaceRoute && !isIntroRoute && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate('/workspace/overview');
+                }}
+                className="glass-btn h-8 px-3.5 rounded-full bg-[#0071e3]/10 border border-[#0071e3]/25 text-xs font-medium text-[#0071e3] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Workspace
+              </button>
+            )}
+            {isAuthenticated && !isIntroRoute && (
               <button
                 type="button"
                 onClick={handleLogout}
@@ -425,6 +495,24 @@ function PulseAppShell() {
         <Routes>
           <Route
             path="/"
+            element={
+              <ProductLandingIntro
+                selectedSymbol={selectedSymbol}
+                onSelectSymbol={setSelectedSymbol}
+                intradayPayload={intradayPayload}
+                intradayLoading={intradayLoading}
+                reducedMotion={reducedMotion}
+                onEnterHome={() => {
+                  setMobileMenuOpen(false);
+                  navigate('/home');
+                  window.scrollTo({ top: 0, behavior: 'auto' });
+                }}
+              />
+            }
+          />
+
+          <Route
+            path="/home"
             element={
               <ScrollStoryShowcase
                 selectedSymbol={selectedSymbol}
@@ -446,12 +534,12 @@ function PulseAppShell() {
                   !isAuthenticated ? (
                     <InlineWorkspaceGate onAuthenticated={handleAuthenticated} />
                   ) : (
-                    <section id="workspace-gate" className="bg-transparent pb-24">
-                      <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-                        <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                    <section id="workspace-gate" className="bg-transparent pb-16 sm:pb-24">
+                      <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10">
+                        <div className="rounded-3xl bg-white/95 backdrop-blur-md border border-black/[0.07] p-6 sm:p-8 lg:p-10 shadow-[0_4px_24px_rgba(15,23,42,0.06)] flex flex-col sm:flex-row sm:items-center justify-between gap-6">
                           <div>
                             <p className="text-xs font-semibold text-[#0071e3] uppercase">Signed in as {user.displayName}</p>
-                            <h2 className="mt-1 text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
+                            <h2 className="mt-1 text-xl sm:text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
                               Your intraday ledger is live.
                             </h2>
                             <p className="mt-1 text-sm text-[#6e6e73]">
@@ -479,8 +567,8 @@ function PulseAppShell() {
             path="/workspace/:tab"
             element={
               !isAuthenticated ? (
-                <div className="mx-auto max-w-md px-6 py-16">
-                  <div className="rounded-3xl bg-white p-7 shadow-[0_4px_24px_rgba(0,0,0,0.05)]">
+                <div className="mx-auto max-w-md px-4 sm:px-6 py-10 sm:py-16">
+                  <div className="rounded-3xl bg-white p-5 sm:p-7 shadow-[0_4px_24px_rgba(0,0,0,0.05)]">
                     <h1 className="text-xl font-semibold tracking-[-0.025em] text-[#1d1d1f] mb-1">
                       Sign in to pulse intraday
                     </h1>
@@ -516,7 +604,7 @@ function PulseAppShell() {
 
       {/* QUIET FOOTER */}
       <footer className="border-t border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
-        <div className="mx-auto max-w-[1280px] px-6 py-8 lg:px-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="mx-auto max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-3">
               <BrandWordmark size="sm" />
@@ -562,7 +650,7 @@ function PulseAppShell() {
               </span>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-5 text-xs text-[#6e6e73]">
+          <div className="flex flex-wrap items-center gap-3.5 sm:gap-5 text-xs text-[#6e6e73]">
             {['privacy', 'terms', 'cookies', 'support'].map((topic) => (
               <button
                 key={topic}
@@ -636,7 +724,7 @@ function WorkspaceRouteRouter({
   const compactRows = Boolean(user?.preferences?.compactRows);
 
   return (
-    <div className="mx-auto max-w-[1280px] px-6 py-8 lg:px-10 lg:py-10">
+    <div className="mx-auto max-w-[1280px] px-4 py-5 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
       {tab === 'journal' ? (
         <JournalView
           trades={trades}

@@ -1,707 +1,897 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowDown,
+  ArrowLeft,
   ArrowRight,
-  ArrowUp,
+  BellRing,
+  BookOpen,
   Check,
-  Scale,
+  GitCompare,
+  MessageSquare,
+  RotateCcw,
   ShieldCheck,
-  TrendingDown,
-  TrendingUp,
+  Sparkles,
 } from 'lucide-react';
-import EntryThreeCanvas from '@/components/EntryThreeCanvas';
 import { Button } from '@/components/ui/button';
-import { cn, formatIndex, formatSignedPct } from '@/lib/utils';
-import { PredictiveArcCanvas } from '@/shaders/neuform-isolated/NeuformCraftEffects';
+import {
+  INTRO_PAGES,
+  computePageTurnState,
+  computeScrollProgress,
+  getScrollTopForPage,
+} from '@/lib/introBookMath';
+import { cn } from '@/lib/utils';
 
-const INTRO_TICKERS = ['NIFTY 50', 'RELIANCE', 'TCS', 'INFY', 'HDFCBANK'];
+const EASE_OUT = [0.16, 1, 0.3, 1];
+const HEADER_OFFSET_PX = 56;
 
-const INTRO_CHAPTERS = [
+const ALERT_MODES = [
   {
-    id: 'why-pulse',
-    stageLabel: '2D NSE Intraday Graph',
-    progress: 0.04,
+    id: 'target',
+    label: 'Upside Target',
+    accentClass: 'text-[#30d158]',
+    borderClass: 'border-[#30d158]/40 bg-[#30d158]/[0.08]',
+    symbol: 'INFY',
+    condition: 'Alert when price crosses >= ₹1,620',
+    why: 'Reminds you the moment a breakout level arrives—no need to watch charts every minute.',
   },
   {
-    id: 'nse-data',
-    stageLabel: '01 · Verified NSE Stats',
-    progress: 0.34,
-  },
-  {
-    id: 'ai-debate',
-    stageLabel: '02 · Bull vs. Bear Zones',
-    progress: 0.66,
-  },
-  {
-    id: 'verdict',
-    stageLabel: '03 · Clear Buy, Hold, or Sell',
-    progress: 0.94,
+    id: 'stop',
+    label: 'Safety Stop',
+    accentClass: 'text-[#ff453a]',
+    borderClass: 'border-[#ff453a]/40 bg-[#ff453a]/[0.08]',
+    symbol: 'TCS',
+    condition: 'Alert when price drops <= ₹3,840',
+    why: 'Warns early if your trade safety floor breaks so one small mistake never grows large.',
   },
 ];
 
-function formatCompactVolume(vol) {
-  const n = Number(vol);
-  if (!Number.isFinite(n) || n <= 0) return '—';
-  if (n >= 1e7) return `${(n / 1e7).toFixed(2)} Cr`;
-  if (n >= 1e5) return `${(n / 1e5).toFixed(2)} L`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)} K`;
-  return String(Math.round(n));
+const DEBATE_ROLES = [
+  {
+    id: 'bull',
+    label: 'Bull Analyst',
+    accentClass: 'text-[#30d158]',
+    borderClass: 'border-[#30d158]',
+    headline: 'Builds the upside case',
+    summary: 'Checks price momentum, steady buyer volume, and support strength.',
+    example: '“Price held above its 20-day baseline with rising NSE delivery volume.”',
+  },
+  {
+    id: 'bear',
+    label: 'Bear Analyst',
+    accentClass: 'text-[#ff453a]',
+    borderClass: 'border-[#ff453a]',
+    headline: 'Challenges every flaw',
+    summary: 'Flags weak liquidity, stretched valuation, and missing filings.',
+    example: '“Margins narrowed last quarter—keep position sizing conservative.”',
+  },
+  {
+    id: 'judge',
+    label: 'Neutral Judge',
+    accentClass: 'text-[#60a5fa]',
+    borderClass: 'border-[#60a5fa]',
+    headline: 'Weighs both sides fairly',
+    summary: 'Turns Gemini & NVIDIA debate points into one calm, factual summary.',
+    example: '“Wait for a firm close above support with a defined stop floor.”',
+  },
+];
+
+const VERDICT_OPTIONS = [
+  {
+    id: 'BUY',
+    label: 'Buy',
+    toneClass: 'text-[#30d158]',
+    borderClass: 'border-[#30d158]',
+    activeBg: 'bg-[#30d158]/[0.12]',
+    summary: 'Verified numbers and reward clearly favor a measured entry.',
+    guidance: 'Shows entry zone, safety stop floor, and suggested paper-trade size.',
+  },
+  {
+    id: 'HOLD',
+    label: 'Hold',
+    toneClass: 'text-[#f59e0b]',
+    borderClass: 'border-[#f59e0b]',
+    activeBg: 'bg-[#f59e0b]/[0.12]',
+    summary: 'Signals are mixed. Staying patient protects your capital.',
+    guidance: 'Names the exact price level or result filing to wait for before acting.',
+  },
+  {
+    id: 'SELL',
+    label: 'Sell / Avoid',
+    toneClass: 'text-[#ff453a]',
+    borderClass: 'border-[#ff453a]',
+    activeBg: 'bg-[#ff453a]/[0.12]',
+    summary: 'Downside risk outweighs potential reward right now.',
+    guidance: 'Highlights broken support or weak fundamentals so you step aside calmly.',
+  },
+];
+
+const COMPARE_PAIRS = [
+  {
+    id: 'it',
+    label: 'TCS vs INFY',
+    left: { symbol: 'TCS', pe: '29.4x', roe: '51.2%', risk: 'Low-Moderate', note: 'Steady margins & cash flow' },
+    right: { symbol: 'INFY', pe: '26.8x', roe: '31.8%', risk: 'Moderate', note: 'Faster recent price bounce' },
+  },
+  {
+    id: 'heavy',
+    label: 'RELIANCE vs HDFCBANK',
+    left: { symbol: 'RELIANCE', pe: '27.1x', roe: '9.8%', risk: 'Moderate', note: 'Broad multi-sector scale' },
+    right: { symbol: 'HDFCBANK', pe: '18.9x', roe: '16.4%', risk: 'Low-Moderate', note: 'Discounted bank valuation' },
+  },
+];
+
+const RISK_CAPITAL_PRESETS = [50000, 100000, 250000];
+
+const PAGE_ICONS = [
+  Sparkles,
+  BookOpen,
+  BellRing,
+  MessageSquare,
+  Check,
+  GitCompare,
+  ShieldCheck,
+  ArrowRight,
+];
+
+function formatInr(value) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(value);
 }
 
 export default function ProductLandingIntro({
-  selectedSymbol = 'NIFTY 50',
-  onSelectSymbol,
-  intradayPayload,
-  intradayLoading = false,
   reducedMotion = false,
   onEnterHome,
 }) {
-  const storyRef = useRef(null);
-  const targetProgressRef = useRef(0.04);
-  const hasUserScrolledRef = useRef(false);
-  const autoAdvanceTimerRef = useRef(null);
+  const trackRef = useRef(null);
+  const navRef = useRef(null);
+  const tabRefs = useRef([]);
   const navigatedRef = useRef(false);
 
-  const [activeChapter, setActiveChapter] = useState(0);
-  const [pageProgress, setPageProgress] = useState(0);
-  const [isEnteringHome, setIsEnteringHome] = useState(false);
-  const [cursorInfo, setCursorInfo] = useState(null);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [alertMode, setAlertMode] = useState('target');
+  const [selectedRole, setSelectedRole] = useState('bull');
+  const [selectedVerdict, setSelectedVerdict] = useState('BUY');
+  const [comparePairId, setComparePairId] = useState('it');
+  const [paperCapital, setPaperCapital] = useState(100000);
 
-  const quote = intradayPayload?.quote;
-  const intraday = intradayPayload?.intraday;
+  const pageState = useMemo(
+    () => computePageTurnState(scrollProgress, INTRO_PAGES.length, reducedMotion),
+    [scrollProgress, reducedMotion],
+  );
+  const activePage = pageState.activeIndex;
 
-  useEffect(() => {
-    setCursorInfo(null);
-  }, [selectedSymbol]);
-
-  const triggerHomeEntry = () => {
+  const triggerHomeEntry = useCallback(() => {
     if (navigatedRef.current) return;
     navigatedRef.current = true;
-    window.clearTimeout(autoAdvanceTimerRef.current);
     onEnterHome?.();
-  };
+  }, [onEnterHome]);
+
+  const jumpToPage = useCallback(
+    (targetIdx) => {
+      const clamped = Math.max(0, Math.min(INTRO_PAGES.length - 1, targetIdx));
+      const el = trackRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const stageHeight = Math.max(320, window.innerHeight - HEADER_OFFSET_PX);
+      const docTopRelativeToSticky = rect.top + window.scrollY - HEADER_OFFSET_PX;
+      const targetTop = getScrollTopForPage(
+        docTopRelativeToSticky,
+        rect.height,
+        stageHeight,
+        clamped,
+        INTRO_PAGES.length,
+      );
+      window.scrollTo({
+        top: targetTop,
+        behavior: reducedMotion ? 'auto' : 'smooth',
+      });
+    },
+    [reducedMotion],
+  );
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
     navigatedRef.current = false;
-    hasUserScrolledRef.current = false;
 
     let rafId = null;
 
-    const handleFrame = () => {
+    const updateProgress = () => {
       rafId = null;
-      const doc = document.documentElement;
-      const scrollY = window.scrollY || doc.scrollTop || 0;
-      const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
-      const totalRatio = Math.min(1, Math.max(0, scrollY / maxScroll));
-
-      if (scrollY > 40) {
-        hasUserScrolledRef.current = true;
-      }
-
-      setPageProgress(totalRatio);
-
-      if (storyRef.current) {
-        const rect = storyRef.current.getBoundingClientRect();
-        const storySpan = Math.max(1, rect.height - window.innerHeight * 0.72);
-        const storyRaw = Math.min(1, Math.max(0, (-rect.top + window.innerHeight * 0.12) / storySpan));
-        targetProgressRef.current = storyRaw;
-      } else {
-        targetProgressRef.current = totalRatio;
-      }
-
-      const nextChapter =
-        totalRatio < 0.2 ? 0 : totalRatio < 0.46 ? 1 : totalRatio < 0.74 ? 2 : 3;
-      setActiveChapter(nextChapter);
-
-      const bottomGap = doc.scrollHeight - (scrollY + window.innerHeight);
-      const reachedEnd = hasUserScrolledRef.current && (totalRatio >= 0.96 || bottomGap <= 48);
-
-      if (reachedEnd && !navigatedRef.current) {
-        setIsEnteringHome(true);
-        if (!autoAdvanceTimerRef.current) {
-          const settleMs = reducedMotion ? 120 : 520;
-          autoAdvanceTimerRef.current = window.setTimeout(() => {
-            triggerHomeEntry();
-          }, settleMs);
-        }
-      } else if (totalRatio < 0.9 && bottomGap > 140) {
-        setIsEnteringHome(false);
-        if (autoAdvanceTimerRef.current) {
-          window.clearTimeout(autoAdvanceTimerRef.current);
-          autoAdvanceTimerRef.current = null;
-        }
-      }
+      const el = trackRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const stageHeight = Math.max(320, window.innerHeight - HEADER_OFFSET_PX);
+      const next = computeScrollProgress(rect.top - HEADER_OFFSET_PX, rect.height, stageHeight);
+      setScrollProgress(next);
     };
 
     const onScrollOrResize = () => {
       if (rafId === null) {
-        rafId = window.requestAnimationFrame(handleFrame);
+        rafId = window.requestAnimationFrame(updateProgress);
       }
     };
 
-    handleFrame();
+    updateProgress();
     window.addEventListener('scroll', onScrollOrResize, { passive: true });
     window.addEventListener('resize', onScrollOrResize, { passive: true });
 
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
-      window.clearTimeout(autoAdvanceTimerRef.current);
       window.removeEventListener('scroll', onScrollOrResize);
       window.removeEventListener('resize', onScrollOrResize);
     };
-  }, [reducedMotion]);
+  }, []);
 
-  const jumpToSection = (id) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    hasUserScrolledRef.current = true;
-    el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
-  };
-
-  const scrollBackToTop = () => {
-    window.clearTimeout(autoAdvanceTimerRef.current);
-    autoAdvanceTimerRef.current = null;
-    setIsEnteringHome(false);
-    window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-  };
-
-  const liveStats = useMemo(() => {
-    const prevClose = Number(intraday?.previousClose ?? quote?.previousClose ?? 0);
-    const activePrice = Number(cursorInfo?.bar?.close ?? intraday?.lastPrice ?? quote?.lastPrice ?? 0);
-    const changePct =
-      prevClose > 0 && activePrice > 0
-        ? ((activePrice - prevClose) / prevClose) * 100
-        : Number(intraday?.changePct ?? quote?.changePct ?? 0);
-
-    const open = Number(intraday?.open ?? quote?.open ?? prevClose);
-    const high = Number(intraday?.high ?? quote?.high ?? activePrice);
-    const low = Number(intraday?.low ?? quote?.low ?? activePrice);
-    const bars = Array.isArray(intraday?.bars) ? intraday.bars : [];
-    const totalVol = quote?.volume || bars.reduce((acc, b) => acc + Number(b.volume || 0), 0);
-
-    return {
-      price: activePrice,
-      prevClose,
-      open,
-      high,
-      low,
-      changePct,
-      isUp: changePct >= 0,
-      timeLabel: cursorInfo?.bar?.time || '15:30',
-      volumeLabel: formatCompactVolume(totalVol),
-      feedLabel: quote?.freshness === 'live' ? 'NSE Live' : quote?.symbol ? 'NSE Feed' : 'NSE Session',
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const tag = event.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        jumpToPage(activePage + 1);
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        jumpToPage(activePage - 1);
+      }
     };
-  }, [cursorInfo, intraday, quote]);
 
-  const ringRadius = 26;
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activePage, jumpToPage]);
+
+  useEffect(() => {
+    const navEl = navRef.current;
+    const tabEl = tabRefs.current[activePage];
+    if (!navEl || !tabEl) return;
+    const targetLeft = tabEl.offsetLeft - navEl.clientWidth / 2 + tabEl.clientWidth / 2;
+    navEl.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: reducedMotion ? 'auto' : 'smooth',
+    });
+  }, [activePage, reducedMotion]);
+
+  const activeAlertObj = ALERT_MODES.find((item) => item.id === alertMode) || ALERT_MODES[0];
+  const activeRoleObj = DEBATE_ROLES.find((item) => item.id === selectedRole) || DEBATE_ROLES[0];
+  const activeVerdictObj = VERDICT_OPTIONS.find((item) => item.id === selectedVerdict) || VERDICT_OPTIONS[0];
+  const activeCompareObj = COMPARE_PAIRS.find((item) => item.id === comparePairId) || COMPARE_PAIRS[0];
+
+  const maxRiskAmount = Math.round(paperCapital * 0.01);
+  const exampleRiskPerShare = 50;
+  const maxSuggestedShares = Math.floor(maxRiskAmount / exampleRiskPerShare);
+
+  const ringRadius = 24;
   const ringCircumference = 2 * Math.PI * ringRadius;
-  const clampedPct = Math.round(pageProgress * 100);
-  const ringOffset = ringCircumference * (1 - Math.min(1, Math.max(0, pageProgress)));
+  const clampedPct = Math.round(pageState.progress * 100);
+  const ringOffset = ringCircumference * (1 - pageState.progress);
 
-  const floatProps = (delay = 0, distance = 6, duration = 5.2) =>
-    reducedMotion
-      ? {}
-      : {
-          animate: { y: [0, -distance, 0] },
-          transition: {
-            duration,
-            delay,
-            repeat: Infinity,
-            ease: 'easeInOut',
-          },
-        };
+  const renderPageContent = (pageIdx) => {
+    switch (pageIdx) {
+      case 0:
+        return (
+          <div className="flex flex-col justify-between gap-5 sm:gap-7">
+            <div>
+              <p className="text-xs sm:text-sm font-semibold text-[#60a5fa] tracking-tight">
+                Pulse Intraday · Clear Beginner Guide
+              </p>
+              <h1 className="font-brand mt-2.5 text-balance text-[clamp(1.75rem,4.2vw,3.35rem)] font-bold tracking-[-0.02em] leading-[1.08] text-white">
+                Learn Indian stocks step by step, in plain English.
+              </h1>
+              <p className="mt-3.5 max-w-2xl text-sm sm:text-base lg:text-[17px] leading-[1.62] text-[#a1a1aa]">
+                No intimidating price charts on arrival. Scroll down to flip horizontally through all six tools inside Pulse Intraday—and see how each one helps beginners trade calmly.
+              </p>
+            </div>
 
-  return (
-    <div
-      className={cn(
-        'relative bg-white text-[#0f172a] transition-opacity duration-500',
-        isEnteringHome ? 'opacity-90' : 'opacity-100'
-      )}
-    >
-      {/* THREEUI HALFTONE FLOW BACKGROUND (WHITE CANVAS + BLACK HALFTONE DOTS, LANDING VIEW ONLY) */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0">
-        <div className="shader-frame">
-          <PredictiveArcCanvas
-            variant="halftone-flow"
-            mode="light"
-            hue={0}
-            saturation={1.00}
-            brightness={1.00}
-          />
-        </div>
-      </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+              {INTRO_PAGES.slice(1, 7).map((item, idx) => {
+                const FeatureIcon = PAGE_ICONS[idx + 1];
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => jumpToPage(idx + 1)}
+                    className="group text-left rounded-2xl border border-white/[0.10] bg-white/[0.03] hover:bg-white/[0.07] hover:border-white/[0.22] px-3.5 py-3 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-[#60a5fa] tabular-nums">
+                        0{idx + 1}
+                      </span>
+                      <FeatureIcon className="w-3.5 h-3.5 text-[#a1a1aa] group-hover:text-white transition-colors" />
+                    </div>
+                    <p className="mt-1.5 text-xs sm:text-sm font-semibold text-white">
+                      {item.shortLabel.replace(/^\d+\s/, '')}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
 
-      {/* MAIN SCROLLYTELLING CONTAINER */}
-      <div ref={storyRef} className="relative z-10 mx-auto max-w-[1280px] px-6 lg:px-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 lg:gap-12 items-start">
-          {/* STICKY RIGHT: 2D BLACK NSE GRAPH & REAL NSE STATS (PRESERVED) */}
-          <div className="order-1 lg:order-2 lg:col-span-6 pt-6 lg:pt-0 lg:sticky lg:top-20 z-10">
-            <div className="rounded-[24px] border border-black/[0.14] bg-[#09090b] shadow-[0_24px_64px_-16px_rgba(15,23,42,0.22)] overflow-hidden">
-              {/* Top Ticker Switcher + Live NSE Quote Strip */}
-              <div className="px-5 pt-4 pb-3 border-b border-white/[0.08] bg-[#0f1014]">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Select NSE stock">
-                    {INTRO_TICKERS.map((ticker) => {
-                      const active = selectedSymbol === ticker;
-                      return (
-                        <button
-                          key={ticker}
-                          type="button"
-                          onClick={() => onSelectSymbol?.(ticker)}
-                          className={cn(
-                            'h-7 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums',
-                            active
-                              ? 'bg-white text-[#09090b]'
-                              : 'bg-white/[0.06] text-[#a1a1aa] hover:bg-white/[0.12] hover:text-white'
-                          )}
-                        >
-                          {ticker}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <span className="text-[11px] font-medium text-[#8e8e93] tabular-nums">
-                    {liveStats.feedLabel} · {liveStats.timeLabel} IST
-                  </span>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Button variant="light" size="lg" onClick={() => jumpToPage(1)}>
+                Start 6-feature tour
+                <ArrowRight className="w-4 h-4" />
+              </Button>
+              <button
+                type="button"
+                onClick={triggerHomeEntry}
+                className="h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-semibold text-white bg-white/[0.07] border border-white/[0.16] hover:bg-white/[0.14] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Skip to live workspace
+              </button>
+            </div>
+          </div>
+        );
+
+      case 1:
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+            <div className="lg:col-span-7">
+              <p className="text-xs sm:text-sm font-semibold text-[#60a5fa] tabular-nums">
+                01 / 06 · Trade Journal
+              </p>
+              <h2 className="font-brand mt-2 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-white">
+                Log paper or real NSE trades in seconds.
+              </h2>
+              <p className="mt-3 text-sm sm:text-base leading-[1.65] text-[#a1a1aa]">
+                Stop scattering notes across spreadsheets and screenshots. Record why you entered, your target, and your safety exit—Pulse calculates P&amp;L and win rate automatically.
+              </p>
+              <ul className="mt-5 space-y-2.5 text-xs sm:text-sm text-[#e4e4e7]">
+                <li className="flex items-center gap-2.5">
+                  <Check className="w-4 h-4 text-[#30d158] shrink-0" />
+                  Automatic profit, loss, and win-rate tally on closed trades
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <Check className="w-4 h-4 text-[#30d158] shrink-0" />
+                  Practice safely with Paper Mode before using real capital
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <Check className="w-4 h-4 text-[#30d158] shrink-0" />
+                  One-click CSV and JSON backup anytime
+                </li>
+              </ul>
+            </div>
+
+            <div className="lg:col-span-5 rounded-2xl border border-white/[0.10] bg-[#09090b] p-4 sm:p-5 tabular-nums">
+              <div className="flex items-center justify-between text-xs text-[#a1a1aa] pb-3 border-b border-white/[0.08]">
+                <span className="font-semibold text-white">RELIANCE · Paper Entry</span>
+                <span className="text-[#30d158] font-semibold">+₹2,200 P&amp;L</span>
+              </div>
+              <div className="mt-3.5 grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span className="text-[#71717a] block">Entry Price</span>
+                  <span className="text-white font-semibold mt-0.5 block">₹2,940</span>
                 </div>
+                <div>
+                  <span className="text-[#71717a] block">Exit / Target</span>
+                  <span className="text-[#30d158] font-semibold mt-0.5 block">₹3,050</span>
+                </div>
+                <div>
+                  <span className="text-[#71717a] block">Safety Stop</span>
+                  <span className="text-[#ff453a] font-semibold mt-0.5 block">₹2,885</span>
+                </div>
+                <div>
+                  <span className="text-[#71717a] block">Quantity</span>
+                  <span className="text-white font-semibold mt-0.5 block">20 shares</span>
+                </div>
+              </div>
+              <p className="mt-4 pt-3 border-t border-white/[0.08] text-xs text-[#a1a1aa]">
+                Note: “Held steady above morning support with rising volume.”
+              </p>
+            </div>
+          </div>
+        );
 
-                <div className="flex items-baseline justify-between gap-4 tabular-nums">
-                  <div className="flex items-baseline gap-2.5">
-                    <span className="text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.03em] text-white">
-                      {intradayLoading && !liveStats.price ? 'Loading…' : formatIndex(liveStats.price)}
-                    </span>
-                    <span
+      case 2:
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+            <div className="lg:col-span-7">
+              <p className="text-xs sm:text-sm font-semibold text-[#60a5fa] tabular-nums">
+                02 / 06 · Live NSE Price Alerts
+              </p>
+              <h2 className="font-brand mt-2 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-white">
+                Set watchpoints instead of staring at screens.
+              </h2>
+              <p className="mt-3 text-sm sm:text-base leading-[1.65] text-[#a1a1aa]">
+                Choose a price ceiling for upside entries or a protective floor for downside exits. Pulse monitors NSE quotes and highlights triggered alerts the moment levels hit.
+              </p>
+
+              <div className="mt-5 flex flex-wrap gap-2">
+                {ALERT_MODES.map((item) => {
+                  const active = alertMode === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setAlertMode(item.id)}
                       className={cn(
-                        'inline-flex items-center gap-1 text-xs sm:text-sm font-semibold',
-                        liveStats.isUp ? 'text-[#30d158]' : 'text-[#ff453a]'
+                        'h-9 px-4 rounded-xl text-xs font-semibold border transition-colors cursor-pointer',
+                        active
+                          ? 'bg-white text-[#09090b] border-white'
+                          : 'bg-white/[0.04] text-[#d4d4d8] border-white/[0.12] hover:bg-white/[0.09]',
                       )}
                     >
-                      {liveStats.isUp ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
-                      {formatSignedPct(liveStats.changePct)}
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeAlertObj.id}
+                  initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reducedMotion ? undefined : { opacity: 0, y: -4 }}
+                  transition={{ duration: 0.18, ease: EASE_OUT }}
+                  className={cn('rounded-2xl border p-4 sm:p-5', activeAlertObj.borderClass)}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-white">{activeAlertObj.symbol}</span>
+                    <span className={cn('text-xs font-semibold', activeAlertObj.accentClass)}>
+                      {activeAlertObj.label}
                     </span>
                   </div>
+                  <p className="mt-2.5 text-sm font-semibold text-white tabular-nums">
+                    {activeAlertObj.condition}
+                  </p>
+                  <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[#d4d4d8]">
+                    {activeAlertObj.why}
+                  </p>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+        );
 
-                  <span className="text-xs font-medium text-[#2997ff] truncate">
-                    {INTRO_CHAPTERS[activeChapter]?.stageLabel}
-                  </span>
-                </div>
+      case 3:
+        return (
+          <div>
+            <p className="text-xs sm:text-sm font-semibold text-[#60a5fa] tabular-nums">
+              03 / 06 · Multi-AI Debate
+            </p>
+            <h2 className="font-brand mt-2 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-white">
+              Two AIs argue. One neutral judge decides.
+            </h2>
+            <p className="mt-2.5 max-w-2xl text-sm sm:text-base leading-[1.6] text-[#a1a1aa]">
+              Before you trust any stock tip, Gemini and NVIDIA models debate the upside and hidden risks using verified NSE figures. Tap a role to preview:
+            </p>
+
+            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {DEBATE_ROLES.map((role) => {
+                const active = selectedRole === role.id;
+                return (
+                  <button
+                    key={role.id}
+                    type="button"
+                    onClick={() => setSelectedRole(role.id)}
+                    className={cn(
+                      'text-left p-3.5 rounded-2xl border-t-2 transition-colors cursor-pointer border border-white/[0.08]',
+                      role.borderClass,
+                      active ? 'bg-white/[0.09]' : 'bg-white/[0.02] hover:bg-white/[0.05]',
+                    )}
+                  >
+                    <p className={cn('text-xs font-bold', role.accentClass)}>{role.label}</p>
+                    <p className="mt-1 text-sm font-semibold text-white">{role.headline}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-[#a1a1aa]">{role.summary}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeRoleObj.id}
+                initial={reducedMotion ? false : { opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reducedMotion ? undefined : { opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: EASE_OUT }}
+                className="mt-4 rounded-xl border border-white/[0.08] bg-[#09090b] px-4 py-3 text-xs sm:text-sm text-[#e4e4e7]"
+              >
+                <span className={cn('font-semibold mr-1.5', activeRoleObj.accentClass)}>
+                  {activeRoleObj.label}:
+                </span>
+                {activeRoleObj.example}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        );
+
+      case 4:
+        return (
+          <div>
+            <p className="text-xs sm:text-sm font-semibold text-[#60a5fa] tabular-nums">
+              04 / 06 · Clear Verdict
+            </p>
+            <h2 className="font-brand mt-2 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-white">
+              One simple call: Buy, Hold, or Sell.
+            </h2>
+            <p className="mt-2.5 max-w-2xl text-sm sm:text-base leading-[1.6] text-[#a1a1aa]">
+              Verified NSE data first—if proof is missing, Pulse stops rather than guessing. Select a verdict below to see what every report includes:
+            </p>
+
+            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {VERDICT_OPTIONS.map((v) => {
+                const active = selectedVerdict === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => setSelectedVerdict(v.id)}
+                    className={cn(
+                      'text-left p-3.5 rounded-2xl border-t-2 border border-white/[0.08] transition-colors cursor-pointer',
+                      v.borderClass,
+                      active ? v.activeBg : 'bg-white/[0.02] hover:bg-white/[0.05]',
+                    )}
+                  >
+                    <span className={cn('text-base sm:text-lg font-bold', v.toneClass)}>
+                      {v.label}
+                    </span>
+                    <p className="mt-1 text-xs leading-relaxed text-[#a1a1aa]">{v.summary}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeVerdictObj.id}
+                initial={reducedMotion ? false : { opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reducedMotion ? undefined : { opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: EASE_OUT }}
+                className="mt-4 rounded-xl border border-white/[0.08] bg-[#09090b] px-4 py-3 text-xs sm:text-sm text-[#e4e4e7]"
+              >
+                <span className={cn('font-semibold mr-1.5', activeVerdictObj.toneClass)}>
+                  What “{activeVerdictObj.label}” includes:
+                </span>
+                {activeVerdictObj.guidance}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        );
+
+      case 5:
+        return (
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs sm:text-sm font-semibold text-[#60a5fa] tabular-nums">
+                  05 / 06 · Stock Compare
+                </p>
+                <h2 className="font-brand mt-1.5 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-white">
+                  Compare two NSE stocks side by side.
+                </h2>
               </div>
-
-              {/* Center 2D Orthographic Three.js Graph on Pure #09090b Black */}
-              <div className="h-[235px] sm:h-[290px] lg:h-[330px] w-full bg-[#09090b]">
-                <EntryThreeCanvas
-                  targetProgressRef={targetProgressRef}
-                  intradayData={intraday}
-                  selectedSymbol={selectedSymbol}
-                  reducedMotion={reducedMotion}
-                  onCursorUpdate={setCursorInfo}
-                />
+              <div className="flex items-center gap-2">
+                {COMPARE_PAIRS.map((pair) => (
+                  <button
+                    key={pair.id}
+                    type="button"
+                    onClick={() => setComparePairId(pair.id)}
+                    className={cn(
+                      'h-8 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer',
+                      comparePairId === pair.id
+                        ? 'bg-white text-[#09090b] border-white'
+                        : 'bg-white/[0.04] text-[#d4d4d8] border-white/[0.12] hover:bg-white/[0.08]',
+                    )}
+                  >
+                    {pair.label}
+                  </button>
+                ))}
               </div>
+            </div>
 
-              {/* Clean 2D Time Axis Strip */}
-              <div className="px-5 py-1.5 border-t border-white/[0.06] bg-[#09090b] flex items-center justify-between text-[10px] font-medium text-[#71717a] tabular-nums">
-                <span>09:15 IST</span>
-                <span>10:45</span>
-                <span>12:20</span>
-                <span>13:55</span>
-                <span>15:30 IST</span>
-              </div>
+            <p className="mt-2.5 max-w-2xl text-sm sm:text-base leading-[1.6] text-[#a1a1aa]">
+              Look at valuation (P/E), capital efficiency (ROE), and relative risk in one clean glance before picking the stronger company.
+            </p>
 
-              {/* Bottom Real NSE Stats Strip */}
-              <div className="px-5 py-3.5 border-t border-white/[0.08] bg-[#0f1014] grid grid-cols-4 gap-3 tabular-nums">
-                <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-[#71717a]">Open</span>
-                  <span className="mt-0.5 block text-xs sm:text-sm font-semibold text-white">
-                    {liveStats.open > 0 ? formatIndex(liveStats.open) : '—'}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-[#71717a]">Prev Close</span>
-                  <span className="mt-0.5 block text-xs sm:text-sm font-semibold text-white">
-                    {liveStats.prevClose > 0 ? formatIndex(liveStats.prevClose) : '—'}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-[#71717a]">Day High / Low</span>
-                  <span className="mt-0.5 block text-xs sm:text-sm font-semibold text-white truncate">
-                    {liveStats.high > 0 ? `${formatIndex(liveStats.high)} / ${formatIndex(liveStats.low)}` : '—'}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-[#71717a]">Session Vol</span>
-                  <span className="mt-0.5 block text-xs sm:text-sm font-semibold text-white">
-                    {liveStats.volumeLabel}
-                  </span>
-                </div>
-              </div>
-
-              {/* Smooth scroll progress bar */}
-              <div className="h-1 w-full bg-white/[0.06] overflow-hidden">
+            <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 tabular-nums">
+              {[activeCompareObj.left, activeCompareObj.right].map((stock) => (
                 <div
-                  className="h-full w-full origin-left bg-[#2997ff] transition-transform duration-150 ease-out"
-                  style={{ transform: `scaleX(${Math.max(0.04, pageProgress)})` }}
-                />
+                  key={stock.symbol}
+                  className="rounded-2xl border border-white/[0.10] bg-[#09090b] p-4"
+                >
+                  <div className="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
+                    <span className="text-sm font-bold text-white">{stock.symbol}</span>
+                    <span className="text-xs font-medium text-[#60a5fa]">{stock.risk}</span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <span className="text-[#71717a] block">P/E Ratio</span>
+                      <span className="text-white font-semibold mt-0.5 block">{stock.pe}</span>
+                    </div>
+                    <div>
+                      <span className="text-[#71717a] block">ROE</span>
+                      <span className="text-[#30d158] font-semibold mt-0.5 block">{stock.roe}</span>
+                    </div>
+                  </div>
+                  <p className="mt-3 text-xs text-[#a1a1aa]">{stock.note}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+
+      case 6:
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+            <div className="lg:col-span-7">
+              <p className="text-xs sm:text-sm font-semibold text-[#60a5fa] tabular-nums">
+                06 / 06 · Risk Sizing &amp; Paper Practice
+              </p>
+              <h2 className="font-brand mt-2 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-white">
+                Cap your downside before risking a single rupee.
+              </h2>
+              <p className="mt-3 text-sm sm:text-base leading-[1.65] text-[#a1a1aa]">
+                Disciplined traders decide their maximum acceptable loss first (typically 1% of capital), then calculate how many shares fit inside that safety limit.
+              </p>
+
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                <span className="text-xs text-[#a1a1aa] mr-1">Sample paper capital:</span>
+                {RISK_CAPITAL_PRESETS.map((amount) => (
+                  <button
+                    key={amount}
+                    type="button"
+                    onClick={() => setPaperCapital(amount)}
+                    className={cn(
+                      'h-8 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer tabular-nums',
+                      paperCapital === amount
+                        ? 'bg-white text-[#09090b] border-white'
+                        : 'bg-white/[0.04] text-[#d4d4d8] border-white/[0.12] hover:bg-white/[0.08]',
+                    )}
+                  >
+                    {formatInr(amount)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 rounded-2xl border border-white/[0.10] bg-[#09090b] p-4 sm:p-5 tabular-nums">
+              <p className="text-xs font-semibold text-[#60a5fa]">1% Safety Cap Preview</p>
+              <div className="mt-3.5 space-y-3 text-xs sm:text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#a1a1aa]">Paper Capital</span>
+                  <span className="font-semibold text-white">{formatInr(paperCapital)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#a1a1aa]">Max Loss Allowed (1%)</span>
+                  <span className="font-semibold text-[#ff453a]">{formatInr(maxRiskAmount)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#a1a1aa]">Stop Distance / Share</span>
+                  <span className="font-semibold text-white">₹{exampleRiskPerShare}</span>
+                </div>
+                <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between">
+                  <span className="font-semibold text-white">Safe Position Size</span>
+                  <span className="font-bold text-[#30d158]">{maxSuggestedShares} shares</span>
+                </div>
               </div>
             </div>
           </div>
+        );
 
-          {/* LEFT EDITORIAL PITCH CHAPTERS — FLOATING DIRECTLY ON WHITE + BLACK HALFTONE BACKGROUND (ZERO TEXT CARDS) */}
-          <div className="order-2 lg:order-1 lg:col-span-6">
-            {/* HERO BEAT */}
-            <section
-              id="why-pulse"
-              className="py-10 sm:py-14 lg:min-h-[84vh] flex flex-col justify-center"
-            >
-              <motion.div
-                initial={reducedMotion ? false : { opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+      case 7:
+      default:
+        return (
+          <div className="text-center flex flex-col items-center py-2 sm:py-4">
+            <div className="relative w-16 h-16 flex items-center justify-center mb-4">
+              <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
+                <circle
+                  cx="32"
+                  cy="32"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeWidth="4"
+                />
+                <circle
+                  cx="32"
+                  cy="32"
+                  r={ringRadius}
+                  fill="none"
+                  stroke={activePage === INTRO_PAGES.length - 1 ? '#30d158' : '#0071e3'}
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                  className="transition-[stroke-dashoffset,stroke] duration-150"
+                />
+              </svg>
+              <span className="absolute text-xs font-semibold tabular-nums text-white">
+                {activePage === INTRO_PAGES.length - 1 ? (
+                  <Check className="w-5 h-5 text-[#30d158]" />
+                ) : (
+                  `${clampedPct}%`
+                )}
+              </span>
+            </div>
+
+            <p className="text-xs sm:text-sm font-semibold text-[#30d158]">
+              All 6 Features Covered
+            </p>
+            <h2 className="font-brand mt-2 text-balance text-[clamp(1.65rem,3.6vw,2.75rem)] font-bold tracking-[-0.02em] text-white">
+              Ready to explore the live NSE workspace?
+            </h2>
+            <p className="mt-3 max-w-lg text-sm sm:text-base leading-relaxed text-[#a1a1aa]">
+              Step inside Pulse Intraday to test live NSE quotes, log your first paper trade, and run a real Bull vs. Bear AI debate.
+            </p>
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3.5">
+              <Button variant="light" size="lg" onClick={triggerHomeEntry}>
+                Enter Pulse Intraday
+                <ArrowRight className="w-4 h-4" />
+              </Button>
+
+              <button
+                type="button"
+                onClick={() => jumpToPage(0)}
+                className="h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-semibold text-white bg-white/[0.07] border border-white/[0.16] hover:bg-white/[0.14] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <motion.p
-                  {...floatProps(0, 4, 5)}
-                  className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase"
-                >
-                  Pulse Intraday · NSE Clarity
-                </motion.p>
-
-                <motion.h1
-                  {...floatProps(0.15, 6, 5.6)}
-                  className="mt-4 text-balance text-[clamp(2.45rem,5.1vw,4.15rem)] font-semibold tracking-[-0.045em] leading-[1.03] text-[#09090b]"
-                >
-                  Know when to buy, hold, or sell.
-                </motion.h1>
-
-                <motion.p
-                  {...floatProps(0.3, 4, 6)}
-                  className="mt-5 max-w-lg text-base sm:text-xl leading-relaxed text-[#27272a]"
-                >
-                  Live NSE market stats, a clean 2D session graph, and a Bull vs. Bear AI debate—made simple so anyone can invest with clarity.
-                </motion.p>
-
-                <div className="mt-8 flex flex-wrap items-center gap-3.5">
-                  <Button variant="primary" size="lg" onClick={triggerHomeEntry}>
-                    Enter Pulse Intraday
-                    <ArrowRight className="w-4 h-4" />
-                  </Button>
-
-                  <button
-                    type="button"
-                    onClick={() => jumpToSection('nse-data')}
-                    className="h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium text-[#09090b] bg-white/90 border border-black/[0.14] hover:bg-white hover:border-black/[0.28] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    See how it works
-                    <motion.span
-                      animate={reducedMotion ? undefined : { y: [0, 3, 0] }}
-                      transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-                      className="inline-flex"
-                    >
-                      <ArrowDown className="w-4 h-4 text-[#0071e3]" />
-                    </motion.span>
-                  </button>
-                </div>
-
-                <p className="mt-7 text-xs font-medium text-[#52525b] tabular-nums">
-                  Live NSE Stats · Bull vs. Bear AI · Scroll to enter the live app
-                </p>
-              </motion.div>
-            </section>
-
-            {/* BEAT 01: HOW IT IS DIFFERENT (CARD-FREE FLOATING TEXT) */}
-            <section
-              id="nse-data"
-              className="py-14 lg:min-h-[82vh] flex flex-col justify-center border-t border-black/[0.10]"
-            >
-              <motion.div
-                initial={reducedMotion ? false : { opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
-                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <motion.p
-                  {...floatProps(0.1, 4, 5)}
-                  className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase tabular-nums"
-                >
-                  01 · How we are different
-                </motion.p>
-
-                <motion.h2
-                  {...floatProps(0.2, 6, 5.8)}
-                  className="mt-3 text-balance text-[clamp(2rem,3.9vw,3.15rem)] font-semibold tracking-[-0.04em] leading-[1.07] text-[#09090b]"
-                >
-                  Real NSE numbers. Zero made-up prices.
-                </motion.h2>
-
-                <motion.p
-                  {...floatProps(0.35, 4, 6.2)}
-                  className="mt-4 max-w-lg text-base sm:text-lg leading-relaxed text-[#27272a]"
-                >
-                  Ordinary AI tools guess stock numbers. Pulse Intraday checks live NSE market feeds first—if verified proof isn’t there, it stops cleanly.
-                </motion.p>
-
-                <div className="mt-8 space-y-5">
-                  <motion.div
-                    {...floatProps(0.15, 5, 4.8)}
-                    className="flex items-center justify-between gap-4 border-b border-black/[0.10] pb-4"
-                  >
-                    <div className="flex items-center gap-3">
-                      <ShieldCheck className="w-4 h-4 text-[#0071e3] shrink-0" />
-                      <span className="text-sm sm:text-base font-semibold text-[#09090b]">
-                        Verified NSE Market Data
-                      </span>
-                    </div>
-                    <span className="text-xs sm:text-sm font-medium text-[#3f3f46] text-right">
-                      Live intraday ticks &amp; volume
-                    </span>
-                  </motion.div>
-
-                  <motion.div
-                    {...floatProps(0.45, 5, 5.3)}
-                    className="flex items-center justify-between gap-4 border-b border-black/[0.10] pb-4"
-                  >
-                    <div className="flex items-center gap-3">
-                      <TrendingUp className="w-4 h-4 text-[#15803d] shrink-0" />
-                      <span className="text-sm sm:text-base font-semibold text-[#09090b]">
-                        Strict Grounding
-                      </span>
-                    </div>
-                    <span className="text-xs sm:text-sm font-medium text-[#3f3f46] text-right">
-                      Refuses to invent missing quotes
-                    </span>
-                  </motion.div>
-
-                  <motion.div
-                    {...floatProps(0.75, 5, 5.7)}
-                    className="flex items-center justify-between gap-4 border-b border-black/[0.10] pb-4"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Scale className="w-4 h-4 text-[#09090b] shrink-0" />
-                      <span className="text-sm sm:text-base font-semibold text-[#09090b]">
-                        Beginner Clear
-                      </span>
-                    </div>
-                    <span className="text-xs sm:text-sm font-medium text-[#3f3f46] text-right">
-                      Plain English, zero broker clutter
-                    </span>
-                  </motion.div>
-                </div>
-              </motion.div>
-            </section>
-
-            {/* BEAT 02: MULTI-MODEL BULL VS. BEAR DEBATE (CARD-FREE FLOATING TEXT) */}
-            <section
-              id="ai-debate"
-              className="py-14 lg:min-h-[82vh] flex flex-col justify-center border-t border-black/[0.10]"
-            >
-              <motion.div
-                initial={reducedMotion ? false : { opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
-                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <motion.p
-                  {...floatProps(0.1, 4, 5)}
-                  className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase tabular-nums"
-                >
-                  02 · AI model debate
-                </motion.p>
-
-                <motion.h2
-                  {...floatProps(0.25, 6, 5.6)}
-                  className="mt-3 text-balance text-[clamp(2rem,3.9vw,3.15rem)] font-semibold tracking-[-0.04em] leading-[1.07] text-[#09090b]"
-                >
-                  Two AIs argue. One neutral judge decides.
-                </motion.h2>
-
-                <motion.p
-                  {...floatProps(0.4, 4, 6)}
-                  className="mt-4 max-w-lg text-base sm:text-lg leading-relaxed text-[#27272a]"
-                >
-                  Watch the Bull and Bear zones light up right on the NSE chart—testing the upside thesis against every hidden risk before you trade.
-                </motion.p>
-
-                <div className="mt-9 grid grid-cols-1 sm:grid-cols-3 gap-6">
-                  <motion.div {...floatProps(0.1, 6, 4.9)} className="pt-2 border-t-2 border-[#15803d]">
-                    <p className="text-xs font-bold uppercase tracking-wider text-[#15803d]">
-                      Bull Analyst
-                    </p>
-                    <p className="mt-2 text-sm font-semibold text-[#09090b]">
-                      Builds the upside case
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-[#3f3f46]">
-                      Checks momentum, strength, and support levels.
-                    </p>
-                  </motion.div>
-
-                  <motion.div {...floatProps(0.4, 6, 5.4)} className="pt-2 border-t-2 border-[#b91c1c]">
-                    <p className="text-xs font-bold uppercase tracking-wider text-[#b91c1c]">
-                      Bear Analyst
-                    </p>
-                    <p className="mt-2 text-sm font-semibold text-[#09090b]">
-                      Challenges every flaw
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-[#3f3f46]">
-                      Flags high risk, sharp drops, and weak volume.
-                    </p>
-                  </motion.div>
-
-                  <motion.div {...floatProps(0.7, 6, 5.9)} className="pt-2 border-t-2 border-[#0071e3]">
-                    <p className="text-xs font-bold uppercase tracking-wider text-[#0071e3]">
-                      Neutral Judge
-                    </p>
-                    <p className="mt-2 text-sm font-semibold text-[#09090b]">
-                      Weighs both sides fairly
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-[#3f3f46]">
-                      Delivers one calm, balanced takeaway.
-                    </p>
-                  </motion.div>
-                </div>
-              </motion.div>
-            </section>
-
-            {/* BEAT 03: CLEAR BUY / HOLD / SELL VERDICT (CARD-FREE FLOATING TEXT) */}
-            <section
-              id="verdict"
-              className="py-14 lg:min-h-[82vh] flex flex-col justify-center border-t border-black/[0.10]"
-            >
-              <motion.div
-                initial={reducedMotion ? false : { opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
-                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <motion.p
-                  {...floatProps(0.1, 4, 5)}
-                  className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase tabular-nums"
-                >
-                  03 · Actionable clarity
-                </motion.p>
-
-                <motion.h2
-                  {...floatProps(0.25, 6, 5.7)}
-                  className="mt-3 text-balance text-[clamp(2rem,3.9vw,3.15rem)] font-semibold tracking-[-0.04em] leading-[1.07] text-[#09090b]"
-                >
-                  One simple call: Buy, Hold, or Sell.
-                </motion.h2>
-
-                <motion.p
-                  {...floatProps(0.4, 4, 6.1)}
-                  className="mt-4 max-w-lg text-base sm:text-lg leading-relaxed text-[#27272a]"
-                >
-                  Leave with a clear decision, safety stop-loss levels, and a risk-free paper trading journal to practice first.
-                </motion.p>
-
-                <div className="mt-9 grid grid-cols-3 gap-5">
-                  <motion.div {...floatProps(0.1, 6, 4.7)} className="pt-2 border-t-2 border-[#15803d]">
-                    <span className="text-base sm:text-lg font-bold tracking-tight text-[#15803d]">
-                      BUY
-                    </span>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#3f3f46]">
-                      Data &amp; reward favor entering carefully.
-                    </p>
-                  </motion.div>
-
-                  <motion.div {...floatProps(0.4, 6, 5.2)} className="pt-2 border-t-2 border-[#b45309]">
-                    <span className="text-base sm:text-lg font-bold tracking-tight text-[#b45309]">
-                      HOLD
-                    </span>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#3f3f46]">
-                      Signals are mixed. Stay patient.
-                    </p>
-                  </motion.div>
-
-                  <motion.div {...floatProps(0.7, 6, 5.7)} className="pt-2 border-t-2 border-[#b91c1c]">
-                    <span className="text-base sm:text-lg font-bold tracking-tight text-[#b91c1c]">
-                      SELL
-                    </span>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#3f3f46]">
-                      Risk outweighs gain. Protect capital.
-                    </p>
-                  </motion.div>
-                </div>
-              </motion.div>
-            </section>
+                <RotateCcw className="w-4 h-4" />
+                Back to Cover
+              </button>
+            </div>
           </div>
-        </div>
+        );
+    }
+  };
+
+  return (
+    <div
+      ref={trackRef}
+      data-testid="intro-horizontal-book"
+      data-active-page={activePage}
+      className="relative bg-[#09090b] text-white"
+      style={{ height: `${INTRO_PAGES.length * 85}vh` }}
+    >
+      {/* Hidden vertical scroll anchors so top-nav links land on the exact horizontal page */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        {INTRO_PAGES.map((page, idx) => {
+          const ratio = INTRO_PAGES.length > 1 ? idx / (INTRO_PAGES.length - 1) : 0;
+          return (
+            <div
+              key={page.id}
+              id={page.id}
+              className="absolute left-0 w-px"
+              style={{
+                height: 'calc(100vh - 3.5rem)',
+                top: `calc(${ratio} * (100% - (100vh - 3.5rem)))`,
+              }}
+            />
+          );
+        })}
       </div>
 
-      {/* FINAL SCROLL-COMPLETION RUNWAY: AUTOMATICALLY ENTERS THE MAIN HOME PAGE */}
-      <section
-        id="enter-gate"
-        aria-live="polite"
-        className="relative z-10 bg-transparent border-t border-black/[0.08] min-h-[68vh] flex items-center justify-center px-6 py-20"
-      >
-        <motion.div
-          {...floatProps(0.15, 5, 6)}
-          className="mx-auto max-w-2xl w-full text-center flex flex-col items-center"
-        >
-          <div className="relative w-16 h-16 flex items-center justify-center mb-6">
-            <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
-              <circle
-                cx="32"
-                cy="32"
-                r={ringRadius}
-                fill="none"
-                stroke="rgba(15,23,42,0.12)"
-                strokeWidth="4"
-              />
-              <circle
-                cx="32"
-                cy="32"
-                r={ringRadius}
-                fill="none"
-                stroke={isEnteringHome ? '#15803d' : '#0071e3'}
-                strokeWidth="4"
-                strokeLinecap="round"
-                strokeDasharray={ringCircumference}
-                strokeDashoffset={ringOffset}
-                className="transition-[stroke-dashoffset,stroke] duration-150"
-              />
-            </svg>
-            <span className="absolute text-xs font-semibold tabular-nums text-[#09090b]">
-              {isEnteringHome ? (
-                <Check className="w-5 h-5 text-[#15803d]" />
-              ) : (
-                `${clampedPct}%`
-              )}
+      {/* Pinned Black 3D Page-Flip Viewport */}
+      <div className="sticky top-14 h-[calc(100dvh-3.5rem)] w-full overflow-hidden bg-[#09090b]">
+        {/* Subtle black ambient vignette */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_18%,rgba(0,113,227,0.12)_0%,rgba(9,9,11,0)_62%)]"
+        />
+
+        <div className="relative z-10 mx-auto h-full max-w-[1180px] px-3 sm:px-6 lg:px-10 py-3 sm:py-5 flex flex-col justify-between gap-3">
+          {/* Top Chapter Stepper */}
+          <div className="flex items-center justify-between gap-3">
+            <nav
+              ref={navRef}
+              aria-label="Tutorial pages"
+              className="flex items-center gap-1 rounded-2xl border border-white/[0.10] bg-[#111216]/90 p-1 overflow-x-auto no-scrollbar max-w-full"
+            >
+              {INTRO_PAGES.map((page, idx) => {
+                const isActive = activePage === idx;
+                return (
+                  <button
+                    key={page.id}
+                    ref={(el) => {
+                      tabRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    aria-current={isActive ? 'step' : undefined}
+                    onClick={() => jumpToPage(idx)}
+                    className={cn(
+                      'relative h-8 px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums',
+                      isActive ? 'text-[#09090b]' : 'text-[#a1a1aa] hover:text-white',
+                    )}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId={reducedMotion ? undefined : 'intro-book-tab'}
+                        transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                        className="absolute inset-0 rounded-xl bg-white"
+                      />
+                    )}
+                    <span className="relative z-10">{page.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <span className="hidden sm:inline-block text-xs font-medium text-[#71717a] tabular-nums whitespace-nowrap shrink-0">
+              Page {activePage + 1} / {INTRO_PAGES.length}
             </span>
           </div>
 
-          <p className="text-xs font-semibold tracking-wider uppercase text-[#0071e3]">
-            {isEnteringHome ? 'Scroll complete' : '04 · Almost there'}
-          </p>
+          {/* Center 3D Perspective Horizontal Book Stage */}
+          <div
+            className="relative flex-1 min-h-0 flex items-center justify-center"
+            style={{ perspective: '1600px', transformStyle: 'preserve-3d' }}
+          >
+            {pageState.pages.map((p, idx) => {
+              if (!p.isVisible) return null;
+              const pageMeta = INTRO_PAGES[idx];
 
-          <h2 className="mt-3 text-balance text-3xl sm:text-5xl font-semibold tracking-[-0.04em] text-[#09090b]">
-            {isEnteringHome
-              ? 'Opening Pulse Intraday…'
-              : 'Keep scrolling to enter the live workspace.'}
-          </h2>
+              return (
+                <article
+                  key={pageMeta.id}
+                  data-testid={`intro-page-${idx}`}
+                  aria-hidden={!p.interactive}
+                  className="absolute inset-x-0 mx-auto w-full max-w-[940px] max-h-full overflow-y-auto no-scrollbar rounded-[24px] sm:rounded-[28px] border border-white/[0.12] bg-[#111216] p-5 sm:p-8 lg:p-10 shadow-[0_32px_80px_-24px_rgba(0,0,0,0.92)]"
+                  style={{
+                    zIndex: p.zIndex,
+                    opacity: p.opacity,
+                    transformOrigin: p.transformOrigin,
+                    transform: `translate3d(${p.translateXPercent}%, 0, 0) rotateY(${p.rotateY}deg) scale(${p.scale})`,
+                    pointerEvents: p.interactive ? 'auto' : 'none',
+                    willChange: 'transform, opacity',
+                    backfaceVisibility: 'hidden',
+                  }}
+                >
+                  {renderPageContent(idx)}
+                </article>
+              );
+            })}
+          </div>
 
-          <p className="mt-4 max-w-md text-sm sm:text-base text-[#3f3f46]">
-            {isEnteringHome
-              ? 'Taking you straight into the interactive NSE market stage and trade workspace.'
-              : 'Reaching the bottom automatically launches the full Pulse Intraday platform.'}
-          </p>
+          {/* Bottom Horizontal Page-Turn Controls */}
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => jumpToPage(activePage - 1)}
+              disabled={activePage <= 0}
+              aria-label="Previous tutorial page"
+              className="h-9 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold border border-white/[0.12] bg-white/[0.04] text-white hover:bg-white/[0.10] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Prev
+            </button>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Button variant="primary" size="lg" onClick={triggerHomeEntry}>
-              Enter Pulse Intraday now
-              <ArrowRight className="w-4 h-4" />
-            </Button>
+            <div className="flex-1 max-w-md flex flex-col items-center gap-1.5 min-w-0">
+              <div className="w-full h-1 rounded-full bg-white/[0.10] overflow-hidden">
+                <div
+                  className="h-full w-full origin-left bg-[#0071e3] transition-transform duration-150 ease-out"
+                  style={{ transform: `scaleX(${Math.max(0.05, pageState.progress)})` }}
+                />
+              </div>
+              <span className="text-[11px] font-medium text-[#71717a] truncate max-w-full">
+                Scroll down to turn pages · {INTRO_PAGES[activePage]?.kicker}
+              </span>
+            </div>
 
             <button
               type="button"
-              onClick={scrollBackToTop}
-              className="h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium text-[#09090b] bg-white/90 border border-black/[0.14] hover:bg-white hover:border-black/[0.28] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() =>
+                activePage >= INTRO_PAGES.length - 1
+                  ? triggerHomeEntry()
+                  : jumpToPage(activePage + 1)
+              }
+              aria-label={
+                activePage >= INTRO_PAGES.length - 1
+                  ? 'Enter Pulse Intraday'
+                  : 'Next tutorial page'
+              }
+              className="h-9 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold border border-white/80 bg-white text-[#09090b] hover:bg-white/90 transition-colors cursor-pointer shrink-0"
             >
-              <ArrowUp className="w-4 h-4" />
-              Back to top
+              {activePage >= INTRO_PAGES.length - 1 ? 'Enter' : 'Next'}
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
-        </motion.div>
-      </section>
+        </div>
+      </div>
     </div>
   );
 }

@@ -32,7 +32,7 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-lg', c
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/45 p-3 sm:p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
@@ -42,7 +42,7 @@ export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-lg', c
     >
       <div
         className={cn(
-          'relative w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-3xl bg-white p-7 shadow-2xl',
+          'relative w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-3xl bg-white p-5 sm:p-7 shadow-2xl',
           maxWidth
         )}
       >
@@ -90,7 +90,7 @@ export function Drawer({ open, onClose, title, subtitle, children }) {
       aria-modal="true"
       aria-label={title || 'Inspector Drawer'}
     >
-      <div className="w-full max-w-lg h-full overflow-y-auto overscroll-contain bg-white p-7 shadow-2xl flex flex-col justify-between">
+      <div className="w-full max-w-lg h-full overflow-y-auto overscroll-contain bg-white p-5 sm:p-7 shadow-2xl flex flex-col justify-between">
         <div>
           <div className="flex items-start justify-between gap-4 pb-5 border-b border-black/[0.06]">
             <div>

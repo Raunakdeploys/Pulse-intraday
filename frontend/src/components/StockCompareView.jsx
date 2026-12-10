@@ -113,8 +113,8 @@ function NormalizedPerformanceChart({ series, symbols }) {
         </div>
       </div>
 
-      <div className="w-full overflow-x-auto">
-        <svg viewBox={`0 0 ${layout.w} ${layout.h}`} className="w-full h-52 select-none">
+      <div className="w-full overflow-x-auto no-scrollbar">
+        <svg viewBox={`0 0 ${layout.w} ${layout.h}`} className="w-full min-w-[460px] sm:min-w-0 h-48 sm:h-52 select-none">
           <line
             x1={layout.pl}
             y1={layout.baselineY}
@@ -239,7 +239,7 @@ export default function StockCompareView() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <form
           onSubmit={handleCompare}
-          className="lg:col-span-4 lg:sticky lg:top-20 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-4"
+          className="lg:col-span-4 lg:sticky lg:top-20 rounded-3xl bg-white p-4 sm:p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-4"
         >
           <div>
             <h2 className="text-base font-semibold text-[#1d1d1f]">Head-to-Head NSE Comparison</h2>
@@ -254,7 +254,7 @@ export default function StockCompareView() {
                 key={preset.label}
                 type="button"
                 onClick={() => setSymbols(preset.symbols)}
-                className="glass-btn px-3 py-1 rounded-full bg-white/58 border border-white/75 ring-1 ring-black/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_4px_12px_rgba(15,23,42,0.06)] hover:bg-white/86 hover:border-[#93c5fd]/75 hover:shadow-[inset_0_1px_0_#ffffff,0_10px_22px_rgba(0,113,227,0.16)] text-[11px] font-medium text-[#1d1d1f] whitespace-nowrap cursor-pointer"
+                className="glass-btn px-3 py-1 rounded-full bg-white/58 border border-white/75 ring-1 ring-black/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_4px_12px_rgba(15,23,42,0.06)] hover:bg-white/86 hover:border-[#93c5fd]/75 hover:shadow-[inset_0_1px_0_#ffffff,0_10px_22px_rgba(0,113,227,0.16)] text-[11px] font-medium text-[#1d1d1f] whitespace-normal text-left sm:whitespace-nowrap cursor-pointer"
               >
                 {preset.label}
               </button>
@@ -300,7 +300,7 @@ export default function StockCompareView() {
             ))}
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 tabular-nums">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 tabular-nums">
             <div>
               <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">Capital (₹)</label>
               <Input type="number" min="10000" step="10000" value={capital} onChange={(e) => setCapital(e.target.value)} />
@@ -348,7 +348,7 @@ export default function StockCompareView() {
           )}
 
           {!result && !errorMsg && (
-            <div className="rounded-3xl bg-white p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] text-center space-y-3">
+            <div className="rounded-3xl bg-white p-6 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] text-center space-y-3">
               <div className="h-12 w-12 rounded-2xl bg-[#f5f5f7] flex items-center justify-center text-[#0071e3] mx-auto">
                 <Scale className="w-5 h-5" />
               </div>
@@ -381,7 +381,7 @@ export default function StockCompareView() {
 
               {/* 1. Judge Verdict & Allocation Table */}
               {verdict && (
-                <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-5">
+                <div className="rounded-3xl bg-white p-4 sm:p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-5">
                   <div className="flex flex-wrap items-start justify-between gap-4 border-b border-black/[0.06] pb-4">
                     <div>
                       <p className="text-xs font-medium text-[#0071e3] uppercase tracking-wide">
@@ -394,7 +394,7 @@ export default function StockCompareView() {
                       </h3>
                       <p className="text-xs text-[#6e6e73] mt-0.5">{verdict.recommendedAction}</p>
                     </div>
-                    <div className="text-right text-xs text-[#6e6e73] tabular-nums">
+                    <div className="text-left sm:text-right text-xs text-[#6e6e73] tabular-nums">
                       <span className="block font-medium text-[#1d1d1f]">{result.modelUsed}</span>
                       <span>
                         Cash Reserve: {verdict.cashReservePct ?? 100}% · Invested: {verdict.totalInvestedPct ?? 0}%
@@ -486,7 +486,7 @@ export default function StockCompareView() {
                       <p className="text-xs font-semibold text-[#1d1d1f] mb-2.5">
                         Capped Paper Allocation Plan (Max 20% Stock · Max 35% Sector · Min 20% Cash)
                       </p>
-                      <table className="w-full text-left text-xs tabular-nums">
+                      <table className="w-full min-w-[540px] text-left text-xs tabular-nums">
                         <thead>
                           <tr className="text-[#86868b] border-b border-black/[0.06]">
                             <th className="py-2 pr-3 font-medium">Stock</th>
@@ -530,13 +530,13 @@ export default function StockCompareView() {
 
               {/* 2. Normalized Performance Chart & Pairwise Correlation */}
               {!result.insufficientData && (
-                <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-6">
+                <div className="rounded-3xl bg-white p-4 sm:p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-6">
                   <NormalizedPerformanceChart series={result.chartSeries} symbols={stocks.filter((s) => s.hasVerifiedData).map((s) => s.symbol)} />
 
                   {/* Head-to-Head Quant Metrics Table */}
                   <div className="overflow-x-auto border-t border-black/[0.06] pt-4">
                     <p className="text-xs font-semibold text-[#1d1d1f] mb-2.5">Live NSE Quote & Deterministic Quant Matrix</p>
-                    <table className="w-full text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[680px] text-left text-xs tabular-nums">
                       <thead>
                         <tr className="text-[#86868b] border-b border-black/[0.06]">
                           <th className="py-2 pr-3 font-medium">Stock</th>
@@ -654,7 +654,7 @@ export default function StockCompareView() {
                         )}
                       </div>
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs tabular-nums">
+                        <table className="w-full min-w-[360px] text-left text-xs tabular-nums">
                           <thead>
                             <tr className="text-[#86868b]">
                               <th className="py-1.5 pr-3 font-medium">Symbol</th>
@@ -695,7 +695,7 @@ export default function StockCompareView() {
 
               {/* 3. Multi-Model Debate Clash */}
               {result.debateTranscript && (
-                <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-4">
+                <div className="rounded-3xl bg-white p-4 sm:p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] border border-black/[0.05] space-y-4">
                   <div>
                     <p className="text-xs font-semibold text-[#0071e3] uppercase">Cross-Model Adversarial Debate</p>
                     <h3 className="text-base font-semibold text-[#1d1d1f] mt-0.5">

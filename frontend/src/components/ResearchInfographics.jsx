@@ -130,7 +130,7 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
       {/* BIG HIGHLIGHTED BENCHMARK HERO CANVAS */}
       <div
         className={cn(
-          'rounded-3xl p-6 sm:p-8 border space-y-6',
+          'rounded-3xl p-4 sm:p-6 lg:p-8 border space-y-6',
           excess20 === null
             ? 'bg-[#fafafa] border-black/[0.06]'
             : isAhead
@@ -173,8 +173,8 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
           {/* Right Visual Head-to-Head Return & Market Breadth Bars */}
           <div className="lg:col-span-7 space-y-4 tabular-nums">
             {stock20Pct !== null && nifty20Pct !== null && (
-              <div className="rounded-2xl bg-white/90 border border-black/[0.06] p-5 space-y-3.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-[#1d1d1f]">
+              <div className="rounded-2xl bg-white/90 border border-black/[0.06] p-4 sm:p-5 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#1d1d1f]">
                   <span>20-Session Return Comparison</span>
                   <span className="text-[#6e6e73] font-normal">Identical trading dates</span>
                 </div>
@@ -216,8 +216,8 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
             )}
 
             {advPct !== null && (
-              <div className="rounded-2xl bg-white/90 border border-black/[0.06] px-5 py-3.5 space-y-2">
-                <div className="flex items-center justify-between text-xs">
+              <div className="rounded-2xl bg-white/90 border border-black/[0.06] px-4 sm:px-5 py-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[#1d1d1f]">Today’s NIFTY 50 Market Mood</span>
                   <span className="text-[#6e6e73]">
                     <strong className="text-[#16a34a]">{adv} rising</strong> ·{' '}
@@ -260,10 +260,10 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
           </div>
 
           {chart ? (
-            <div className="w-full overflow-x-auto">
+            <div className="w-full overflow-x-auto no-scrollbar">
               <svg
                 viewBox={`0 0 ${chart.w} ${chart.h}`}
-                className="w-full h-60 sm:h-68 select-none"
+                className="w-full min-w-[460px] sm:min-w-0 h-52 sm:h-64 md:h-68 select-none"
                 onMouseLeave={() => setHoverIdx(null)}
               >
                 <defs>
@@ -390,7 +390,7 @@ export function FundamentalHealthInfographic({
   return (
     <div className="space-y-6">
       {sectorAudit && (
-        <div className="rounded-3xl bg-white border border-black/[0.06] p-5 sm:p-6 space-y-3">
+        <div className="rounded-3xl bg-white border border-black/[0.06] p-4 sm:p-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#0071e3] block">
@@ -424,9 +424,9 @@ export function FundamentalHealthInfographic({
       )}
 
       {hasStructured ? (
-        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-6 sm:p-8 space-y-6">
+        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-4 sm:p-6 lg:p-8 space-y-6">
           {/* Open Highlighted Valuation & Profitability Band (No cramped sub-cards) */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 pb-6 border-b border-black/[0.07] tabular-nums">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 pb-6 border-b border-black/[0.07] tabular-nums">
             <div>
               <GlossaryTerm term="P/E" label="P/E Ratio" currentValue={fundamentals.peRatio ?? 'N/A'} className="text-xs font-medium text-[#6e6e73]" />
               <p className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight text-[#1d1d1f]">{fundamentals.peRatio ?? '—'}</p>
@@ -473,7 +473,7 @@ export function FundamentalHealthInfographic({
                 <div className="space-y-4 tabular-nums">
                   {revTrend.map((row) => (
                     <div key={row.fiscalPeriod} className="space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
                         <span className="font-semibold text-[#1d1d1f]">{row.fiscalPeriod}</span>
                         <span className="text-[#6e6e73]">
                           Sales: <strong className="text-[#1d1d1f]">{formatCompactInr(row.revenue)}</strong> · Profit:{' '}
@@ -570,7 +570,7 @@ export function FundamentalHealthInfographic({
         </div>
       ) : (
         /* HIGHLIGHTED HONEST MISSING-DATA CANVAS (Zero fabricated P/E or revenue) */
-        <div className="rounded-3xl border border-[#d97706]/30 bg-gradient-to-br from-[#fffbeb] to-white p-6 sm:p-8 space-y-5">
+        <div className="rounded-3xl border border-[#d97706]/30 bg-gradient-to-br from-[#fffbeb] to-white p-4 sm:p-6 lg:p-8 space-y-5">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-6 h-6 text-[#d97706] shrink-0 mt-0.5" />
             <div className="space-y-2 max-w-3xl">
@@ -715,13 +715,13 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
   return (
     <div className="space-y-6">
       {/* FULL-WIDTH MOVING AVERAGES + SUPPORT/RESISTANCE HERO CHART */}
-      <div className="rounded-3xl bg-[#fafafa] border border-black/[0.06] p-6 sm:p-7 space-y-4">
+      <div className="rounded-3xl bg-[#fafafa] border border-black/[0.06] p-4 sm:p-6 lg:p-7 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-lg font-bold text-[#1d1d1f]">
               Trend & Key Floors: <GlossaryTerm term="SMA" label="SMA-20 / SMA-50" /> & Support/Resistance
             </h3>
-            <div className="flex flex-wrap items-center gap-4 mt-1.5 text-xs text-[#6e6e73] tabular-nums">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 mt-1.5 text-xs text-[#6e6e73] tabular-nums">
               <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-0.5 bg-[#1d1d1f] inline-block" /> Close Price</span>
               <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-0.5 bg-[#0071e3] inline-block" /> 20D Avg ({sma20 ? formatInr(sma20) : '—'})</span>
               <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-0.5 bg-[#d97706] inline-block" /> 50D Avg ({sma50 ? formatInr(sma50) : '—'})</span>
@@ -734,7 +734,7 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
           </div>
 
           {activeBar && (
-            <div className="rounded-xl bg-white border border-black/[0.06] px-4 py-2 text-xs tabular-nums flex flex-wrap gap-3">
+            <div className="rounded-xl bg-white border border-black/[0.06] px-3.5 sm:px-4 py-2 text-xs tabular-nums flex flex-wrap gap-2.5 sm:gap-3">
               <span className="font-medium text-[#6e6e73]">{activeBar.date}</span>
               <span>Close: <strong className="text-[#1d1d1f]">{formatInr(activeBar.close)}</strong></span>
               {activeBar.sma20 && <span className="text-[#0071e3] font-medium">SMA-20: {formatInr(activeBar.sma20)}</span>}
@@ -744,10 +744,10 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
         </div>
 
         {priceChart ? (
-          <div className="w-full overflow-x-auto">
+          <div className="w-full overflow-x-auto no-scrollbar">
             <svg
               viewBox={`0 0 ${priceChart.w} ${priceChart.h}`}
-              className="w-full h-64 sm:h-72 select-none"
+              className="w-full min-w-[460px] sm:min-w-0 h-56 sm:h-64 md:h-72 select-none"
               onMouseLeave={() => setHoverIdx(null)}
             >
               {sr?.resistance20d && (
@@ -834,7 +834,7 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
       {/* TWO SPACIOUS HIGHLIGHTED VISUAL PANELS (INSTEAD OF 3 CRAMPED MICRO-CARDS) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Panel A: RSI Momentum Visual Meter + MACD */}
-        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-6 space-y-4">
+        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-4 sm:p-6 space-y-4">
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <GlossaryTerm term="RSI" label="Momentum Health (RSI-14)" currentValue={rsi14 !== null ? rsi14.toFixed(1) : 'Insufficient'} className="text-xs font-semibold text-[#0071e3]" />
@@ -920,7 +920,7 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
         </div>
 
         {/* Panel B: Volume Crowd Strength & Support/Resistance Ladder + Confirmation Rule */}
-        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-6 space-y-4 tabular-nums">
+        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-4 sm:p-6 space-y-4 tabular-nums">
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <GlossaryTerm term="Relative volume" label="Volume Crowd Participation" currentValue={volRatio !== null ? `${volRatio.toFixed(2)}×` : 'Insufficient'} className="text-xs font-semibold text-[#0071e3]" />
@@ -1043,12 +1043,12 @@ export function DebateInfographic({
     <div className="space-y-6">
       {/* BIG HIGHLIGHTED ANALYST VOTE SPLIT METER */}
       {analystReports.length > 0 && (
-        <div className="rounded-3xl bg-[#fafafa] border border-black/[0.06] p-6 space-y-3 tabular-nums">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-3xl bg-[#fafafa] border border-black/[0.06] p-4 sm:p-6 space-y-3 tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             <h3 className="text-base font-bold text-[#1d1d1f]">
               6 Independent Analyst Vote Split
             </h3>
-            <div className="flex items-center gap-5 text-xs font-semibold">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-5 text-xs font-semibold">
               <span className="text-[#16a34a]">Bullish: {bullCount}</span>
               <span className="text-[#6e6e73]">Neutral / Mixed: {neutralCount}</span>
               <span className="text-[#dc2626]">Bearish: {bearCount}</span>
@@ -1064,7 +1064,7 @@ export function DebateInfographic({
 
       {/* Side-by-Side Bull vs Bear Highlights */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="rounded-3xl border border-[#16a34a]/25 bg-[#f0fdf4]/70 p-6 space-y-4">
+        <div className="rounded-3xl border border-[#16a34a]/25 bg-[#f0fdf4]/70 p-4 sm:p-6 space-y-4">
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <span className="text-base font-bold text-[#16a34a] block">Bull Case (Why It Could Win)</span>
@@ -1111,7 +1111,7 @@ export function DebateInfographic({
           )}
         </div>
 
-        <div className="rounded-3xl border border-[#dc2626]/25 bg-[#fef2f2]/70 p-6 space-y-4">
+        <div className="rounded-3xl border border-[#dc2626]/25 bg-[#fef2f2]/70 p-4 sm:p-6 space-y-4">
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <span className="text-base font-bold text-[#dc2626] block">Bear Case (Risks & Why It Could Lag)</span>
@@ -1163,7 +1163,7 @@ export function DebateInfographic({
       {(nvidiaDebateReport || nvidiaReasoningReport) ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {nvidiaDebateReport && (
-            <div className="rounded-3xl border border-[#76b900]/30 bg-[#f7fee7]/70 p-6 space-y-4">
+            <div className="rounded-3xl border border-[#76b900]/30 bg-[#f7fee7]/70 p-4 sm:p-6 space-y-4">
               <div className="flex items-baseline justify-between gap-2">
                 <div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#4d7c0f] block">
@@ -1217,7 +1217,7 @@ export function DebateInfographic({
           )}
 
           {nvidiaReasoningReport && (
-            <div className="rounded-3xl border border-[#0071e3]/25 bg-[#f0f7ff]/70 p-6 space-y-4">
+            <div className="rounded-3xl border border-[#0071e3]/25 bg-[#f0f7ff]/70 p-4 sm:p-6 space-y-4">
               <div className="flex items-baseline justify-between gap-2">
                 <div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#0071e3] block">
@@ -1266,7 +1266,7 @@ export function DebateInfographic({
 
       {/* Why Agents Disagreed + Judge Resolution */}
       {(debateRecord || forecast?.judge_reasoning) && (
-        <div className="rounded-3xl border border-black/[0.06] bg-[#fafafa] p-6 space-y-5">
+        <div className="rounded-3xl border border-black/[0.06] bg-[#fafafa] p-4 sm:p-6 space-y-5">
           <div className="flex items-center gap-2">
             <Scale className="w-5 h-5 text-[#0071e3]" />
             <h3 className="text-base font-bold text-[#1d1d1f]">Why Agents Disagreed & How the Independent Judge Decided</h3>
@@ -1356,7 +1356,7 @@ export function ForecastInfographic({ symbol, forecast, priorForecast, history =
 
   return (
     <div className="space-y-6">
-      <div className="rounded-3xl border border-[#0071e3]/15 bg-gradient-to-br from-[#eff6ff] via-white to-[#f8fafc] p-6 sm:p-8 space-y-5 tabular-nums">
+      <div className="rounded-3xl border border-[#0071e3]/15 bg-gradient-to-br from-[#eff6ff] via-white to-[#f8fafc] p-4 sm:p-6 lg:p-8 space-y-5 tabular-nums">
         <div className="flex flex-wrap items-baseline justify-between gap-4">
           <div>
             <GlossaryTerm
@@ -1402,7 +1402,7 @@ export function ForecastInfographic({ symbol, forecast, priorForecast, history =
             <div className="absolute top-0 bottom-0 w-0.5 bg-[#1d1d1f]/60" style={{ left: '50%' }} title="50% Coin Flip (Equal Odds)" />
             <div className="absolute top-0 bottom-0 w-1 bg-[#0071e3]" style={{ left: '52%' }} title="52% Paper Risk Allocation Threshold" />
           </div>
-          <div className="flex justify-between text-xs font-medium text-[#6e6e73]">
+          <div className="flex flex-wrap justify-between gap-2 text-[10px] sm:text-xs font-medium text-[#6e6e73]">
             <span>0% Unlikely to beat NIFTY</span>
             <span>50% Coin Flip · 52% Min Entry Edge</span>
             <span>100% Strong Edge</span>
@@ -1516,7 +1516,7 @@ export function PortfolioRiskInfographic({ riskData, analytics, decisionCard }) 
 
   return (
     <div className="space-y-6">
-      <div className="rounded-3xl bg-[#fafafa] border border-black/[0.06] p-6 sm:p-8 space-y-6 tabular-nums">
+      <div className="rounded-3xl bg-[#fafafa] border border-black/[0.06] p-4 sm:p-6 lg:p-8 space-y-6 tabular-nums">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Capital Allocation */}
           <div className="space-y-2.5">
@@ -1643,7 +1643,7 @@ export function EvidenceQualityInfographic({ evidence = [], analystReports = [],
   const total = Math.max(1, stats.totalItems);
 
   return (
-    <div className="rounded-3xl border border-black/[0.06] bg-[#fafafa] p-6 space-y-4 tabular-nums">
+    <div className="rounded-3xl border border-black/[0.06] bg-[#fafafa] p-4 sm:p-6 space-y-4 tabular-nums">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-bold text-[#1d1d1f] flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-[#16a34a]" />
@@ -1665,7 +1665,7 @@ export function EvidenceQualityInfographic({ evidence = [], analystReports = [],
         )}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 pt-1">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 pt-1">
         {buckets.map((b) => (
           <div key={b.label} className="space-y-0.5">
             <div className="flex items-center gap-1.5">
@@ -1716,10 +1716,10 @@ export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence
   ];
 
   return (
-    <div className="rounded-3xl border border-black/[0.06] bg-white p-6 space-y-5">
+    <div className="rounded-3xl border border-black/[0.06] bg-white p-4 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Newspaper className="w-5 h-5 text-[#0071e3]" />
+          <Newspaper className="w-5 h-5 text-[#0071e3] shrink-0" />
           <div>
             <h3 className="text-base font-bold text-[#1d1d1f]">Verified News vs Unverified Rumour Audit</h3>
             <p className="text-xs text-[#6e6e73]">
@@ -1754,7 +1754,7 @@ export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence
                     }}
                     className="w-full text-left rounded-xl bg-white/95 border border-black/[0.06] p-3 space-y-1 hover:border-[#0071e3]/40 transition-colors cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[#6e6e73]">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-semibold text-[#6e6e73]">
                       <span className="uppercase text-[#0071e3]">
                         {item.kind === 'company_announcement' ? 'Company Announcement' : 'Market Commentary'}
                       </span>
@@ -1828,7 +1828,7 @@ export function QualityGateScorecard({ qualityGate }) {
       )}
 
       {/* Main 100-Point Scorecard Canvas */}
-      <div className={cn('rounded-3xl border p-6 sm:p-8 space-y-6 tabular-nums', bandColor)}>
+      <div className={cn('rounded-3xl border p-4 sm:p-6 lg:p-8 space-y-6 tabular-nums', bandColor)}>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-black/[0.06]">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0071e3]">
@@ -1929,7 +1929,7 @@ export function QualityGateScorecard({ qualityGate }) {
 
       {/* Forced 5-Step Reasoning Chains Explorer */}
       {Object.keys(chains).length > 0 && (
-        <div className="rounded-3xl border border-black/[0.06] bg-white p-6 space-y-4">
+        <div className="rounded-3xl border border-black/[0.06] bg-white p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#0071e3] block">
@@ -1961,7 +1961,7 @@ export function QualityGateScorecard({ qualityGate }) {
           </div>
 
           {activeChain && (
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 pt-2">
               {[
                 { num: '1. Observation', val: activeChain.observation },
                 { num: '2. Evidence', val: activeChain.evidence },
@@ -2038,7 +2038,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
     <div className="space-y-6">
       {/* A. YES / HOLD / NO DIRECT DECISION & WHEN-TO-BUY / HOLD-OR-EXIT RULES */}
       {yesNoDecision && (
-        <div className={cn('rounded-3xl border p-6 sm:p-7 space-y-5', verdictStyle.wrap)}>
+        <div className={cn('rounded-3xl border p-4 sm:p-6 lg:p-7 space-y-5', verdictStyle.wrap)}>
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-black/[0.06]">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2.5">
@@ -2090,7 +2090,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
 
       {/* B. VERIFIED HIGHEST PEAK & EXPECTED 4-WEEK SCENARIO BANDS */}
       {(highestPeak || expected4WeekScenarios) && (
-        <div className="rounded-3xl border border-black/[0.06] bg-white p-6 sm:p-7 space-y-6 tabular-nums">
+        <div className="rounded-3xl border border-black/[0.06] bg-white p-4 sm:p-6 lg:p-7 space-y-6 tabular-nums">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
               <h3 className="text-base sm:text-lg font-bold text-[#1d1d1f]">
@@ -2245,7 +2245,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
       {/* C. EVIDENCE-GROUNDED PROS VS CONS */}
       {(pros.length > 0 || cons.length > 0) && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div className="rounded-3xl border border-[#16a34a]/20 bg-[#f0fdf4]/50 p-6 space-y-3">
+          <div className="rounded-3xl border border-[#16a34a]/20 bg-[#f0fdf4]/50 p-4 sm:p-6 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-[#16a34a] flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4" /> Verified Strengths (Pros)
@@ -2261,7 +2261,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
             </ul>
           </div>
 
-          <div className="rounded-3xl border border-[#dc2626]/20 bg-[#fef2f2]/50 p-6 space-y-3">
+          <div className="rounded-3xl border border-[#dc2626]/20 bg-[#fef2f2]/50 p-4 sm:p-6 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-[#dc2626] flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4" /> Risks & Data Gaps (Cons)
@@ -2281,7 +2281,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
 
       {/* D. REAL-TIME QUANT ALGORITHMS USED */}
       {algorithmsUsed.length > 0 && (
-        <div className="rounded-3xl border border-black/[0.06] bg-white p-6 sm:p-7 space-y-4">
+        <div className="rounded-3xl border border-black/[0.06] bg-white p-4 sm:p-6 lg:p-7 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-bold text-[#1d1d1f]">

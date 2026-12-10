@@ -3,7 +3,7 @@ import { cva } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'glass-btn inline-flex items-center justify-center gap-2 rounded-full text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#0071e3]/35',
+  'glass-btn inline-flex items-center justify-center gap-2 rounded-full text-sm font-medium sm:whitespace-nowrap shrink-0 cursor-pointer disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#0071e3]/35',
   {
     variants: {
       variant: {
@@ -21,9 +21,9 @@ const buttonVariants = cva(
           'bg-[#fee2e2]/68 text-[#b91c1c] border border-[#fca5a5]/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_6px_18px_rgba(185,28,28,0.14)] hover:bg-[#fecaca]/85 hover:border-[#f87171]/85 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_24px_rgba(220,38,38,0.22)]',
       },
       size: {
-        default: 'h-10 px-5',
-        sm: 'h-9 px-4 text-xs',
-        lg: 'h-11 px-6 text-sm',
+        default: 'min-h-10 px-4 sm:px-5 py-2 sm:py-0',
+        sm: 'min-h-9 px-3.5 sm:px-4 py-1.5 sm:py-0 text-xs',
+        lg: 'min-h-11 px-5 sm:px-6 py-2.5 sm:py-0 text-sm',
       },
     },
     defaultVariants: {
@@ -39,7 +39,7 @@ export function Button({ className, variant, size, children, ...props }) {
       className={cn(buttonVariants({ variant, size }), className)}
       {...props}
     >
-      <span className="relative z-10 inline-flex items-center justify-center gap-2 whitespace-nowrap">
+      <span className="relative z-10 inline-flex items-center justify-center gap-2 text-center leading-snug sm:whitespace-nowrap">
         {children}
       </span>
     </BaseButton>

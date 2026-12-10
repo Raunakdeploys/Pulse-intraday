@@ -198,7 +198,7 @@ export function DualLayerBox({
   const [showPro, setShowPro] = useState(defaultExpanded);
 
   return (
-    <div className="rounded-2xl bg-[#f5f5f7]/80 px-5 py-4 space-y-2.5">
+    <div className="rounded-2xl bg-[#f5f5f7]/80 px-4 sm:px-5 py-3.5 sm:py-4 space-y-2.5">
       <div className="space-y-1">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-[#0071e3]">In Everyday Words</span>
         <p className="text-sm sm:text-[15px] text-[#1d1d1f] leading-relaxed">{simpleText}</p>
@@ -247,7 +247,7 @@ export function ReportSection({
   return (
     <section
       id={id}
-      className="rounded-3xl bg-white border border-black/[0.06] p-6 sm:p-8 space-y-6 scroll-mt-20"
+      className="rounded-3xl bg-white border border-black/[0.06] p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6 scroll-mt-20"
     >
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-black/[0.06]">
         <div className="space-y-2 max-w-3xl">
@@ -288,7 +288,7 @@ export function FourQuestionMetricGrid({ items, selectedId: controlledId, onSele
   return (
     <div className="space-y-5">
       {/* Open Screener-style selector strip — crisp horizontal flow, no cramped inner card grid */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         {items.map((item) => {
           const isSelected = active?.id === item.id;
           return (
@@ -297,7 +297,7 @@ export function FourQuestionMetricGrid({ items, selectedId: controlledId, onSele
               type="button"
               onClick={() => setSelectedId(item.id)}
               className={cn(
-                'px-4 py-2.5 rounded-2xl text-left transition-all cursor-pointer shrink-0 border tabular-nums',
+                'px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-2xl text-left transition-all cursor-pointer shrink-0 border tabular-nums',
                 isSelected
                   ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]'
                   : 'bg-[#f5f5f7] text-[#1d1d1f] border-transparent hover:bg-[#e8e8ed]'
@@ -321,7 +321,7 @@ export function FourQuestionMetricGrid({ items, selectedId: controlledId, onSele
 
       {/* BIG HIGHLIGHTED METRIC SPOTLIGHT CANVAS */}
       {active && (
-        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-6 sm:p-8">
+        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-4 sm:p-6 md:p-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
             {/* Left Highlighted Value Hero (5 cols) */}
             <div className="lg:col-span-5 space-y-3 lg:pr-6 lg:border-r lg:border-black/[0.07]">
@@ -336,7 +336,7 @@ export function FourQuestionMetricGrid({ items, selectedId: controlledId, onSele
                 {active.label}
               </h3>
 
-              <div className={cn('text-4xl sm:text-5xl font-bold tracking-[-0.04em] tabular-nums', TONE_TEXT[active.tone] || 'text-[#1d1d1f]')}>
+              <div className={cn('text-3xl sm:text-5xl font-bold tracking-[-0.04em] tabular-nums', TONE_TEXT[active.tone] || 'text-[#1d1d1f]')}>
                 {active.valueText}
               </div>
 

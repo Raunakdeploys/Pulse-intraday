@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { validateQuoteIntegrity } from '@/lib/marketRange';
 import { cn, formatIndex, formatSignedPct } from '@/lib/utils';
 import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
-import { LaserCollection } from '@/shaders/laser/LaserCollection';
 import { PortalFieldCollection } from '@/shaders/neuform-isolated/NeuformBatchEffects';
 
 const BEAT_CHAPTERS = [
@@ -100,6 +99,7 @@ export default function ScrollStoryShowcase({
   const [activeBeatIndex, setActiveBeatIndex] = useState(0);
   const [driftProgress, setDriftProgress] = useState(0);
   const [timelineProgress, setTimelineProgress] = useState(0.18);
+  const [isCompactViewport, setIsCompactViewport] = useState(false);
 
   const quote = intradayPayload?.quote;
   const intraday = intradayPayload?.intraday;
@@ -133,6 +133,7 @@ export default function ScrollStoryShowcase({
       rafId = null;
       const vh = window.innerHeight || 800;
       const isDesktop = window.innerWidth >= 768;
+      setIsCompactViewport(window.innerWidth < 640);
 
       if (walkthroughRef.current && isDesktop) {
         const rect = walkthroughRef.current.getBoundingClientRect();
@@ -186,7 +187,7 @@ export default function ScrollStoryShowcase({
   };
 
   const forwardHeroPointer = (event) => {
-    const host = heroStageRef.current?.querySelector('.laser-variant');
+    const host = heroStageRef.current?.querySelector('.bell-field');
     if (!host || event.target === host) return;
     host.dispatchEvent(
       new PointerEvent('pointermove', {
@@ -197,8 +198,14 @@ export default function ScrollStoryShowcase({
     );
   };
 
+  const triggerHeroStrike = (event) => {
+    const host = heroStageRef.current?.querySelector('.bell-field');
+    if (!host || event.target === host) return;
+    host.dispatchEvent(new PointerEvent('pointerdown', { bubbles: false }));
+  };
+
   const resetHeroPointer = (event) => {
-    const host = heroStageRef.current?.querySelector('.laser-variant');
+    const host = heroStageRef.current?.querySelector('.bell-field');
     if (!host || event.target === host) return;
     host.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
   };
@@ -228,40 +235,45 @@ export default function ScrollStoryShowcase({
     <div>
       {/* SECTION 1: FULL-BLEED CINEMA DARK HERO + SCROLL-SCRUBBED 3D INTRADAY WALKTHROUGH */}
       <section id="story" className="bg-[#09090b] text-white">
-        {/* Top Hero Banner with Vanishing Array WebGL Backdrop */}
+        {/* Top Hero Banner with Chladni Bell Field WebGL Backdrop */}
         <div
           ref={heroStageRef}
           onPointerMove={forwardHeroPointer}
+          onPointerDown={triggerHeroStrike}
           onPointerLeave={resetHeroPointer}
-          className="relative overflow-hidden bg-[#020305]"
+          className="relative overflow-hidden bg-[#08100f]"
         >
           <div className="absolute inset-0 z-0">
             <div className="shader-frame">
-              <LaserCollection
-                variant="vanishing-array"
-                speed={1.08}
-                size={1.55}
-                length={1.65}
-                density={1.25}
-                opacity={1.00}
+              <PortalFieldCollection
+                variant="bell-field"
+                speed={1.00}
+                pointerAmount={1.00}
+                strikeDuration={2400}
+                emberAmount={1.00}
                 hue={0}
-                saturation={1.18}
-                brightness={1.55}
+                saturation={1.00}
+                brightness={1.00}
+                opacity={1.00}
               />
             </div>
           </div>
 
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-[#09090b]/30 via-transparent to-[#09090b]/90"
+            className="pointer-events-none absolute inset-0 z-[1] bg-[#09090b]/40"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(ellipse_at_left_center,rgba(9,9,11,0.42)_0%,transparent_58%)]"
+            className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-[#09090b]/55 via-[#09090b]/25 to-[#09090b]/95"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(ellipse_at_left_center,rgba(9,9,11,0.86)_0%,rgba(9,9,11,0.55)_50%,transparent_80%)]"
           />
 
-          <div className="relative z-10 mx-auto max-w-[1280px] px-6 pt-16 pb-16 sm:pt-24 sm:pb-20 lg:px-10">
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+          <div className="relative z-10 mx-auto max-w-[1280px] px-4 pt-12 pb-12 sm:px-6 sm:pt-20 sm:pb-16 lg:px-10 lg:pt-24 lg:pb-20">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 mb-5 sm:mb-6">
             <p className="text-xs font-medium text-[#8e8e93] tabular-nums">
               {freshnessCopy}
             </p>
@@ -289,7 +301,7 @@ export default function ScrollStoryShowcase({
           <p className="text-[11px] font-medium text-[#8e8e93] mb-3">
             Educational NSE Trade Journal &amp; AI Risk Coach — Not a Broker
           </p>
-          <h1 className="max-w-4xl bg-gradient-to-b from-white to-white/75 bg-clip-text text-transparent text-[clamp(2.35rem,4.9vw,4rem)] leading-[1.06] font-semibold tracking-[-0.04em]">
+          <h1 className="max-w-4xl bg-gradient-to-b from-white to-white/75 bg-clip-text text-transparent text-[clamp(2.05rem,4.9vw,4rem)] leading-[1.06] font-semibold tracking-[-0.04em]">
             Learn Indian stocks with discipline, not guesswork.
           </h1>
           <p className="mt-4 max-w-2xl text-base sm:text-lg leading-relaxed text-[#a1a1a6]">
@@ -359,9 +371,9 @@ export default function ScrollStoryShowcase({
         {/* 2-Column Editorial Scroll Walkthrough */}
         <div
           ref={walkthroughRef}
-          className="mx-auto max-w-[1280px] border-t border-white/[0.08] px-6 py-12 lg:px-10 lg:py-20"
+          className="mx-auto max-w-[1280px] border-t border-white/[0.08] px-4 sm:px-6 py-10 sm:py-12 lg:px-10 lg:py-20"
         >
-          <div className="grid grid-cols-1 md:grid-cols-12 md:gap-12 items-start">
+          <div className="grid grid-cols-1 md:grid-cols-12 md:gap-8 lg:gap-12 items-start">
             {/* RIGHT STICKY 3D CANVAS COLUMN (order-1 mobile, order-2 desktop) */}
             <div className="order-1 md:order-2 md:sticky md:top-20 md:col-span-7 mb-8 md:mb-0">
               <div className="relative">
@@ -393,14 +405,14 @@ export default function ScrollStoryShowcase({
                 </div>
 
                 {/* Mobile 4-Column Beat Selector */}
-                <div className="glass-pill-track grid grid-cols-4 gap-1.5 rounded-2xl border border-white/16 bg-white/[0.08] p-1 mt-3 md:hidden">
+                <div className="glass-pill-track grid grid-cols-4 gap-1 sm:gap-1.5 rounded-2xl border border-white/16 bg-white/[0.08] p-1 mt-3 md:hidden">
                   {BEAT_CHAPTERS.map((ch, idx) => (
                     <button
                       key={ch.id}
                       type="button"
                       onClick={() => handleSelectBeat(idx)}
                       className={cn(
-                        'glass-btn py-2 px-1.5 rounded-xl text-[11px] font-medium text-center cursor-pointer tabular-nums border',
+                        'glass-btn py-2 px-1 rounded-xl text-[10px] sm:text-[11px] font-medium text-center truncate cursor-pointer tabular-nums border',
                         activeBeatIndex === idx
                           ? 'bg-white/86 text-[#1d1d1f] border-white/90 shadow-[inset_0_1px_0_#ffffff,0_6px_14px_rgba(41,151,255,0.25)]'
                           : 'bg-transparent border-transparent text-[#d1d1d6]'
@@ -468,21 +480,22 @@ export default function ScrollStoryShowcase({
                 size={1.00}
                 length={1.00}
                 density={1.00}
-                opacity={1.00}
+                opacity={0.75}
                 hue={0}
                 saturation={1.00}
                 brightness={1.00}
               />
             </div>
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/75 backdrop-blur-[1px]" />
           </div>
         </div>
 
         <div className="relative z-10">
       {/* SECTION 2: SCATTERED -> GATHERED DRIFT SHOWCASE */}
-      <section id="drift" ref={driftRef} className="bg-transparent py-20 sm:py-28">
-        <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-            <div className="lg:col-span-5">
+      <section id="drift" ref={driftRef} className="bg-transparent py-14 sm:py-24 lg:py-28">
+        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            <div className="lg:col-span-5 rounded-3xl bg-white/95 backdrop-blur-md border border-black/[0.06] p-6 sm:p-8 shadow-[0_4px_24px_rgba(15,23,42,0.05)]">
               <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-3">
                 Why Keep a Trade Journal
               </p>
@@ -505,16 +518,16 @@ export default function ScrollStoryShowcase({
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
               <div className="sm:col-span-6 flex flex-col gap-3.5">
                 {DRIFT_ITEMS.map((item, idx) => {
-                  const spread = reducedMotion ? 0 : (1 - driftProgress) * (idx === 0 ? -18 : idx === 1 ? 22 : -14);
+                  const spread = reducedMotion || isCompactViewport ? 0 : (1 - driftProgress) * (idx === 0 ? -18 : idx === 1 ? 22 : -14);
                   const opacity = reducedMotion ? 1 : 0.45 + driftProgress * 0.55;
                   return (
                     <div
                       key={item.title}
                       style={{
-                        transform: `translate3d(${spread}px, ${reducedMotion ? 0 : (1 - driftProgress) * (idx - 1) * 10}px, 0)`,
+                        transform: `translate3d(${spread}px, ${reducedMotion || isCompactViewport ? 0 : (1 - driftProgress) * (idx - 1) * 10}px, 0)`,
                         opacity,
                       }}
-                      className="rounded-2xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-5 shadow-[0_2px_14px_rgba(0,0,0,0.04)] transition-transform duration-300"
+                      className="rounded-2xl bg-white/95 backdrop-blur-md border border-black/[0.06] p-5 shadow-[0_2px_14px_rgba(0,0,0,0.04)] transition-transform duration-300"
                     >
                       <div className="mb-1.5">
                         <span className="text-[11px] font-semibold tracking-wide text-[#86868b] uppercase">
@@ -528,7 +541,7 @@ export default function ScrollStoryShowcase({
                 })}
               </div>
 
-              <div className="sm:col-span-6 rounded-3xl bg-[#0a0a0d] text-white p-7 flex flex-col justify-between shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
+              <div className="sm:col-span-6 rounded-3xl bg-[#0a0a0d] text-white p-5 sm:p-7 flex flex-col justify-between shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
                 <div>
                   <span className="text-[11px] font-semibold tracking-wider text-[#2997ff] uppercase">
                     Organized Ledger
@@ -568,9 +581,9 @@ export default function ScrollStoryShowcase({
       </section>
 
       {/* SECTION 3: SCROLL-FILLING CONTINUOUS TIMELINE CARD */}
-      <section id="timeline" ref={timelineRef} className="bg-transparent pb-20 sm:pb-24">
-        <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
+      <section id="timeline" ref={timelineRef} className="bg-transparent pb-14 sm:pb-24">
+        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10">
+          <div className="rounded-3xl bg-white/95 backdrop-blur-md border border-black/[0.06] p-5 sm:p-8 lg:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
             <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
               <div>
                 <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-2">
@@ -580,7 +593,7 @@ export default function ScrollStoryShowcase({
                   One continuous intraday loop.
                 </h2>
               </div>
-              <div className="text-right tabular-nums">
+              <div className="text-left sm:text-right tabular-nums">
                 <span className="text-xs text-[#86868b] block">Session completion</span>
                 <span className="text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
                   {Math.round(timelineProgress * 100)}%
@@ -595,7 +608,7 @@ export default function ScrollStoryShowcase({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
               {TIMELINE_MILESTONES.map((m) => {
                 const active = timelineProgress >= m.threshold;
                 return (
@@ -618,9 +631,9 @@ export default function ScrollStoryShowcase({
       </section>
 
       {/* SECTION 4: AI ANALYZER GLASS PORTAL */}
-      <section id="ai-portal" className="bg-transparent pb-16 sm:pb-20">
-        <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+      <section id="ai-portal" className="bg-transparent pb-14 sm:pb-20">
+        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10">
+          <div className="rounded-3xl bg-white/95 backdrop-blur-md border border-black/[0.06] p-5 sm:p-7 lg:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center">
             <div className="lg:col-span-5 space-y-3.5">
               <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
                 AI Stock &amp; Trade Check
@@ -641,7 +654,7 @@ export default function ScrollStoryShowcase({
             </div>
 
             <div className="lg:col-span-7">
-              <div className="h-[260px] sm:h-[310px] w-full rounded-2xl overflow-hidden bg-[#a8b0bd] border border-black/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_12px_32px_rgba(15,23,42,0.08)]">
+              <div className="h-[220px] sm:h-[290px] lg:h-[310px] w-full rounded-2xl overflow-hidden bg-[#a8b0bd] border border-black/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_12px_32px_rgba(15,23,42,0.08)]">
                 <div className="shader-frame">
                   <GlassAiButton onActivate={onLaunchAnalyzer} />
                 </div>
@@ -652,9 +665,9 @@ export default function ScrollStoryShowcase({
       </section>
 
       {/* SECTION 5: PRIVACY & CONTROL STRIP */}
-      <section id="privacy" className="bg-transparent pb-16 sm:pb-20">
-        <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-9 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+      <section id="privacy" className="bg-transparent pb-14 sm:pb-20">
+        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-10">
+          <div className="rounded-3xl bg-white/95 backdrop-blur-md border border-black/[0.06] p-5 sm:p-7 lg:p-9 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col md:flex-row md:items-center md:justify-between gap-5 sm:gap-6">
             <div className="flex items-start gap-4">
               <div className="h-11 w-11 rounded-2xl bg-[#f5f5f7] flex items-center justify-center shrink-0 text-[#1d1d1f]">
                 <Lock className="w-5 h-5" />

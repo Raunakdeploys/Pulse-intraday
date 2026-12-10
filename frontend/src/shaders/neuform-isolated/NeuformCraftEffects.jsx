@@ -54,7 +54,7 @@ const EFFECTS = {
                     float dot_mask = smoothstep(radius, radius - 0.1, dist);
 
                     vec3 bg_white = vec3(1.0);
-                    vec3 final_color = mix(bg_white, dot_ink, dot_mask * 0.26);`
+                    vec3 final_color = mix(bg_white, dot_ink, dot_mask * 0.16);`
         );
       }
 

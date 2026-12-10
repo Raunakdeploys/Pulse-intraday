@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import "../threeui.css";
+import { BellFieldBackground } from "../bell-field/BellFieldBackground";
 import matrixFieldSource from "./sources/matrix-field.html?raw";
 import flowFieldSource from "./sources/flow-field.html?raw";
+import topoFieldSource from "./sources/topo-field.html?raw";
 
 export const NEUFORM_BATCH_DEFAULTS = {
   mode: "dark",
@@ -130,6 +132,32 @@ const EFFECTS = {
           .replace("alpha: 0.15 + Math.random() * 0.55,", "alpha: 0.07 + Math.random() * 0.21,");
       }
 
+      return next;
+    },
+  },
+  topoField: {
+    title: "Topo Field",
+    source: topoFieldSource,
+    supportsMode: true,
+    background: (mode) => (mode === "light" ? LIGHT_PAPER : "#000000"),
+    targets: [{ selector: "#topo-canvas", role: "background" }],
+    patch(source, { length, density, mode }) {
+      let next = source
+        .replace("float noiseScale = 1.4;", `float noiseScale = ${glslFloat(1.4 * length, 3)};`)
+        .replace("float numBands = 10.0;", `float numBands = ${glslFloat(10 * density, 2)};`);
+      if (mode === "light") {
+        // Additive white-on-black does not invert cleanly — mix paper toward ink by line strength.
+        next = next
+          .replace("gridLines = clamp(gridLines, 0.0, 1.0) * 0.12;", "gridLines = clamp(gridLines, 0.0, 1.0) * 0.55;")
+          .replace(
+            "float topoLines = smoothstep(0.02, 0.00, triangleWave) * 0.45;",
+            "float topoLines = smoothstep(0.03, 0.00, triangleWave) * 0.95;",
+          )
+          .replace(
+            "vec3 color = vec3(0.0);\n                    color += vec3(1.0) * gridLines;\n                    color += vec3(1.0) * topoLines;",
+            "vec3 paper = vec3(0.933, 0.945, 0.965);\n                    vec3 ink = vec3(0.12, 0.14, 0.18);\n                    float lines = clamp(gridLines + topoLines, 0.0, 1.0);\n                    vec3 color = mix(paper, ink, lines);",
+          );
+      }
       return next;
     },
   },
@@ -285,6 +313,7 @@ function createEffectComponent(definition) {
 
 export const MatrixField = createEffectComponent(EFFECTS.matrixField);
 export const FlowField = createEffectComponent(EFFECTS.flowField);
+export const TopoField = createEffectComponent(EFFECTS.topoField);
 
 const PORTAL_FIELD_VARIANTS = {
   "flow-field": EFFECTS.flowField,
@@ -292,6 +321,20 @@ const PORTAL_FIELD_VARIANTS = {
 };
 
 export function PortalFieldCollection({ variant = "flow-field", ...props }) {
+  if (variant === "bell-field") {
+    return <BellFieldBackground {...props} />;
+  }
   const definition = PORTAL_FIELD_VARIANTS[variant] ?? EFFECTS.flowField;
+  return <NeuformBatchEffect {...props} variant={variant} definition={definition} />;
+}
+
+export { BellFieldBackground };
+
+const CONSTELLATION_FIELD_VARIANTS = {
+  "topo-field": EFFECTS.topoField,
+};
+
+export function ConstellationField({ variant = "topo-field", ...props }) {
+  const definition = CONSTELLATION_FIELD_VARIANTS[variant] ?? EFFECTS.topoField;
   return <NeuformBatchEffect {...props} variant={variant} definition={definition} />;
 }

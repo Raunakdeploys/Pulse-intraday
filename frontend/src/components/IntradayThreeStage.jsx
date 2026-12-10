@@ -711,7 +711,7 @@ export default function IntradayThreeStage({ targetProgressRef, intradayData, re
   return (
     <div
       ref={mountRef}
-      className="h-[300px] md:h-[74vh] md:min-h-[480px] md:max-h-[720px] w-full rounded-3xl bg-[#09090b] ring-1 ring-white/[0.08] overflow-hidden"
+      className="h-[260px] sm:h-[320px] md:h-[380px] lg:h-[74vh] lg:min-h-[480px] lg:max-h-[720px] w-full rounded-3xl bg-[#09090b] ring-1 ring-white/[0.08] overflow-hidden"
       aria-label="Interactive 3D real-day intraday trading chart"
     />
   );

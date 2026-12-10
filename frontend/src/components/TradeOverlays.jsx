@@ -169,7 +169,7 @@ export function TradeInspectorDrawer({ trade, open, onClose, onSave, onDelete, o
         </div>
 
         {/* Highlight PnL Strip */}
-        <div className="rounded-xl bg-[#f5f5f7] border border-black/[0.05] p-4 flex items-center justify-between gap-4 tabular-nums">
+        <div className="rounded-xl bg-[#f5f5f7] border border-black/[0.05] p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 tabular-nums">
           <div>
             <p className="text-xs text-[#6e6e73]">{isOpenPending ? 'Position Status' : 'Realized Profit / Loss'}</p>
             {isOpenPending ? (
@@ -188,7 +188,7 @@ export function TradeInspectorDrawer({ trade, open, onClose, onSave, onDelete, o
               </p>
             )}
           </div>
-          <div className="text-right">
+          <div className="text-left sm:text-right">
             <p className="text-xs text-[#6e6e73]">Return / Planned R:R</p>
             <p className="text-sm font-semibold text-[#1d1d1f] mt-0.5">
               {isOpenPending ? 'No exit yet' : formatSignedPct(liveMetrics.pnlPct)} · {liveMetrics.plannedRR}R
@@ -354,7 +354,7 @@ export function TradeInspectorDrawer({ trade, open, onClose, onSave, onDelete, o
               AI Audit
             </Button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {confirmingDelete ? (
                 <>
                   <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setConfirmingDelete(false)}>
@@ -748,8 +748,8 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
           className="w-full rounded-xl border border-black/10 bg-[#f5f5f7]/70 p-3.5 text-xs font-mono text-[#1d1d1f] focus:bg-white focus:outline-none focus-visible:border-[#0071e3] focus-visible:ring-3 focus-visible:ring-[#0071e3]/15"
         />
 
-        <div className="rounded-2xl bg-[#f5f5f7] p-4 space-y-2 text-xs tabular-nums">
-          <div className="flex items-center justify-between">
+        <div className="rounded-2xl bg-[#f5f5f7] p-3.5 sm:p-4 space-y-2 text-xs tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-[#6e6e73]">
               <FileSpreadsheet className="w-4 h-4 text-[#0071e3]" />
               Detected format: <strong className="text-[#1d1d1f] uppercase">{parsed.format}</strong>
