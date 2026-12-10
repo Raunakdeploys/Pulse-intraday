@@ -3,7 +3,7 @@ export const INTRO_PAGES = [
     id: 'why-pulse',
     step: 'Start',
     shortLabel: 'Cover',
-    kicker: 'Pulse Intraday · Beginner NSE Guide',
+    kicker: 'pulse intraday · Beginner NSE Guide',
   },
   {
     id: 'nse-data',

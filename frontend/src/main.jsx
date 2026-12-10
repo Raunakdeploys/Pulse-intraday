@@ -1,3 +1,4 @@
+import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/plus-jakarta-sans';
 import '@fontsource-variable/syne';
 import { StrictMode } from 'react';

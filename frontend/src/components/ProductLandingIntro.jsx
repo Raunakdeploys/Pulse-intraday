@@ -448,13 +448,13 @@ export default function ProductLandingIntro({
           <div className="flex flex-col justify-between gap-5 sm:gap-7">
             <div>
               <p className="text-xs sm:text-sm font-semibold text-[#3B536D] tracking-tight">
-                Pulse Intraday · Clear Beginner Guide
+                <span className="brand-wordmark text-[13px] sm:text-[14px]">pulse intraday</span> · Clear Beginner Guide
               </p>
               <h1 className="font-brand mt-2.5 text-balance text-[clamp(1.75rem,4.2vw,3.35rem)] font-bold tracking-[-0.02em] leading-[1.08] text-[#1E2022]">
                 Learn Indian stocks step by step, in plain English.
               </h1>
               <p className="mt-3.5 max-w-2xl text-sm sm:text-base lg:text-[17px] leading-[1.62] text-[#4B5158]">
-                No intimidating price charts on arrival. Scroll down to flip horizontally through all six tools inside Pulse Intraday—and see how each one helps beginners trade calmly.
+                No intimidating price charts on arrival. Scroll down to flip horizontally through all six tools inside <span className="brand-wordmark text-[#1E2022]">pulse intraday</span>—and see how each one helps beginners trade calmly.
               </p>
             </div>
 
@@ -1126,7 +1126,7 @@ export default function ProductLandingIntro({
               Ready to explore the live NSE workspace?
             </h2>
             <p className="mt-3 max-w-lg text-sm sm:text-base leading-relaxed text-[#4B5158]">
-              Step inside Pulse Intraday to test live NSE quotes, log your first paper trade, and run a real Bull vs. Bear AI debate.
+              Step inside <span className="brand-wordmark text-[#1E2022]">pulse intraday</span> to test live NSE quotes, log your first paper trade, and run a real Bull vs. Bear AI debate.
             </p>
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3.5">
@@ -1135,7 +1135,7 @@ export default function ProductLandingIntro({
                 onClick={triggerHomeEntry}
                 className="h-11 px-6 rounded-full inline-flex items-center justify-center gap-2 text-sm font-semibold bg-[#1E2022] text-white border border-[#1E2022] hover:bg-[#31353A] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#3B536D]/35"
               >
-                Enter Pulse Intraday
+                Enter <span className="brand-wordmark">pulse intraday</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 

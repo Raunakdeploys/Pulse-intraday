@@ -683,7 +683,7 @@ export default function ZenMarketSanctuaryPage({
                 Three simple checks before anyone clicks buy.
               </h2>
               <p className="max-w-md text-sm text-[#94a3b8] leading-relaxed">
-                Instead of staring at twenty noisy lines, pulse intraday grades {selectedSymbol} across three kid-clear yardsticks. Click a pathway card to inspect its rule.
+                Instead of staring at twenty noisy lines, <span className="brand-wordmark text-white">pulse intraday</span> grades {selectedSymbol} across three kid-clear yardsticks. Click a pathway card to inspect its rule.
               </p>
             </RevealBlock>
 

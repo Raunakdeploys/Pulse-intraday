@@ -326,7 +326,7 @@ function PulseAppShell() {
               navigate('/');
               window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
             }}
-            aria-label="Pulse Intraday home"
+            aria-label="pulse intraday home"
             className="group inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
           >
             <BrandWordmark size="md" />
@@ -570,7 +570,7 @@ function PulseAppShell() {
                 <div className="mx-auto max-w-md px-4 sm:px-6 py-10 sm:py-16">
                   <div className="rounded-3xl bg-white p-5 sm:p-7 shadow-[0_4px_24px_rgba(0,0,0,0.05)]">
                     <h1 className="text-xl font-semibold tracking-[-0.025em] text-[#1d1d1f] mb-1">
-                      Sign in to Pulse Intraday
+                      Sign in to <span className="brand-wordmark">pulse intraday</span>
                     </h1>
                     <p className="text-xs text-[#6e6e73] mb-5">
                       Use one-click Demo Trader access or verify with a 6-digit email OTP.

@@ -4,6 +4,7 @@
 @theme inline {
   --font-sans: "Plus Jakarta Sans Variable", -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
   --font-brand: "Syne Variable", "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --font-wordmark: "DM Sans Variable", "Plus Jakarta Sans Variable", system-ui, sans-serif;
   --color-canvas: #f5f5f7;
   --color-surface: #ffffff;
   --color-ink: #1d1d1f;
@@ -34,15 +35,10 @@
 }
 
 .brand-wordmark {
-  font-family: var(--font-sans);
-  font-weight: 600;
-  color: #1d1d1f;
-  letter-spacing: -0.025em;
+  font-family: var(--font-wordmark);
+  font-weight: 500;
+  letter-spacing: -0.035em;
   line-height: 1;
-}
-
-.dark .brand-wordmark {
-  color: #ffffff;
 }
 
 .no-scrollbar::-webkit-scrollbar {
