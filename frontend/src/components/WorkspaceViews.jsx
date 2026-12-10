@@ -1037,6 +1037,125 @@ export function AiAnalyzerView({ seedTrade }) {
                   </div>
                 )}
 
+                {report.debateTranscript?.nvidia && (
+                  <div className="rounded-2xl border border-[#76b900]/30 bg-[#76b900]/[0.05] p-4 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#4d7c0f] block">
+                          3rd Live Debate Seat · NVIDIA NIM
+                        </span>
+                        <strong className="text-[#1d1d1f] text-sm">
+                          NVIDIA Debate Challenger ({report.debateTranscript.nvidia.modelUsed})
+                        </strong>
+                      </div>
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#76b900]/30 font-semibold capitalize text-[#365314]">
+                          {report.debateTranscript.nvidia.stance}
+                        </span>
+                        <span className="font-bold text-[#365314]">
+                          {Math.round(Number(report.debateTranscript.nvidia.confidence || 0) * 100)}%
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[#1d1d1f] leading-relaxed">{report.debateTranscript.nvidia.thesis}</p>
+                    {(report.debateTranscript.nvidia.keyPoints || []).length > 0 && (
+                      <ul className="space-y-1 text-[#424245]">
+                        {report.debateTranscript.nvidia.keyPoints.map((pt, idx) => (
+                          <li key={idx}>• {pt}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {report.debateTranscript.nvidia.strongestCounterpoint && (
+                      <p className="text-[#365314] bg-white/75 rounded-xl px-3 py-2 border border-[#76b900]/20">
+                        <strong>Blind-Spot Challenge:</strong> {report.debateTranscript.nvidia.strongestCounterpoint}
+                      </p>
+                    )}
+                    {report.debateTranscript.nvidia.reasoningTrace && (
+                      <details className="pt-1">
+                        <summary className="cursor-pointer font-medium text-[#4d7c0f] hover:underline">
+                          View NVIDIA model reasoning trace
+                        </summary>
+                        <pre className="mt-2 whitespace-pre-wrap rounded-xl bg-white/85 border border-black/[0.06] p-3 text-[11px] leading-relaxed text-[#424245] max-h-52 overflow-y-auto">
+                          {report.debateTranscript.nvidia.reasoningTrace}
+                        </pre>
+                      </details>
+                    )}
+                  </div>
+                )}
+
+                {report.nvidiaReasoning ? (
+                  <div className="rounded-2xl border border-[#0071e3]/25 bg-[#f8fafc] p-4 text-xs space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#0071e3] block">
+                          Side-by-Side Second Opinion · NVIDIA Reasoning Advisor
+                        </span>
+                        <strong className="text-[#1d1d1f] text-sm block">{report.nvidiaReasoning.headline}</strong>
+                        <span className="text-[11px] text-[#6e6e73]">
+                          Model: {report.nvidiaReasoning.modelUsed} · Posture: {report.nvidiaReasoning.actionSuggestion}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <span className="px-2.5 py-0.5 rounded-full bg-white border border-black/[0.08] font-semibold text-[#1d1d1f]">
+                          {report.nvidiaReasoning.stance}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#0071e3]/10 font-semibold text-[#0071e3]">
+                          {Math.round(Number(report.nvidiaReasoning.confidence || 0) * 100)}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="text-[#1d1d1f] leading-relaxed">{report.nvidiaReasoning.reasoningSummary}</p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {(report.nvidiaReasoning.entryConditions || []).length > 0 && (
+                        <div className="rounded-xl bg-white border border-black/[0.06] p-3 space-y-1">
+                          <strong className="text-[#16a34a] block">Confirmation / Entry Suggestions</strong>
+                          <ul className="space-y-1 text-[#424245]">
+                            {report.nvidiaReasoning.entryConditions.map((item, idx) => (
+                              <li key={idx}>• {item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {(report.nvidiaReasoning.riskWarnings || []).length > 0 && (
+                        <div className="rounded-xl bg-white border border-black/[0.06] p-3 space-y-1">
+                          <strong className="text-[#dc2626] block">NVIDIA Risk Warnings & Gaps</strong>
+                          <ul className="space-y-1 text-[#424245]">
+                            {report.nvidiaReasoning.riskWarnings.map((item, idx) => (
+                              <li key={idx}>• {item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+
+                    {report.nvidiaReasoning.invalidationTrigger && (
+                      <p className="text-[11px] text-[#6e6e73]">
+                        <strong className="text-[#1d1d1f]">NVIDIA Invalidation Trigger:</strong> {report.nvidiaReasoning.invalidationTrigger}
+                      </p>
+                    )}
+
+                    {report.nvidiaReasoning.reasoningTrace && (
+                      <details>
+                        <summary className="cursor-pointer font-medium text-[#0071e3] hover:underline">
+                          Inspect NVIDIA step-by-step reasoning trace
+                        </summary>
+                        <pre className="mt-2 whitespace-pre-wrap rounded-xl bg-white border border-black/[0.06] p-3 text-[11px] leading-relaxed text-[#424245] max-h-52 overflow-y-auto">
+                          {report.nvidiaReasoning.reasoningTrace}
+                        </pre>
+                      </details>
+                    )}
+                  </div>
+                ) : report.nvidiaStatus && (
+                  <div className="rounded-2xl border border-black/[0.06] bg-[#f5f5f7]/70 px-4 py-3 text-xs text-[#6e6e73]">
+                    <strong className="text-[#1d1d1f]">NVIDIA NIM Reasoning & Extra Debate Seat:</strong>{' '}
+                    {!report.nvidiaStatus.configured
+                      ? 'Add NVIDIA_API_KEY in Vercel Environment Variables (and redeploy) to run live NVIDIA NIM reasoning suggestions and the 3rd NVIDIA debate model alongside Gemini.'
+                      : `Live NVIDIA call unavailable (${report.nvidiaStatus.reasoningError || report.nvidiaStatus.debateError || 'timeout'}). No fake output was generated; Gemini results above remain verified.`}
+                  </div>
+                )}
+
                 {(report.analysis?.sizingGuidance || report.suggestedRiskPlan?.allocationDecision) && (
                   <div className="rounded-2xl border border-black/[0.06] p-4 text-xs space-y-1.5 tabular-nums">
                     <strong className="text-[#1d1d1f] block">Position Sizing & Paper Risk Limits</strong>

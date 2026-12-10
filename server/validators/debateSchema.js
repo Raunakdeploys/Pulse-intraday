@@ -26,7 +26,10 @@ export function validateRebuttal(rawRebuttal, side, evidenceMap) {
   };
 }
 
-export function validateDebateRecord(rawDebate, { bullReport, bearReport, bullRebuttal, bearRebuttal, evidenceMap }) {
+export function validateDebateRecord(
+  rawDebate,
+  { bullReport, bearReport, bullRebuttal, bearRebuttal, nvidiaDebateReport = null, nvidiaReasoningReport = null, evidenceMap }
+) {
   const disputedClaims = Array.isArray(rawDebate?.disputedClaims)
     ? rawDebate.disputedClaims.slice(0, 8).map((d) => ({
         topic: String(d?.topic || ''),
@@ -38,7 +41,7 @@ export function validateDebateRecord(rawDebate, { bullReport, bearReport, bullRe
 
   // Aggregate unsupported claims from validated Bull & Bear reports plus moderator detections
   const autoUnsupported = [];
-  for (const rep of [bullReport, bearReport].filter(Boolean)) {
+  for (const rep of [bullReport, bearReport, nvidiaDebateReport].filter(Boolean)) {
     for (const c of rep.claims || []) {
       if (c.unsupported) {
         autoUnsupported.push({
@@ -70,6 +73,7 @@ export function validateDebateRecord(rawDebate, { bullReport, bearReport, bullRe
       ...(Array.isArray(rawDebate?.missingEvidence) ? rawDebate.missingEvidence.map(String) : []),
       ...(bullReport?.missingEvidence || []),
       ...(bearReport?.missingEvidence || []),
+      ...(nvidiaDebateReport?.missingEvidence || []),
     ])
   ).slice(0, 12);
 
@@ -79,6 +83,11 @@ export function validateDebateRecord(rawDebate, { bullReport, bearReport, bullRe
     bullModel: rawDebate?.bullModel || bullReport?.modelName || null,
     bearModel: rawDebate?.bearModel || bearReport?.modelName || null,
     moderatorModel: rawDebate?.moderatorModel || null,
+    nvidiaDebateReportId: nvidiaDebateReport?.id || null,
+    nvidiaModel: nvidiaDebateReport?.modelName || null,
+    nvidiaStance: nvidiaDebateReport?.stance || null,
+    nvidiaSummary: nvidiaDebateReport?.summary || null,
+    nvidiaReasoningModel: nvidiaReasoningReport?.modelName || null,
     roundsCompleted: 2,
     maxRoundsEnforced: 2,
     sharedConclusions: Array.isArray(rawDebate?.sharedConclusions)

@@ -513,11 +513,25 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const analystReports =
     debatePayload?.analystReports?.length > 0
       ? debatePayload.analystReports
-      : (debatePayload?.reports || []).filter((r) => !['bull_researcher', 'bear_researcher'].includes(r.agent_name));
+      : (debatePayload?.reports || []).filter(
+          (r) =>
+            !['bull_researcher', 'bear_researcher', 'nvidia_debate_challenger', 'nvidia_reasoning_advisor'].includes(
+              r.agent_name
+            )
+        );
   const bullReport =
     debatePayload?.bullReport || (debatePayload?.reports || []).find((r) => r.agent_name === 'bull_researcher');
   const bearReport =
     debatePayload?.bearReport || (debatePayload?.reports || []).find((r) => r.agent_name === 'bear_researcher');
+  const nvidiaDebateReport =
+    debatePayload?.nvidiaDebateReport ||
+    (debatePayload?.reports || []).find((r) => r.agent_name === 'nvidia_debate_challenger') ||
+    null;
+  const nvidiaReasoningReport =
+    debatePayload?.nvidiaReasoningReport ||
+    (debatePayload?.reports || []).find((r) => r.agent_name === 'nvidia_reasoning_advisor') ||
+    null;
+  const nvidiaConfigured = Boolean(debatePayload?.nvidiaConfigured);
   const debateRecord = debatePayload?.debate;
   const partialFailures = runDetail?.partialFailures || debatePayload?.partialFailures || [];
   const qualityGate =
@@ -912,6 +926,9 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           <DebateInfographic
             bullReport={bullReport}
             bearReport={bearReport}
+            nvidiaDebateReport={nvidiaDebateReport}
+            nvidiaReasoningReport={nvidiaReasoningReport}
+            nvidiaConfigured={nvidiaConfigured}
             debateRecord={debateRecord}
             forecast={forecast}
             analystReports={analystReports}
