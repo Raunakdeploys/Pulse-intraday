@@ -619,6 +619,14 @@ export function createPulseRouter({
       errors.push('Enter an exit price when marking a trade as CLOSED.');
     }
 
+    if ((!existing || status === 'OPEN') && Number.isFinite(entryPrice) && Number.isFinite(stopLoss)) {
+      if (side === 'LONG' && stopLoss > entryPrice) {
+        errors.push('For a LONG (Buy) trade, stop loss must be below entry price.');
+      } else if (side === 'SHORT' && stopLoss < entryPrice) {
+        errors.push('For a SHORT (Sell) trade, stop loss must be above entry price.');
+      }
+    }
+
     let sessionDate = existing?.session_date || new Date().toISOString().slice(0, 10);
     if (body.session_date !== undefined && String(body.session_date).trim() !== '') {
       const candidateDate = String(body.session_date).trim().slice(0, 10);

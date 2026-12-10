@@ -72,12 +72,13 @@ export function TradeInspectorDrawer({ trade, open, onClose, onSave, onDelete, o
       Number.isFinite(entryNum) && targetNum !== null && Number.isFinite(targetNum) ? Math.abs(targetNum - entryNum) : null;
     const plannedRR = riskPerShare > 0 && rewardPerShare !== null ? (rewardPerShare / riskPerShare).toFixed(2) : '—';
 
-    return { pnl, pnlPct, plannedRR };
+    return { pnl, pnlPct, plannedRR, hasExit };
   }, [quantity, entryPrice, stopLoss, targetPrice, exitPrice, side, trade?.pnl, trade?.pnl_pct]);
 
   if (!trade) return null;
 
   const isProfit = liveMetrics.pnl >= 0;
+  const isOpenPending = !liveMetrics.hasExit && Number(liveMetrics.pnl) === 0;
   const setupOptions = SETUPS.includes(setup) ? SETUPS : [setup, ...SETUPS];
 
   const handleSave = async (e) => {
@@ -150,7 +151,7 @@ export function TradeInspectorDrawer({ trade, open, onClose, onSave, onDelete, o
     <Drawer
       open={open}
       onClose={onClose}
-      title={`${trade.symbol} · ${trade.side}`}
+      title={`${trade.symbol} · ${trade.side === 'LONG' ? 'Buy (LONG)' : 'Sell (SHORT)'}`}
       subtitle={`${trade.company_name || trade.symbol} · ${trade.setup}`}
     >
       <div className="space-y-5">
@@ -168,23 +169,29 @@ export function TradeInspectorDrawer({ trade, open, onClose, onSave, onDelete, o
         </div>
 
         {/* Highlight PnL Strip */}
-        <div className="rounded-2xl bg-[#f5f5f7] p-4 flex items-center justify-between gap-4 tabular-nums">
+        <div className="rounded-xl bg-[#f5f5f7] border border-black/[0.05] p-4 flex items-center justify-between gap-4 tabular-nums">
           <div>
-            <p className="text-xs text-[#6e6e73]">Realized / Tracked P&L</p>
-            <p
-              className={cn(
-                'text-2xl font-semibold tracking-[-0.03em] mt-0.5',
-                isProfit ? 'text-[#16a34a]' : 'text-[#dc2626]'
-              )}
-            >
-              {liveMetrics.pnl >= 0 ? '+' : ''}
-              {formatInr(liveMetrics.pnl)}
-            </p>
+            <p className="text-xs text-[#6e6e73]">{isOpenPending ? 'Position Status' : 'Realized Profit / Loss'}</p>
+            {isOpenPending ? (
+              <p className="text-xl font-semibold tracking-[-0.02em] mt-0.5 text-[#0071e3]">
+                Open · Tracking
+              </p>
+            ) : (
+              <p
+                className={cn(
+                  'text-2xl font-semibold tracking-[-0.03em] mt-0.5',
+                  isProfit ? 'text-[#16a34a]' : 'text-[#dc2626]'
+                )}
+              >
+                {liveMetrics.pnl >= 0 ? '+' : ''}
+                {formatInr(liveMetrics.pnl)}
+              </p>
+            )}
           </div>
           <div className="text-right">
             <p className="text-xs text-[#6e6e73]">Return / Planned R:R</p>
             <p className="text-sm font-semibold text-[#1d1d1f] mt-0.5">
-              {formatSignedPct(liveMetrics.pnlPct)} · {liveMetrics.plannedRR}R
+              {isOpenPending ? 'No exit yet' : formatSignedPct(liveMetrics.pnlPct)} · {liveMetrics.plannedRR}R
             </p>
           </div>
         </div>
@@ -264,7 +271,9 @@ export function TradeInspectorDrawer({ trade, open, onClose, onSave, onDelete, o
               <FieldError message={fieldErrors.entry_price} />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#6e6e73] mb-1">Stop Loss (₹)</label>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1">
+                Stop Loss (₹) <span className="text-[10px] text-[#86868b]">({side === 'LONG' ? 'below entry' : 'above entry'})</span>
+              </label>
               <Input
                 type="number"
                 min="0.05"
@@ -540,13 +549,15 @@ export function LogTradeModal({ open, onClose, onCreate }) {
             <FieldError message={fieldErrors.entry_price} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Stop Loss (₹)</label>
+            <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">
+              Stop Loss (₹) <span className="text-[10px] text-[#86868b]">({side === 'LONG' ? '< entry' : '> entry'})</span>
+            </label>
             <Input
               type="number"
               min="0.05"
               step="0.05"
               inputMode="decimal"
-              placeholder="1304.00"
+              placeholder={side === 'LONG' ? '1304.00' : '1328.00'}
               value={stopLoss}
               onChange={(e) => setStopLoss(e.target.value)}
             />

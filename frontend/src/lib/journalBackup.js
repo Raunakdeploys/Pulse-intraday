@@ -127,10 +127,17 @@ export function validateTradeFields({
 
   const stopRaw = String(stop_loss ?? '').trim();
   const stopNum = stopRaw === '' ? NaN : Number(stopRaw);
+  const checkDirectionalStop = !status || status === 'OPEN';
   if (!stopRaw || !Number.isFinite(stopNum) || stopNum <= 0) {
     errors.stop_loss = 'Enter a positive stop-loss price.';
   } else if (Number.isFinite(entryNum) && Math.abs(stopNum - entryNum) < 0.0001) {
     errors.stop_loss = 'Stop loss cannot be identical to entry price.';
+  } else if (checkDirectionalStop && Number.isFinite(entryNum)) {
+    if (side === 'LONG' && stopNum > entryNum) {
+      errors.stop_loss = 'For a LONG (Buy) trade, stop loss must be lower than entry price.';
+    } else if (side === 'SHORT' && stopNum < entryNum) {
+      errors.stop_loss = 'For a SHORT (Sell) trade, stop loss must be higher than entry price.';
+    }
   }
 
   const targetRaw = String(target_price ?? '').trim();

@@ -183,6 +183,21 @@ test('Validation guards & duplicate prevention block bad formats, missing fields
     });
     assert.equal(closedNoExit.status, 400);
 
+    // Inverted directional stop loss (LONG with stop above entry, SHORT with stop below entry)
+    const badLongStop = await apiJson(baseUrl, '/api/trades', {
+      method: 'POST',
+      token,
+      body: { symbol: 'ICICIBANK', side: 'LONG', setup: 'ORB Breakout', quantity: 50, entry_price: 10000, stop_loss: 12000 },
+    });
+    assert.equal(badLongStop.status, 400);
+
+    const badShortStop = await apiJson(baseUrl, '/api/trades', {
+      method: 'POST',
+      token,
+      body: { symbol: 'TCS', side: 'SHORT', setup: 'Mean Reversion', quantity: 10, entry_price: 4100, stop_loss: 3900 },
+    });
+    assert.equal(badShortStop.status, 400);
+
     // Valid create followed by exact duplicate -> 409 Conflict
     const payload = {
       symbol: 'SBIN',

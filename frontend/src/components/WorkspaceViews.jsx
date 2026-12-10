@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
   Bell,
   Check,
   Download,
@@ -26,10 +27,10 @@ import { pulseApi, getStoredToken } from '@/lib/api';
 import { cn, formatIndex, formatInr, formatSavedDateTime, formatSignedPct } from '@/lib/utils';
 import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
 
-const STATUS_STYLE = {
-  OPEN: 'text-[#0071e3]',
-  CLOSED: 'text-[#16a34a]',
-  REVIEW: 'text-[#d97706]',
+const STATUS_META = {
+  OPEN: { label: 'Open', cls: 'text-[#0071e3]' },
+  CLOSED: { label: 'Closed', cls: 'text-[#16a34a]' },
+  REVIEW: { label: 'Review', cls: 'text-[#d97706]' },
 };
 
 const STARTER_SAMPLE_TRADES = [
@@ -89,8 +90,13 @@ async function triggerJournalDownload(format) {
 function TradeRow({ trade, compact, onClick, onDelete }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const isPos = Number(trade.pnl || 0) >= 0;
+  const pnlVal = Number(trade.pnl || 0);
+  const isPos = pnlVal >= 0;
+  const hasExit = trade.exit_price !== null && trade.exit_price !== undefined;
+  const isOpenPending = !hasExit && pnlVal === 0;
   const savedStamp = formatSavedDateTime(trade.created_at, trade.session_date);
+  const statusMeta = STATUS_META[trade.status] || { label: trade.status, cls: 'text-[#6e6e73]' };
+  const isLong = trade.side === 'LONG';
 
   const handleConfirmDelete = async (e) => {
     e.stopPropagation();
@@ -119,85 +125,105 @@ function TradeRow({ trade, compact, onClick, onDelete }) {
         }
       }}
       className={cn(
-        'w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left hover:bg-[#f5f5f7]/70 transition-colors rounded-2xl px-3 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/30',
+        'group w-full grid grid-cols-1 sm:grid-cols-12 sm:items-center gap-2 sm:gap-3 text-left px-5 hover:bg-[#f9fafb] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071e3]/30',
         compact ? 'py-2.5' : 'py-3.5'
       )}
     >
-      <div className="flex items-center gap-3.5 min-w-0">
-        <div className="h-10 w-10 rounded-2xl bg-[#f5f5f7] text-[#1d1d1f] font-semibold text-xs flex items-center justify-center shrink-0 tabular-nums">
-          {trade.symbol.slice(0, 3)}
+      {/* Stock, Side & Saved Time */}
+      <div className="sm:col-span-5 min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-[#1d1d1f] truncate">{trade.symbol}</span>
+          <span
+            className={cn(
+              'px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wide uppercase',
+              isLong ? 'bg-[#ecfdf5] text-[#15803d]' : 'bg-[#fef2f2] text-[#b91c1c]'
+            )}
+          >
+            {isLong ? 'Buy' : 'Sell'}
+          </span>
+          <span className={cn('text-[11px] font-medium', statusMeta.cls)}>{statusMeta.label}</span>
         </div>
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-            <span className="text-sm font-semibold text-[#1d1d1f] truncate">{trade.symbol}</span>
-            <span className="text-[#c7c7cc]" aria-hidden="true">·</span>
-            <span className={cn('font-semibold text-[11px]', STATUS_STYLE[trade.status] || 'text-[#6e6e73]')}>
-              {trade.status}
-            </span>
-            <span className="text-[#c7c7cc]" aria-hidden="true">·</span>
-            <span className="text-[11px] text-[#86868b] tabular-nums whitespace-nowrap">{savedStamp}</span>
-          </div>
-          <p className="text-xs text-[#6e6e73] truncate tabular-nums mt-0.5">
-            {trade.side} · {trade.setup} · {trade.quantity} qty @ {formatInr(trade.entry_price)}
-            {trade.exit_price ? ` → ${formatInr(trade.exit_price)}` : ` · Stop ${formatInr(trade.stop_loss)}`}
-          </p>
-        </div>
+        <p className="text-[11px] text-[#86868b] tabular-nums mt-0.5">{savedStamp}</p>
       </div>
 
-      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 tabular-nums">
-        <div className="text-left sm:text-right">
-          <p className={cn('text-sm font-semibold', isPos ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
-            {trade.pnl >= 0 ? '+' : ''}
-            {formatInr(trade.pnl)}
-          </p>
-          <p className="text-[11px] text-[#86868b]">{formatSignedPct(trade.pnl_pct)}</p>
-        </div>
+      {/* Setup & Price Range */}
+      <div className="sm:col-span-3 min-w-0 tabular-nums">
+        <p className="text-xs font-medium text-[#1d1d1f] truncate">{trade.setup}</p>
+        <p className="text-[11px] text-[#6e6e73] truncate mt-0.5">
+          {trade.quantity} qty @ {formatInr(trade.entry_price)}
+          {hasExit ? ` → ${formatInr(trade.exit_price)}` : ` · Stop ${formatInr(trade.stop_loss)}`}
+        </p>
+      </div>
 
-        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => onClick(trade)}
-            aria-label={`Edit ${trade.symbol}`}
-            title="Edit trade"
-            className="h-8 px-2.5 rounded-lg bg-[#f5f5f7] hover:bg-[#e8e8ed] text-[#1d1d1f] text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Pencil className="w-3 h-3" />
-            <span className="hidden md:inline">Edit</span>
-          </button>
+      {/* Outcome / P&L */}
+      <div className="sm:col-span-2 flex sm:block items-center justify-between sm:text-right tabular-nums">
+        {isOpenPending ? (
+          <>
+            <p className="text-xs font-semibold text-[#0071e3]">Active</p>
+            <p className="text-[11px] text-[#86868b]">No exit yet</p>
+          </>
+        ) : (
+          <>
+            <p className={cn('text-sm font-semibold', isPos ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
+              {pnlVal >= 0 ? '+' : ''}
+              {formatInr(pnlVal)}
+            </p>
+            <p className="text-[11px] text-[#86868b]">{formatSignedPct(trade.pnl_pct)}</p>
+          </>
+        )}
+      </div>
 
-          {onDelete &&
-            (confirmingDelete ? (
-              <div className="inline-flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={handleConfirmDelete}
-                  className="h-8 px-2.5 rounded-lg bg-[#dc2626] text-white text-xs font-medium inline-flex items-center gap-1 hover:bg-[#b91c1c] cursor-pointer whitespace-nowrap"
-                >
-                  <Check className="w-3 h-3" />
-                  Confirm
-                </button>
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={() => setConfirmingDelete(false)}
-                  className="h-8 px-2 rounded-lg bg-[#f5f5f7] text-[#6e6e73] text-xs hover:text-[#1d1d1f] cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
+      {/* Quiet Inline Actions */}
+      <div
+        className="sm:col-span-2 flex items-center justify-end gap-3 shrink-0"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {confirmingDelete ? (
+          <div className="inline-flex items-center gap-2.5 text-xs">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+              className="font-semibold text-[#dc2626] hover:text-[#b91c1c] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <Check className="w-3.5 h-3.5" />
+              Delete
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmingDelete(false)}
+              className="text-[#6e6e73] hover:text-[#1d1d1f] cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => onClick(trade)}
+              aria-label={`Edit ${trade.symbol}`}
+              title="Edit trade"
+              className="text-xs font-medium text-[#6e6e73] hover:text-[#0071e3] inline-flex items-center gap-1 transition-colors cursor-pointer py-1"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Edit</span>
+            </button>
+
+            {onDelete && (
               <button
                 type="button"
                 onClick={() => setConfirmingDelete(true)}
                 aria-label={`Delete ${trade.symbol}`}
                 title="Delete trade"
-                className="h-8 w-8 rounded-lg bg-[#f5f5f7] hover:bg-[#fee2e2] text-[#6e6e73] hover:text-[#dc2626] inline-flex items-center justify-center transition-colors cursor-pointer"
+                className="text-[#86868b] hover:text-[#dc2626] inline-flex items-center justify-center transition-colors cursor-pointer p-1"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
-            ))}
-        </div>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -224,28 +250,29 @@ export function OverviewView({
     const openCount = trades.filter((t) => t.status === 'OPEN').length;
     const reviewCount = trades.filter((t) => t.status === 'REVIEW').length;
     const activeAlerts = alerts.filter((a) => Number(a.active) === 1).length;
-    const total = Math.max(1, trades.length);
 
     const setupMap = new Map();
     for (const t of trades) {
       const key = t.setup || 'Other';
-      const cur = setupMap.get(key) || { setup: key, count: 0, pnl: 0 };
+      const cur = setupMap.get(key) || { setup: key, count: 0, wins: 0, closedCount: 0, pnl: 0 };
       cur.count += 1;
       cur.pnl += Number(t.pnl || 0);
+      if (t.status === 'CLOSED' || t.exit_price !== null) {
+        cur.closedCount += 1;
+        if (Number(t.pnl || 0) > 0) cur.wins += 1;
+      }
       setupMap.set(key, cur);
     }
-    const setups = Array.from(setupMap.values()).sort((a, b) => b.count - a.count);
+    const setups = Array.from(setupMap.values()).sort((a, b) => b.pnl - a.pnl || b.count - a.count);
 
     return {
       netPnl,
       winRate,
+      winCount: wins.length,
       openCount,
       closedCount: closed.length,
       reviewCount,
       activeAlerts,
-      openPct: Math.round((openCount / total) * 100),
-      closedPct: Math.round((closed.length / total) * 100),
-      reviewPct: Math.max(0, 100 - Math.round((openCount / total) * 100) - Math.round((closed.length / total) * 100)),
       setups,
     };
   }, [trades, alerts]);
@@ -264,12 +291,12 @@ export function OverviewView({
   };
 
   return (
-    <div className="space-y-8">
-      {/* Top Action Strip */}
+    <div className="space-y-6">
+      {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-[#6e6e73]">
-            Educational Indian Stock Journal · Practice & review setups without broker clutter
+            Educational NSE Paper Journal · Track entries, stop limits, and strategy habits
           </p>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
             Intraday Overview
@@ -287,89 +314,120 @@ export function OverviewView({
         </div>
       </div>
 
-      {/* 4-Column Metric Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
-          <p className="text-xs font-medium text-[#6e6e73]">Total Paper / Trade P&L</p>
+      {/* Rookie / Judge Quick Guide Strip */}
+      <div className="rounded-2xl bg-white border border-black/[0.07] px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <span className="font-semibold text-[#1d1d1f]">How to use this workspace</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[#6e6e73]">
+          <button
+            type="button"
+            onClick={onOpenLogModal}
+            className="hover:text-[#0071e3] transition-colors cursor-pointer font-medium"
+          >
+            1. Log a trade &amp; safety stop
+          </button>
+          <span className="text-[#c7c7cc]" aria-hidden="true">→</span>
+          <button
+            type="button"
+            onClick={() => onNavigate('journal')}
+            className="hover:text-[#0071e3] transition-colors cursor-pointer font-medium"
+          >
+            2. Close &amp; track P&amp;L
+          </button>
+          <span className="text-[#c7c7cc]" aria-hidden="true">→</span>
+          <button
+            type="button"
+            onClick={() => onNavigate('analyzer')}
+            className="hover:text-[#0071e3] transition-colors cursor-pointer font-medium"
+          >
+            3. Check any stock with AI
+          </button>
+        </div>
+      </div>
+
+      {/* Unified 4-Cell Summary Strip (Replaces 5 nested shadow cards) */}
+      <div className="rounded-2xl bg-white border border-black/[0.07] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-black/[0.06]">
+        <div className="p-5">
+          <p className="text-xs font-medium text-[#6e6e73]">Net Paper / Trade P&amp;L</p>
           <p
             className={cn(
-              'mt-2 text-3xl sm:text-4xl font-semibold tracking-[-0.04em] tabular-nums',
+              'mt-1.5 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] tabular-nums',
               stats.netPnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
             )}
           >
             {stats.netPnl >= 0 ? '+' : ''}
             {formatInr(stats.netPnl)}
           </p>
-          <p className="mt-1.5 text-xs text-[#86868b] tabular-nums">{trades.length} logged setups</p>
+          <p className="mt-1 text-[11px] text-[#86868b] tabular-nums">
+            {stats.closedCount} closed · {stats.openCount} open · {stats.reviewCount} review
+          </p>
         </div>
 
-        <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
-          <p className="text-xs font-medium text-[#6e6e73]">Winning Trade Rate</p>
-          <p className="mt-2 text-3xl sm:text-4xl font-semibold tracking-[-0.04em] text-[#1d1d1f] tabular-nums">
+        <div className="p-5">
+          <p className="text-xs font-medium text-[#6e6e73]">Win Rate</p>
+          <p className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] tabular-nums">
             {stats.winRate}%
           </p>
-          <p className="mt-1.5 text-xs text-[#86868b] tabular-nums">
-            Across {stats.closedCount} completed trade{stats.closedCount === 1 ? '' : 's'}
+          <p className="mt-1 text-[11px] text-[#86868b] tabular-nums">
+            {stats.winCount} winning of {stats.closedCount} closed
           </p>
         </div>
 
-        <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
-          <p className="text-xs font-medium text-[#6e6e73]">Open & Needs Review</p>
-          <p className="mt-2 text-3xl sm:text-4xl font-semibold tracking-[-0.04em] text-[#1d1d1f] tabular-nums">
+        <div className="p-5">
+          <p className="text-xs font-medium text-[#6e6e73]">Open &amp; Needs Review</p>
+          <p className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] tabular-nums">
             {stats.openCount + stats.reviewCount}
           </p>
-          <p className="mt-1.5 text-xs text-[#86868b] tabular-nums">
+          <p className="mt-1 text-[11px] text-[#86868b] tabular-nums">
             {stats.openCount} active · {stats.reviewCount} to review
           </p>
         </div>
 
-        <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
-          <p className="text-xs font-medium text-[#6e6e73]">Active Price Watchers</p>
-          <p className="mt-2 text-3xl sm:text-4xl font-semibold tracking-[-0.04em] text-[#0071e3] tabular-nums">
+        <div className="p-5">
+          <p className="text-xs font-medium text-[#6e6e73]">Active Price Alerts</p>
+          <p className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#0071e3] tabular-nums">
             {stats.activeAlerts}
           </p>
-          <p className="mt-1.5 text-xs text-[#86868b]">NSE price level alerts</p>
+          <button
+            type="button"
+            onClick={() => onNavigate('alerts')}
+            className="mt-1 text-[11px] font-medium text-[#0071e3] hover:underline inline-flex items-center gap-1 cursor-pointer"
+          >
+            Manage NSE watchers
+            <ArrowRight className="w-3 h-3" />
+          </button>
         </div>
       </div>
 
-      {/* Proportional Segmented Breakdown Bar */}
-      <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <p className="text-xs font-semibold text-[#1d1d1f]">Journal Status Breakdown</p>
-          <div className="flex items-center gap-4 text-xs text-[#6e6e73] tabular-nums">
-            <span>Closed ({stats.closedCount})</span>
-            <span aria-hidden="true">·</span>
-            <span>Open ({stats.openCount})</span>
-            <span aria-hidden="true">·</span>
-            <span>Review ({stats.reviewCount})</span>
-          </div>
-        </div>
-        <div className="h-2.5 w-full rounded-full bg-[#f5f5f7] overflow-hidden flex gap-0.5">
-          <div className="h-full bg-[#16a34a] transition-all" style={{ width: `${stats.closedPct}%` }} />
-          <div className="h-full bg-[#0071e3] transition-all" style={{ width: `${stats.openPct}%` }} />
-          <div className="h-full bg-[#d97706] transition-all" style={{ width: `${stats.reviewPct}%` }} />
-        </div>
-      </div>
-
-      {/* 12-Column Bento: 7 Recent Trades + 5 Setup Breakdown */}
+      {/* Clean 12-Col Main Workspace: 8-Col Ledger + 4-Col Strategy & AI Check */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
-          <div className="flex items-center justify-between gap-4 mb-4">
+        {/* Recent Trades Hairline Table */}
+        <div className="lg:col-span-8 rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
+          <div className="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold text-[#1d1d1f]">Recent Intraday Trades</h2>
-              <p className="text-xs text-[#86868b]">Click Edit or Delete anytime, or tap a row for details.</p>
+              <h2 className="text-base font-semibold text-[#1d1d1f]">Recent Trades</h2>
+              <p className="text-xs text-[#86868b]">Tap any entry to edit, close, or review details.</p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('journal')}
-              className="text-xs font-medium text-[#0071e3] hover:underline cursor-pointer whitespace-nowrap"
+              className="text-xs font-medium text-[#0071e3] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               View all ({trades.length})
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="divide-y divide-black/[0.04]">
-            {trades.slice(0, 6).map((t) => (
+          {trades.length > 0 && (
+            <div className="hidden sm:grid sm:grid-cols-12 gap-3 px-5 py-2.5 bg-[#f9fafb] border-b border-black/[0.06] text-[11px] font-medium text-[#6e6e73]">
+              <span className="col-span-5">Stock &amp; Saved</span>
+              <span className="col-span-3">Setup &amp; Entry</span>
+              <span className="col-span-2 text-right">Outcome</span>
+              <span className="col-span-2 text-right">Actions</span>
+            </div>
+          )}
+
+          <div className="divide-y divide-black/[0.06]">
+            {trades.slice(0, 5).map((t) => (
               <TradeRow
                 key={t.id}
                 trade={t}
@@ -379,10 +437,10 @@ export function OverviewView({
               />
             ))}
             {trades.length === 0 && (
-              <div className="py-10 text-center space-y-3">
+              <div className="py-12 px-5 text-center space-y-3">
                 <p className="text-sm font-medium text-[#1d1d1f]">Your trade journal is empty yet.</p>
                 <p className="text-xs text-[#6e6e73] max-w-md mx-auto">
-                  Start by logging your own NSE paper trade, restoring an exported backup, or loading 3 sample trades to explore.
+                  Start by logging an NSE paper trade, restoring a backup, or loading 3 sample trades to explore.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <Button variant="primary" size="sm" onClick={onOpenLogModal}>
@@ -400,73 +458,87 @@ export function OverviewView({
           </div>
         </div>
 
-        <div className="lg:col-span-5 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-[#1d1d1f]">Strategy Performance</h2>
-              <p className="text-xs text-[#86868b]">Which setups help or hurt your balance</p>
+        {/* Right Rail: Clean Strategy Table + Compact AI Launch */}
+        <div className="lg:col-span-4 space-y-6">
+          <div className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
+            <div className="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#1d1d1f]">By Strategy</h2>
+                <p className="text-xs text-[#86868b]">Ranked by net profit</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('analyzer')}
+                className="text-xs font-medium text-[#0071e3] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                AI Audit
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('analyzer')}
-              className="text-xs font-medium text-[#0071e3] hover:underline cursor-pointer whitespace-nowrap"
-            >
-              AI Audit
-            </button>
+
+            <div className="divide-y divide-black/[0.06]">
+              {stats.setups.length === 0 ? (
+                <p className="px-5 py-6 text-xs text-[#86868b]">
+                  Strategy totals appear here once you log your first setup.
+                </p>
+              ) : (
+                stats.setups.map((item) => {
+                  const hasRealized = item.closedCount > 0 || item.pnl !== 0;
+                  return (
+                    <div
+                      key={item.setup}
+                      className="px-5 py-3 flex items-center justify-between gap-3 tabular-nums"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[#1d1d1f] truncate">{item.setup}</p>
+                        <p className="text-[11px] text-[#86868b]">
+                          {item.count} trade{item.count === 1 ? '' : 's'}
+                          {item.closedCount > 0 ? ` · ${item.wins} win${item.wins === 1 ? '' : 's'}` : ''}
+                        </p>
+                      </div>
+                      {hasRealized ? (
+                        <span
+                          className={cn(
+                            'text-sm font-semibold shrink-0',
+                            item.pnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
+                          )}
+                        >
+                          {item.pnl >= 0 ? '+' : ''}
+                          {formatInr(item.pnl)}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-[#0071e3] shrink-0">Open</span>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
 
-          <div className="space-y-4">
-            {stats.setups.length === 0 ? (
-              <p className="text-xs text-[#86868b] py-4">
-                Strategy breakdowns appear here once you log your first setup.
+          <div className="rounded-2xl bg-white border border-black/[0.07] p-5 space-y-3">
+            <div>
+              <p className="text-[11px] font-semibold tracking-wider text-[#0071e3] uppercase">
+                AI Research &amp; Debate
               </p>
-            ) : (
-              stats.setups.map((item) => {
-                const pct = Math.round((item.count / Math.max(1, trades.length)) * 100);
-                return (
-                  <div key={item.setup} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs tabular-nums">
-                      <span className="font-medium text-[#1d1d1f]">{item.setup}</span>
-                      <span className={cn('font-semibold', item.pnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
-                        {item.pnl >= 0 ? '+' : ''}
-                        {formatInr(item.pnl)} ({item.count})
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-[#f5f5f7] overflow-hidden">
-                      <div className="h-full rounded-full bg-[#0071e3]" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* AI Analyzer Glass Launch Stage */}
-      <div className="rounded-3xl bg-white p-6 sm:p-7 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-        <div className="lg:col-span-5 space-y-2.5">
-          <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
-            AI Research & Debate Hub
-          </p>
-          <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
-            Check any stock before risking capital
-          </h2>
-          <p className="text-xs sm:text-sm leading-relaxed text-[#6e6e73]">
-            Activate the glass AI trigger to launch our Gemini & NVIDIA research debate on live NSE stock prices and news.
-          </p>
-        </div>
-        <div className="lg:col-span-7">
-          <div className="h-[220px] sm:h-[250px] w-full rounded-2xl overflow-hidden bg-[#a8b0bd] border border-black/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_8px_24px_rgba(15,23,42,0.08)]">
-            <div className="shader-frame">
-              <GlassAiButton
-                onActivate={() => {
-                  const reduced =
-                    typeof window !== 'undefined' &&
-                    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                  window.setTimeout(() => onNavigate('analyzer'), reduced ? 80 : 800);
-                }}
-              />
+              <h2 className="text-base font-semibold text-[#1d1d1f] mt-1">
+                Check any stock before risking capital
+              </h2>
+              <p className="text-xs text-[#6e6e73] mt-1 leading-relaxed">
+                Launch our Gemini &amp; NVIDIA Bull vs Bear check on live NSE prices.
+              </p>
+            </div>
+            <div className="h-[180px] w-full rounded-xl overflow-hidden bg-[#a8b0bd] border border-black/[0.08]">
+              <div className="shader-frame">
+                <GlassAiButton
+                  onActivate={() => {
+                    const reduced =
+                      typeof window !== 'undefined' &&
+                      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    window.setTimeout(() => onNavigate('analyzer'), reduced ? 80 : 800);
+                  }}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -562,7 +634,7 @@ export function JournalView({
       </div>
 
       {/* Filter Bar */}
-      <div className="rounded-3xl bg-white p-5 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="rounded-2xl bg-white border border-black/[0.07] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <Input
@@ -576,27 +648,32 @@ export function JournalView({
         <div className="flex flex-wrap items-center gap-3">
           {/* Segmented Status Filter Tabs */}
           <div className="glass-pill-track inline-flex rounded-full bg-[#e4e9f2]/65 border border-white/75 ring-1 ring-black/[0.05] p-1 gap-0.5">
-            {['ALL', 'OPEN', 'CLOSED', 'REVIEW'].map((st) => (
+            {[
+              { id: 'ALL', label: 'All' },
+              { id: 'OPEN', label: 'Open' },
+              { id: 'CLOSED', label: 'Closed' },
+              { id: 'REVIEW', label: 'Review' },
+            ].map((st) => (
               <button
-                key={st}
+                key={st.id}
                 type="button"
-                onClick={() => setStatusFilter(st)}
+                onClick={() => setStatusFilter(st.id)}
                 className={cn(
                   'glass-btn h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
-                  statusFilter === st
+                  statusFilter === st.id
                     ? 'glass-pill-active bg-white/84 text-[#1d1d1f] border-white/95'
                     : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
                 )}
               >
-                {st === 'ALL' ? 'All' : st}
+                {st.label}
               </button>
             ))}
           </div>
 
           <Select value={sideFilter} onChange={(e) => setSideFilter(e.target.value)}>
             <option value="ALL">All sides</option>
-            <option value="LONG">LONG</option>
-            <option value="SHORT">SHORT</option>
+            <option value="LONG">Buy (LONG)</option>
+            <option value="SHORT">Sell (SHORT)</option>
           </Select>
 
           <Select value={setupFilter} onChange={(e) => setSetupFilter(e.target.value)}>
@@ -610,14 +687,23 @@ export function JournalView({
         </div>
       </div>
 
-      {/* Full Interactive List */}
-      <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-[#86868b] tabular-nums">
+      {/* Full Interactive Ledger Table */}
+      <div className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-black/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs text-[#86868b] tabular-nums">
           <span>Showing {filtered.length} of {trades.length} entries</span>
-          <span>Every trade logs save timestamp · Edit or Delete inline</span>
+          <span>Tap any row to edit details or log your exit price</span>
         </div>
 
-        <div className="divide-y divide-black/[0.04]">
+        {filtered.length > 0 && (
+          <div className="hidden sm:grid sm:grid-cols-12 gap-3 px-5 py-2.5 bg-[#f9fafb] border-b border-black/[0.06] text-[11px] font-medium text-[#6e6e73]">
+            <span className="col-span-5">Stock &amp; Saved</span>
+            <span className="col-span-3">Setup &amp; Entry</span>
+            <span className="col-span-2 text-right">Outcome</span>
+            <span className="col-span-2 text-right">Actions</span>
+          </div>
+        )}
+
+        <div className="divide-y divide-black/[0.06]">
           {filtered.map((t) => (
             <TradeRow
               key={t.id}
@@ -628,7 +714,7 @@ export function JournalView({
             />
           ))}
           {filtered.length === 0 && (
-            <p className="py-12 text-center text-sm text-[#86868b]">
+            <p className="py-12 px-5 text-center text-sm text-[#86868b]">
               {trades.length === 0
                 ? 'No trades saved yet. Click Log trade to record your first entry or Import / Restore a backup.'
                 : 'No matching trades found for the current filters.'}
@@ -695,12 +781,12 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="lg:col-span-5 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-4"
+          className="lg:col-span-5 rounded-2xl bg-white border border-black/[0.07] p-6 space-y-4"
         >
           <h2 className="text-base font-semibold text-[#1d1d1f]">Create New Alert</h2>
 
           {formError && (
-            <div className="rounded-2xl bg-[#fee2e2]/65 border border-[#fca5a5]/70 px-3.5 py-2.5 text-xs text-[#b91c1c] flex items-start gap-2">
+            <div className="rounded-xl bg-[#fee2e2]/65 border border-[#fca5a5]/70 px-3.5 py-2.5 text-xs text-[#b91c1c] flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{formError}</span>
             </div>
@@ -739,9 +825,9 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Desk Note</label>
+            <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Note</label>
             <Input
-              placeholder="Opening range breakout trigger..."
+              placeholder="e.g. Watch breakout above morning high"
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
@@ -753,17 +839,17 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
           </Button>
         </form>
 
-        <div className="lg:col-span-7 rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] space-y-3">
-          <div className="flex items-center justify-between mb-2">
+        <div className="lg:col-span-7 rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
+          <div className="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between">
             <h2 className="text-base font-semibold text-[#1d1d1f]">Configured Watchers</h2>
             <span className="text-xs text-[#86868b] tabular-nums">{alerts.length} total</span>
           </div>
 
-          <div className="divide-y divide-black/[0.04]">
+          <div className="divide-y divide-black/[0.06]">
             {alerts.map((al) => {
               const active = Number(al.active) === 1;
               return (
-                <div key={al.id} className="py-4 flex items-center justify-between gap-4">
+                <div key={al.id} className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#f9fafb] transition-colors">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="text-sm font-semibold text-[#1d1d1f]">{al.symbol}</span>
@@ -771,32 +857,26 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
                         {al.condition} {formatIndex(al.target_value)}
                       </span>
                       {Number(al.triggered) === 1 && (
-                        <>
-                          <span className="text-[#c7c7cc]" aria-hidden="true">·</span>
-                          <span className="text-[#16a34a] font-semibold">TRIGGERED</span>
-                        </>
+                        <span className="text-[#16a34a] font-semibold">· TRIGGERED</span>
                       )}
                       {al.created_at && (
-                        <>
-                          <span className="text-[#c7c7cc]" aria-hidden="true">·</span>
-                          <span className="text-[11px] text-[#86868b] tabular-nums">
-                            {formatSavedDateTime(al.created_at)}
-                          </span>
-                        </>
+                        <span className="text-[11px] text-[#86868b] tabular-nums">
+                          · {formatSavedDateTime(al.created_at)}
+                        </span>
                       )}
                     </div>
                     {al.note && <p className="text-xs text-[#6e6e73] mt-1 truncate">{al.note}</p>}
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-3 shrink-0">
                     <button
                       type="button"
                       onClick={() => onToggleAlert(al.id, !active)}
                       className={cn(
-                        'glass-btn h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+                        'h-7 px-3 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer border transition-colors',
                         active
-                          ? 'bg-[#16a34a]/16 text-[#15803d] border-[#86efac]/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_6px_16px_rgba(22,163,74,0.16)]'
-                          : 'bg-white/58 text-[#6e6e73] border-white/80 ring-1 ring-black/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_4px_12px_rgba(15,23,42,0.06)] hover:text-[#1d1d1f] hover:bg-white/82'
+                          ? 'bg-[#ecfdf5] text-[#15803d] border-[#86efac]/70 hover:bg-[#dcfce7]'
+                          : 'bg-[#f5f5f7] text-[#6e6e73] border-black/[0.06] hover:text-[#1d1d1f]'
                       )}
                     >
                       {active ? 'Active' : 'Paused'}
@@ -805,7 +885,7 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
                       type="button"
                       onClick={() => onDeleteAlert(al.id)}
                       aria-label="Delete alert"
-                      className="h-8 w-8 rounded-full bg-[#f5f5f7] text-[#6e6e73] hover:text-[#dc2626] flex items-center justify-center transition-colors cursor-pointer"
+                      className="text-[#86868b] hover:text-[#dc2626] p-1 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -814,7 +894,7 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
               );
             })}
             {alerts.length === 0 && (
-              <p className="py-10 text-center text-sm text-[#86868b]">No price alerts configured yet.</p>
+              <p className="py-10 px-5 text-center text-sm text-[#86868b]">No price alerts configured yet.</p>
             )}
           </div>
         </div>
@@ -1528,7 +1608,7 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
       </div>
 
       {/* Trader Profile Card */}
-      <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex items-center justify-between gap-4">
+      <div className="rounded-2xl bg-white border border-black/[0.07] p-6 flex items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="h-12 w-12 rounded-full bg-[#1d1d1f] text-white font-semibold text-base flex items-center justify-center uppercase">
             {(user?.displayName || 'DT').slice(0, 2)}
@@ -1544,7 +1624,7 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
       </div>
 
       {/* Preference Toggles */}
-      <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] divide-y divide-black/[0.06]">
+      <div className="rounded-2xl bg-white border border-black/[0.07] p-6 divide-y divide-black/[0.06]">
         {rows.map((r) => {
           const enabled = Boolean(prefs[r.key]);
           return (
@@ -1577,9 +1657,9 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
       </div>
 
       {/* Backup & Restore Controls */}
-      <div className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-2xl bg-white border border-black/[0.07] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h3 className="text-sm font-semibold text-[#1d1d1f]">Backup & Restore Trade Ledger</h3>
+          <h3 className="text-sm font-semibold text-[#1d1d1f]">Backup &amp; Restore Trade Ledger</h3>
           <p className="text-xs text-[#6e6e73] mt-0.5">
             Download your complete intraday history (CSV or JSON) or restore trades from a previous backup.
           </p>
