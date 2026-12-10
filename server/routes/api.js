@@ -3,7 +3,6 @@ import { NSE_INDEX_CATALOG, createId, ensureInstrument, logAuditEvent } from '..
 import { ingestFundamentalsDataset, ingestMarketActivityDataset, ingestStockOhlcvDataset } from '../datasets/ingestion.js';
 import { listDatasetMetadata } from '../datasets/metadata.js';
 import { getDetailedProviderHealth, persistMarketObservation, resolveQuickAlias } from '../providers/marketData.js';
-import { getNvidiaModelConfig, isNvidiaConfigured } from '../providers/nvidiaNim.js';
 import { PERMISSION_CATEGORIES } from '../providers/policy.js';
 import { inspectUserClaim, listClaimLedger, resolveClaimLedgerEntry } from '../services/claimInspector.js';
 import { buildDecisionCard, recordDecisionCheckpoint, listPaperTrades } from '../services/decisionWorkflow.js';
@@ -131,7 +130,6 @@ export function createApiRouter({ db, marketAdapter }) {
       assumptions: JSON.parse(r.assumptions_json || '[]'),
       invalidation_conditions: JSON.parse(r.invalidation_conditions_json || '[]'),
       limitations: JSON.parse(r.limitations_json || '[]'),
-      token_usage: r.token_usage_json ? JSON.parse(r.token_usage_json) : null,
       raw_valid: Boolean(r.raw_valid),
     }));
 
@@ -166,9 +164,6 @@ export function createApiRouter({ db, marketAdapter }) {
       analystReports: reports.filter((r) => r.role_group === 'analyst'),
       bullReport: reports.find((r) => r.agent_name === 'bull_researcher') || null,
       bearReport: reports.find((r) => r.agent_name === 'bear_researcher') || null,
-      nvidiaDebateReport: reports.find((r) => r.agent_name === 'nvidia_debate_challenger') || null,
-      nvidiaReasoningReport: reports.find((r) => r.agent_name === 'nvidia_reasoning_advisor') || null,
-      nvidiaConfigured: isNvidiaConfigured(),
       debate,
       judgeReasoning,
       qualityGate: judgeReasoning?.qualityGate || null,
@@ -252,8 +247,6 @@ export function createApiRouter({ db, marketAdapter }) {
       service: 'SIGNAL//DESK',
       paperTradingOnly: true,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
-      nvidiaConfigured: isNvidiaConfigured(),
-      nvidiaModels: getNvidiaModelConfig(),
       instrumentsCount: dbCheck.count,
       providers,
       timestamp: new Date().toISOString(),
@@ -708,7 +701,6 @@ export function createApiRouter({ db, marketAdapter }) {
       assumptions: JSON.parse(r.assumptions_json || '[]'),
       invalidation_conditions: JSON.parse(r.invalidation_conditions_json || '[]'),
       limitations: JSON.parse(r.limitations_json || '[]'),
-      token_usage: r.token_usage_json ? JSON.parse(r.token_usage_json) : null,
       raw_valid: Boolean(r.raw_valid),
     }));
 
@@ -744,9 +736,6 @@ export function createApiRouter({ db, marketAdapter }) {
       analystReports: reports.filter((r) => r.role_group === 'analyst'),
       bullReport: reports.find((r) => r.agent_name === 'bull_researcher') || null,
       bearReport: reports.find((r) => r.agent_name === 'bear_researcher') || null,
-      nvidiaDebateReport: reports.find((r) => r.agent_name === 'nvidia_debate_challenger') || null,
-      nvidiaReasoningReport: reports.find((r) => r.agent_name === 'nvidia_reasoning_advisor') || null,
-      nvidiaConfigured: isNvidiaConfigured(),
       debate,
       judgeReasoning,
       qualityGate: judgeReasoning?.qualityGate || null,

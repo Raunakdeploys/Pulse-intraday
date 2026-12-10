@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>pulse intraday: guided walkthrough</title>
+<meta name="description" content="A guided, scroll-driven walkthrough of pulse intraday: live quotes, order flow, trade logging and AI review on a sample NSE session.">
+<meta name="claude:search" content="A professional dark product walkthrough for pulse intraday, an Indian equities trading journal. Scrolling advances a sample NSE session from 9:15 to 15:30 on a terminal-style chart with volume bars and a crosshair. Five checkpoints cover live quotes, buyer and seller pressure, placing a paper trade, an AI review and the market close. Similar to an interactive product tour or scrollytelling demo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..600&family=Syne:wght@800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#07080C;--panel:rgba(15,17,25,.78);--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.16);--ink:#EDEFF4;--mut:#8D94A5;--acc:#4C8DFF;--up:#22C58B;--dn:#F0556A;--r:14px;
+--sans:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;color-scheme:dark;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 56px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.55 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}
+.bg{position:fixed;inset:0;z-index:-2;overflow:hidden}
+.bg:before{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:64px 64px;opacity:.45;-webkit-mask-image:radial-gradient(ellipse at 50% 30%,#000,transparent 72%);mask-image:radial-gradient(ellipse at 50% 30%,#000,transparent 72%)}
+.bg i{position:absolute;border-radius:50%;filter:blur(110px);animation:drift 26s ease-in-out infinite alternate}
+.bg .a{width:55vmax;height:55vmax;left:-18vmax;top:-22vmax;background:rgba(40,90,255,.34)}
+.bg .b{width:46vmax;height:46vmax;right:-18vmax;bottom:-16vmax;background:rgba(110,70,240,.26);animation-delay:-11s}
+@keyframes drift{to{transform:translate(7vmax,5vmax) scale(1.15)}}
+.wave{position:absolute;left:0;bottom:0;width:200%;height:30vh;animation:slide 40s linear infinite;opacity:.8}
+@keyframes slide{to{transform:translateX(-50%)}}
+.wave path{fill:none;stroke:rgba(120,160,255,.22);stroke-width:1.2;vector-effect:non-scaling-stroke}
+.nav{position:fixed;z-index:40;top:0;left:0;right:0;padding-top:env(safe-area-inset-top,0px);background:rgba(7,8,12,.62);backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);border-bottom:1px solid var(--line)}
+.nav div{max-width:1160px;margin:0 auto;height:56px;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.logo{font:800 21px Syne,sans-serif;letter-spacing:-.03em;text-decoration:none}
+.logo em{font:italic 500 21px var(--sans);color:#6EA0FF;letter-spacing:-.02em;margin-left:3px}
+.nav nav{display:flex;align-items:center;gap:22px;font-size:15px}
+.nav nav a.t{color:var(--mut);text-decoration:none;transition:color .2s}.nav nav a.t:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border-radius:10px;font:500 15px var(--sans);text-decoration:none;border:1px solid var(--line2);background:rgba(255,255,255,.05);color:var(--ink);cursor:pointer;transition:transform .15s,background .2s,box-shadow .2s,border-color .2s}
+.btn:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.28)}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:var(--acc);border-color:#7DAAFF;color:#fff;box-shadow:0 6px 24px rgba(76,141,255,.35)}
+.btn.pri:hover{background:#5E99FF}
+.btn.sm{height:36px;padding:0 14px;font-size:14px}
+.btn:disabled{opacity:.4;cursor:default;transform:none}
+.wrap{max-width:1160px;margin:0 auto;padding:0 22px}
+.hero{min-height:calc(100svh - 70px);display:flex;flex-direction:column;justify-content:center;padding:110px 0 70px}
+h1{font:600 clamp(40px,7vw,84px)/1.02 var(--sans);letter-spacing:-.045em;margin:0 0 22px;max-width:15ch}
+h1 span{color:var(--mut)}
+.lead{max-width:52ch;color:var(--mut);font-size:clamp(17px,1.8vw,20px);margin:0 0 30px}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.mq{margin-top:64px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);overflow:hidden;position:relative;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.mq div{display:flex;width:max-content;animation:mq 38s linear infinite}
+@keyframes mq{to{transform:translateX(-50%)}}
+.mq span{padding:14px 26px;font:400 14px var(--mono);color:var(--mut);white-space:nowrap}
+.mq b{color:var(--ink);font-weight:500;margin:0 10px 0 8px}
+.mq .u{color:var(--up)}.mq .d{color:var(--dn)}
+.note{font-size:13px;color:var(--mut);margin-top:10px}
+#tour{height:560vh;position:relative}
+.pin{position:sticky;top:env(safe-area-inset-top,0px);height:100vh;height:100svh;padding-top:76px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,5vw,80px);align-items:center}
+.rail{position:relative;padding-left:30px}
+.rail:before,.rail b{content:"";position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--line2);border-radius:2px}
+.rail b{background:var(--acc);transform-origin:top;transform:scaleY(0);box-shadow:0 0 12px var(--acc)}
+ol{list-style:none;margin:0;padding:0}
+li{padding:14px 0;opacity:.4;transition:opacity .4s;cursor:pointer}
+li.on{opacity:1}
+.k{font:500 13px var(--mono);color:var(--mut);display:flex;align-items:center;gap:8px;margin-bottom:4px}
+li.on .k{color:var(--acc)}
+li.done .k{color:var(--up)}
+li.done .k:after{content:"Complete"}
+li h3{margin:0 0 6px;font:600 clamp(24px,2.8vw,32px)/1.12 var(--sans);letter-spacing:-.03em}
+.more{max-height:0;overflow:hidden;transition:max-height .5s}
+li.on .more{max-height:13em}
+li p{margin:0 0 12px;color:var(--mut);font-size:16px;max-width:44ch}
+.cp{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink);padding:9px 12px;border:1px solid var(--line2);border-radius:10px;background:rgba(255,255,255,.03);max-width:44ch}
+.cp i{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--mut);display:grid;place-items:center;transition:all .3s}
+li.done .cp i{background:var(--up);border-color:var(--up)}
+li.done .cp i:after{content:"";width:5px;height:9px;border:solid #04130C;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.stage{background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line2);border-radius:var(--r);overflow:hidden;box-shadow:0 40px 90px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.07)}
+.seg{display:flex;gap:4px;padding:10px 14px 0}
+.seg button{flex:1;height:18px;border:0;background:none;padding:0;cursor:pointer;position:relative}
+.seg button:after{content:"";position:absolute;left:0;right:0;top:7px;height:3px;border-radius:3px;background:var(--line2);transition:background .3s}
+.seg button.on:after{background:linear-gradient(90deg,var(--acc) var(--f,50%),var(--line2) var(--f,50%))}
+.seg button.done:after{background:var(--up)}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 16px 4px}
+.sym{display:flex;align-items:center;gap:10px;min-width:0}
+.sym i{flex:none;width:34px;height:34px;border-radius:9px;background:rgba(76,141,255,.16);border:1px solid rgba(76,141,255,.35);display:grid;place-items:center;font:600 12px var(--mono);color:#9DBCFF;font-style:normal}
+.sym b{display:block;font-weight:600;font-size:15px;line-height:1.2}
+.sym small{color:var(--mut);font:400 12px var(--mono)}
+.px{text-align:right}
+.px strong{display:block;font:500 clamp(22px,2.8vw,30px)/1.1 var(--mono);letter-spacing:-.03em}
+.chg{font:500 13px var(--mono)}
+.pos{color:var(--up)}.neg{color:var(--dn)}
+svg.ch{display:block;width:100%;height:auto;padding:0 6px}
+.ch .g{stroke:var(--line);stroke-width:1}
+.ch .ln{fill:none;stroke:var(--acc);stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
+.ch .ar{fill:url(#fa)}
+.ch text{fill:var(--mut);font:12px var(--mono)}
+.ch .xh{stroke:var(--line2);stroke-dasharray:3 4}
+.mk{opacity:0;transition:opacity .3s}.mk.show{opacity:1}
+.mk text{font-weight:600;font-size:12px}
+.pn{display:grid;border-top:1px solid var(--line);min-height:150px}
+.card{grid-area:1/1;padding:14px 16px 16px;opacity:0;transform:translateY(8px);transition:opacity .35s,transform .35s;pointer-events:none}
+.card.on{opacity:1;transform:none;pointer-events:auto}
+.card h4{margin:0 0 10px;font:500 12px var(--mono);color:var(--mut);letter-spacing:.02em}
+.st{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.st div{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.025)}
+.st small{display:block;color:var(--mut);font-size:12px}
+.st b{font:500 15px var(--mono);font-variant-numeric:tabular-nums}
+.flow{height:10px;border-radius:6px;overflow:hidden;display:flex;background:var(--line2)}
+.flow span{display:block;height:100%;transition:width .25s}
+.flow .bu{background:var(--up)}.flow .se{background:var(--dn)}
+.fl{display:flex;justify-content:space-between;margin-top:8px;font:500 14px var(--mono)}
+.fm{color:var(--mut);font-size:13px;margin-top:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.row .buy{background:var(--up);border-color:#6FE3B7;color:#04130C}
+.row .sell{background:var(--dn);border-color:#FF9AA8;color:#1A0409}
+.nudge{animation:nudge 1.6s ease-out infinite}
+@keyframes nudge{0%{box-shadow:0 0 0 0 rgba(255,255,255,.4)}70%,100%{box-shadow:0 0 0 12px rgba(255,255,255,0)}}
+.out{font-size:15px;color:var(--ink);min-height:3.2em}
+.tag{font-size:12px;color:var(--mut);margin-top:8px}
+.end{padding:18vh 0 12vh}
+.end h2{font:600 clamp(32px,5vw,58px)/1.05 var(--sans);letter-spacing:-.04em;margin:0 0 14px;max-width:16ch}
+.end p{color:var(--mut);max-width:46ch;margin:0 0 26px}
+.score{display:inline-flex;align-items:center;gap:8px;margin-bottom:20px;padding:6px 12px;border:1px solid var(--line2);border-radius:999px;font:500 13px var(--mono);color:var(--mut)}
+.score:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--up)}
+footer{border-top:1px solid var(--line);padding:20px 0 30px;font-size:13px;color:var(--mut)}
+.toast{position:fixed;z-index:60;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);transform:translate(-50%,24px);opacity:0;background:#151823;border:1px solid var(--line2);border-radius:10px;padding:10px 16px;font-size:14px;display:flex;align-items:center;gap:10px;transition:all .35s;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--up)}
+:focus-visible{outline:2px solid #9DBCFF;outline-offset:3px}
+@media (max-width:820px){
+.nav nav a.t{display:none}
+.pin{grid-template-columns:1fr;align-content:center;gap:12px;padding-top:68px}
+.stage{order:-1}
+li{padding:0}li:not(.on){display:none}
+li h3{font-size:24px}li p{font-size:15px;margin-bottom:8px}.cp{font-size:13px;padding:7px 10px}
+.rail{padding-left:0}.rail:before,.rail b{display:none}
+.st{grid-template-columns:repeat(2,1fr)}.st div{padding:7px 10px}
+.pn{min-height:132px}.card{padding:10px 12px 12px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="bg"><i class="a"></i><i class="b"></i>
+<svg class="wave" viewBox="0 0 1600 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 120Q100 80 200 120T400 120T600 120T800 120T1000 120T1200 120T1400 120T1600 120"/><path d="M0 140Q150 90 300 140T600 140T900 140T1200 140T1500 140T1800 140" opacity=".6"/><path d="M0 100Q120 140 240 100T480 100T720 100T960 100T1200 100T1440 100T1680 100" opacity=".4"/></svg></div>
+
+<header class="nav"><div><a class="logo" href="#top">pulse<em>intraday</em></a><nav><a class="t" href="#tour">Walkthrough</a><a class="btn pri sm" href="https://pulse-intraday.vercel.app/">Open app</a></nav></div></header>
+
+<div class="wrap" id="top">
+<section class="hero">
+<h1>Your intraday session, <span>logged, reviewed and replayed.</span></h1>
+<p class="lead">Take a two-minute guided tour of pulse intraday. Scroll through a sample NSE session and try the core workflow: live quotes, order flow, trade logging and AI review.</p>
+<div class="cta"><a class="btn pri" href="#tour">Start the walkthrough</a><a class="btn" href="https://pulse-intraday.vercel.app/">Open the live app</a></div>
+<div class="mq" aria-hidden="true"><div id="mq"></div></div>
+<p class="note">Ticker values are sample data for illustration.</p>
+</section>
+</div>
+
+<section id="tour" aria-label="Guided walkthrough">
+<div class="pin wrap" id="pin">
+<div class="rail"><b id="fill"></b>
+<ol id="steps">
+<li class="on"><div class="k">STEP 01</div><h3>Follow live quotes</h3><div class="more"><p>Quotes stream into your workspace through MCP, so price, range and change sit beside your journal.</p><div class="cp"><i></i>Advance the session to 10:00 by scrolling</div></div></li>
+<li><div class="k">STEP 02</div><h3>Read buyer and seller pressure</h3><div class="more"><p>Order flow shows which side is in control. A strong lean on either side often comes before a move.</p><div class="cp"><i></i>Observe pressure leaning both ways</div></div></li>
+<li><div class="k">STEP 03</div><h3>Log a trade</h3><div class="more"><p>Record entries and exits as they happen. The journal keeps position size, timing and result together.</p><div class="cp"><i></i>Place a paper buy, then a sell</div></div></li>
+<li><div class="k">STEP 04</div><h3>Get an AI review</h3><div class="more"><p>Gemini reviews each trade against the session and flags what held up and what to question.</p><div class="cp"><i></i>Run the review on your trade</div></div></li>
+<li><div class="k">STEP 05</div><h3>Replay the session</h3><div class="more"><p>Every session is saved. Scroll back through the day to compare your decisions with the tape.</p><div class="cp"><i></i>Scroll to the market close</div></div></li>
+</ol></div>
+
+<div class="stage" id="stage">
+<div class="seg" id="seg"></div>
+<div class="hd"><div class="sym"><i>SMPL</i><div><b>Sample Ltd</b><small>NSE · <span id="tm">09:15</span> IST · <span id="ph">Opening range</span></small></div></div><div class="px"><strong id="px">₹0</strong><span class="chg" id="chg">+0.00%</span></div></div>
+<svg class="ch" viewBox="0 0 800 400" role="img" aria-label="Sample NSE session chart with volume that draws as you scroll">
+<defs><clipPath id="cp"><rect id="cr" x="0" y="0" width="0" height="400"/></clipPath>
+<linearGradient id="fa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4C8DFF" stop-opacity=".3"/><stop offset="1" stop-color="#4C8DFF" stop-opacity="0"/></linearGradient></defs>
+<rect x="0" y="10" width="0" height="260" id="orb" fill="rgba(76,141,255,.07)"/>
+<g class="g"><line x1="0" x2="800" y1="40" y2="40"/><line x1="0" x2="800" y1="110" y2="110"/><line x1="0" x2="800" y1="180" y2="180"/><line x1="0" x2="800" y1="250" y2="250"/><line x1="0" x2="800" y1="378" y2="378"/></g>
+<g clip-path="url(#cp)"><path id="ar" class="ar"/><g id="vb" fill="rgba(141,148,165,.45)"></g></g>
+<path id="ln" class="ln" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/>
+<line id="xh" class="xh" y1="14" y2="378"/>
+<circle id="ha" r="11" fill="#4C8DFF" opacity=".22"/><circle id="dt" r="4.5" fill="#fff" stroke="#4C8DFF" stroke-width="2"/>
+<g id="mb" class="mk"><path d="M0 -8L8 6H-8Z" fill="#22C58B"/><text y="24" text-anchor="middle" fill="#22C58B">BUY</text></g>
+<g id="ms" class="mk"><path d="M0 8L8 -6H-8Z" fill="#F0556A"/><text y="-14" text-anchor="middle" fill="#F0556A">SELL</text></g>
+<text x="2" y="396">09:15</text><text x="280" y="396" text-anchor="middle">11:00</text><text x="600" y="396" text-anchor="middle">13:00</text><text x="798" y="396" text-anchor="end">15:30</text>
+</svg>
+<div class="pn">
+<div class="card on"><h4>QUOTE</h4><div class="st"><div><small>Last</small><b id="q1">–</b></div><div><small>Change</small><b id="q2">–</b></div><div><small>Day high</small><b id="q3">–</b></div><div><small>Day low</small><b id="q4">–</b></div></div></div>
+<div class="card"><h4>ORDER FLOW</h4><div class="flow"><span class="bu" id="fb" style="width:50%"></span><span class="se" id="fs" style="width:50%"></span></div><div class="fl"><span class="pos">Buyers <span id="pb">50</span>%</span><span class="neg">Sellers <span id="ps">50</span>%</span></div><div class="fm" id="fm">Scroll to see the balance change.</div></div>
+<div class="card"><h4>PAPER TRADE · 10 SHARES</h4><div class="row"><button class="btn buy" id="bb">Buy</button><button class="btn sell" id="bs">Sell</button><button class="btn sm" id="br">Reset</button></div><div class="st"><div><small>Entry</small><b id="t1">–</b></div><div><small>Exit / Last</small><b id="t2">–</b></div><div><small>Held</small><b id="t3">–</b></div><div><small>P&amp;L</small><b id="t4">–</b></div></div></div>
+<div class="card"><h4>AI REVIEW</h4><div class="row"><button class="btn pri" id="bc">Run review</button></div><div class="out" id="co">Place a paper trade in step 3, then run the review.</div><div class="tag">Sample output. In the app, Gemini reviews your real trades.</div></div>
+<div class="card"><h4>SESSION SUMMARY</h4><div class="st"><div><small>Net P&amp;L</small><b id="s1">–</b></div><div><small>Return</small><b id="s2">–</b></div><div><small>Trades</small><b id="s3">0</b></div><div><small>Checkpoints</small><b id="s4">0 / 5</b></div></div></div>
+</div>
+</div>
+</div>
+</section>
+
+<div class="wrap">
+<section class="end">
+<div class="score" id="score">0 of 5 checkpoints complete</div>
+<h2>Ready to run your own session?</h2>
+<p>Open pulse intraday to log your first trade, watch live NSE quotes and review your day.</p>
+<div class="cta"><a class="btn pri" href="https://pulse-intraday.vercel.app/">Open pulse intraday</a><button class="btn" id="again">Restart walkthrough</button></div>
+</section>
+<footer>Chart, prices and review text are an illustrative sample, not live market data or investment advice.</footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $=s=>document.getElementById(s),N=75,QTY=10,SC=24.5,NS='http://www.w3.org/2000/svg';
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let sd=7;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;
+let pr=100;const P=[],VO=[];
+for(let i=0;i<N;i++){pr+=(i<18?-.03:i<58?.13:-.04)+(rnd()-.5)*.9;P.push(pr);VO.push(.18+.62*Math.pow(Math.abs(Math.cos(i/(N-1)*Math.PI)),1.4)+rnd()*.2)}
+const mn=Math.min(...P),mx=Math.max(...P),X=i=>i/(N-1)*800,Y=v=>262-(v-mn)/(mx-mn)*222;
+const d=P.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join('');
+$('ln').setAttribute('d',d);$('ar').setAttribute('d',d+'L800 270L0 270Z');
+VO.forEach((v,i)=>{const r=document.createElementNS(NS,'rect'),h=v*70;r.setAttribute('x',(X(i)-3.6).toFixed(1));r.setAttribute('y',(378-h).toFixed(1));r.setAttribute('width','7.2');r.setAttribute('height',h.toFixed(1));r.setAttribute('rx','1.5');$('vb').appendChild(r)});
+$('orb').setAttribute('width',X(6));
+const MQ=[['NIFTY 50','25,869.70',.66],['RELIANCE','2,914.35',.42],['TCS','4,112.80',-.18],['INFY','1,864.25',.27],['HDFCBANK','1,742.60',-.31],['ICICIBANK','1,306.90',.55],['SBIN','812.45',.12]];
+const mqh=MQ.map(m=>`<span>${m[0]}<b>${m[1]}</b><i class="${m[2]>=0?'u':'d'}" style="font-style:normal">${m[2]>=0?'▲':'▼'} ${Math.abs(m[2]).toFixed(2)}%</i></span>`).join('');
+$('mq').innerHTML=mqh+mqh;
+const steps=[...document.querySelectorAll('#steps li')],cards=[...document.querySelectorAll('.card')];
+const tour=$('tour'),pin=$('pin'),seg=$('seg'),toast=$('toast');
+const done=[0,0,0,0,0];let sawB=0,sawS=0,tt=0;
+steps.forEach((li,k)=>{const b=document.createElement('button');b.setAttribute('aria-label','Go to step '+(k+1));b.onclick=()=>go(k);seg.appendChild(b);li.onclick=()=>go(k)});
+function go(k){const m=tour.offsetHeight-innerHeight;scrollTo({top:tour.offsetTop+(k+.5)/5*m,behavior:reduce?'auto':'smooth'})}
+const fmt=v=>'₹'+v.toLocaleString('en-IN',{maximumFractionDigits:2,minimumFractionDigits:2});
+const sg=v=>(v>=0?'+':'−')+'₹'+Math.abs(v).toLocaleString('en-IN',{maximumFractionDigits:2,minimumFractionDigits:2});
+function note(t){toast.textContent=t;toast.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>toast.classList.remove('show'),2200)}
+function complete(k){if(done[k])return;done[k]=1;steps[k].classList.add('done');seg.children[k].classList.add('done');
+const n=done.reduce((a,b)=>a+b);$('score').textContent=n+' of 5 checkpoints complete';$('s4').textContent=n+' / 5';note('Step '+(k+1)+' complete')}
+const T={b:null,s:null};let cur=0,active=-1,F=0,V=P[0],last=-1,typer=0;
+const idx=()=>Math.round(F);
+function pnl(){if(T.b==null||F<T.b)return 0;const e=T.s!=null?P[T.s]:V;return(e-P[T.b])*SC*QTY}
+$('bb').onclick=()=>{if(T.b==null){T.b=idx();T.s=null;upd()}};
+$('bs').onclick=()=>{if(T.b!=null&&T.s==null&&idx()>T.b){T.s=idx();upd();complete(2)}};
+$('br').onclick=()=>{T.b=T.s=null;upd()};
+$('bc').onclick=()=>{const co=$('co');clearInterval(typer);let t;
+if(T.b==null){t='No trade to review yet. Place a paper buy and sell in step 3, then run the review again.'}
+else{const e=T.s!=null?T.s:idx(),pl=(P[e]-P[T.b])*SC*QTY,pc=(P[e]/P[T.b]-1)*100;let hi=P[0];for(let i=0;i<=e;i++)hi=Math.max(hi,P[i]);
+t=`Entry ${fmt(P[T.b]*SC)}, ${T.s!=null?'exit':'last'} ${fmt(P[e]*SC)}: ${sg(pl)} on ${QTY} shares (${pc>=0?'+':'−'}${Math.abs(pc).toFixed(2)}%), held ${(e-T.b)*5} minutes. The session high so far was ${fmt(hi*SC)}. Compare your exit with that high, and note what you expected when you entered.`;complete(3)}
+let i=0;co.textContent='';typer=setInterval(()=>{co.textContent=t.slice(0,++i);if(i>=t.length)clearInterval(typer)},reduce?0:12)};
+$('again').onclick=()=>{T.b=T.s=null;scrollTo({top:tour.offsetTop,behavior:reduce?'auto':'smooth'})};
+function upd(){
+const b=T.b!=null,s=T.s!=null,k=active;
+$('bb').disabled=b;$('bs').disabled=!b||s;
+$('bb').classList.toggle('nudge',k===2&&!b);$('bs').classList.toggle('nudge',k===2&&b&&!s);$('bc').classList.toggle('nudge',k===3&&!done[3]);
+const mb=$('mb'),ms=$('ms');
+if(b)mb.setAttribute('transform',`translate(${X(T.b)} ${Y(P[T.b])+14})`);
+if(s)ms.setAttribute('transform',`translate(${X(T.s)} ${Y(P[T.s])-14})`);
+mb.classList.toggle('show',b&&F>=T.b);ms.classList.toggle('show',s&&F>=T.s);
+const pl=pnl();
+$('t1').textContent=b?fmt(P[T.b]*SC):'–';$('t2').textContent=b?fmt((s?P[T.s]:V)*SC):'–';$('t3').textContent=b&&F>=T.b?((s?T.s:Math.round(F))-T.b)*5+' min':'–';
+const t4=$('t4');t4.textContent=b?sg(pl):'–';t4.className=b?(pl>=0?'pos':'neg'):'';
+const s1=$('s1'),s2=$('s2');s1.textContent=b?sg(pl):'–';s1.className=b?(pl>=0?'pos':'neg'):'';
+const e=s?T.s:Math.round(F);s2.textContent=b&&F>=T.b?(((s?P[T.s]:V)/P[T.b]-1)*100>=0?'+':'−')+Math.abs(((s?P[T.s]:V)/P[T.b]-1)*100).toFixed(2)+'%':'–';
+$('s3').textContent=s?'1':b?'1 open':'0'}
+function draw(p){
+F=p*(N-1);const i=Math.min(N-2,Math.floor(F));V=P[i]+(P[i+1]-P[i])*(F-i);
+const cx=X(F),cy=Y(V),i0=Math.max(0,i-3),tr=(P[i+1]-P[i0])/(i+1-i0);
+$('ln').style.strokeDashoffset=1-p;$('cr').setAttribute('width',cx);
+$('xh').setAttribute('x1',cx);$('xh').setAttribute('x2',cx);
+['dt','ha'].forEach(id=>{$(id).setAttribute('cx',cx);$(id).setAttribute('cy',cy)});
+const m=555+Math.round(F)*5;$('tm').textContent=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+$('ph').textContent=F<6?'Opening range':F<66?'Mid-session':'Closing';
+const lp=V*SC,ch=(V/P[0]-1)*100;$('px').textContent=fmt(lp);
+const ct=(ch>=0?'+':'−')+Math.abs(ch).toFixed(2)+'%';$('chg').textContent=ct;$('chg').className='chg '+(ch>=0?'pos':'neg');
+let hi=P[0],lo=P[0];for(let j=0;j<=i;j++){hi=Math.max(hi,P[j]);lo=Math.min(lo,P[j])}hi=Math.max(hi,V);lo=Math.min(lo,V);
+$('q1').textContent=fmt(lp);$('q2').textContent=ct;$('q2').className=ch>=0?'pos':'neg';$('q3').textContent=fmt(hi*SC);$('q4').textContent=fmt(lo*SC);
+const bp=Math.round(50+Math.max(-34,Math.min(34,tr*36)));$('fb').style.width=bp+'%';$('fs').style.width=(100-bp)+'%';$('pb').textContent=bp;$('ps').textContent=100-bp;
+const lean=bp>=58?'Buyers are in control.':bp<=42?'Sellers are in control.':'Pressure is balanced.';
+if(active===1){if(bp>=58)sawB=1;if(bp<=42)sawS=1;$('fm').textContent=lean+' Seen: buyers '+(sawB?'yes':'not yet')+', sellers '+(sawS?'yes':'not yet')+'.';if(sawB&&sawS)complete(1)}
+$('fill').style.transform='scaleY('+p+')';
+const k=Math.min(4,Math.floor(p*5));
+if(k!==active){active=k;steps.forEach((s,j)=>s.classList.toggle('on',j===k));cards.forEach((c,j)=>c.classList.toggle('on',j===k));[...seg.children].forEach((b,j)=>b.classList.toggle('on',j===k))}
+seg.children[k].style.setProperty('--f',((p*5-k)*100).toFixed(0)+'%');
+if(k===0&&F>=9)complete(0);
+if(p>=.97)complete(4);
+upd()}
+function loop(){
+requestAnimationFrame(loop);
+const m=tour.offsetHeight-innerHeight,r=tour.getBoundingClientRect();
+const tg=Math.max(0,Math.min(1,-r.top/m));
+cur+=(tg-cur)*(reduce?1:.14);if(Math.abs(tg-cur)<.0004)cur=tg;
+if(cur!==last){draw(cur);last=cur}}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

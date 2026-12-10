@@ -978,9 +978,6 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
 export function DebateInfographic({
   bullReport,
   bearReport,
-  nvidiaDebateReport = null,
-  nvidiaReasoningReport = null,
-  nvidiaConfigured = false,
   debateRecord,
   forecast,
   analystReports = [],
@@ -989,8 +986,6 @@ export function DebateInfographic({
 }) {
   const bullConf = bullReport ? Math.round(Number(bullReport.confidence || 0) * 100) : null;
   const bearConf = bearReport ? Math.round(Number(bearReport.confidence || 0) * 100) : null;
-  const nvDebateConf = nvidiaDebateReport ? Math.round(Number(nvidiaDebateReport.confidence || 0) * 100) : null;
-  const nvAdvisorConf = nvidiaReasoningReport ? Math.round(Number(nvidiaReasoningReport.confidence || 0) * 100) : null;
 
   const bullCount = analystReports.filter((r) => r.stance === 'bullish').length;
   const bearCount = analystReports.filter((r) => r.stance === 'bearish').length;
@@ -1115,111 +1110,6 @@ export function DebateInfographic({
           )}
         </div>
       </div>
-
-      {/* Additive Live NVIDIA NIM 3rd Debate Seat & Reasoning Advisor */}
-      {(nvidiaDebateReport || nvidiaReasoningReport) ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {nvidiaDebateReport && (
-            <div className="rounded-3xl border border-[#76b900]/30 bg-[#f7fee7]/70 p-6 space-y-4">
-              <div className="flex items-baseline justify-between gap-2">
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#4d7c0f] block">
-                    Extra Debate Model · NVIDIA NIM
-                  </span>
-                  <span className="text-base font-bold text-[#365314] block">NVIDIA Debate Challenger</span>
-                  <span className="text-xs text-[#6e6e73]">
-                    {nvidiaDebateReport.model_name} · Stance: <strong className="capitalize">{nvidiaDebateReport.stance}</strong>
-                  </span>
-                </div>
-                {nvDebateConf !== null && <span className="text-xl font-bold tabular-nums text-[#4d7c0f]">{nvDebateConf}%</span>}
-              </div>
-
-              <p className="text-sm sm:text-base text-[#1d1d1f] leading-relaxed">{nvidiaDebateReport.summary}</p>
-
-              {(nvidiaDebateReport.supporting_arguments || []).length > 0 && (
-                <ul className="space-y-1.5 text-xs sm:text-sm text-[#424245]">
-                  {nvidiaDebateReport.supporting_arguments.slice(0, 3).map((arg, i) => (
-                    <li key={i}>• {arg}</li>
-                  ))}
-                </ul>
-              )}
-
-              {(nvidiaDebateReport.token_usage?.reasoningTrace || (nvidiaDebateReport.evidence_ids || []).length > 0) && (
-                <ReadMoreDisclosure label="Read more: NVIDIA reasoning trace & source citations">
-                  {nvidiaDebateReport.token_usage?.reasoningTrace && (
-                    <pre className="whitespace-pre-wrap rounded-xl bg-white/85 border border-black/[0.06] p-3 text-[11px] leading-relaxed text-[#424245] max-h-52 overflow-y-auto">
-                      {nvidiaDebateReport.token_usage.reasoningTrace}
-                    </pre>
-                  )}
-                  {(nvidiaDebateReport.evidence_ids || []).length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {nvidiaDebateReport.evidence_ids.slice(0, 4).map((evId) => (
-                        <button
-                          key={evId}
-                          type="button"
-                          onClick={() => {
-                            const found = evidenceById?.get(evId);
-                            if (found && onSelectEvidence) onSelectEvidence(found);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-white border border-[#76b900]/35 text-xs font-medium text-[#365314] hover:bg-[#76b900]/10 cursor-pointer"
-                        >
-                          Source [{evId.slice(0, 8)}]
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </ReadMoreDisclosure>
-              )}
-            </div>
-          )}
-
-          {nvidiaReasoningReport && (
-            <div className="rounded-3xl border border-[#0071e3]/25 bg-[#f0f7ff]/70 p-6 space-y-4">
-              <div className="flex items-baseline justify-between gap-2">
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#0071e3] block">
-                    Independent Reasoning Suggestions · NVIDIA NIM
-                  </span>
-                  <span className="text-base font-bold text-[#1d1d1f] block">NVIDIA Reasoning Advisor</span>
-                  <span className="text-xs text-[#6e6e73]">
-                    {nvidiaReasoningReport.model_name} · Posture: <strong className="capitalize">{nvidiaReasoningReport.stance}</strong>
-                  </span>
-                </div>
-                {nvAdvisorConf !== null && <span className="text-xl font-bold tabular-nums text-[#0071e3]">{nvAdvisorConf}%</span>}
-              </div>
-
-              <p className="text-sm sm:text-base text-[#1d1d1f] leading-relaxed">{nvidiaReasoningReport.summary}</p>
-
-              {(nvidiaReasoningReport.supporting_arguments || []).length > 0 && (
-                <ul className="space-y-1.5 text-xs sm:text-sm text-[#424245]">
-                  {nvidiaReasoningReport.supporting_arguments.slice(0, 3).map((arg, i) => (
-                    <li key={i}>• {arg}</li>
-                  ))}
-                </ul>
-              )}
-
-              {(nvidiaReasoningReport.token_usage?.reasoningTrace || (nvidiaReasoningReport.invalidation_conditions || []).length > 0) && (
-                <ReadMoreDisclosure label="Read more: NVIDIA reasoning trace & invalidation triggers">
-                  {(nvidiaReasoningReport.invalidation_conditions || []).length > 0 && (
-                    <p className="text-xs text-[#424245]">
-                      <strong>Invalidation:</strong> {nvidiaReasoningReport.invalidation_conditions.join(' · ')}
-                    </p>
-                  )}
-                  {nvidiaReasoningReport.token_usage?.reasoningTrace && (
-                    <pre className="whitespace-pre-wrap rounded-xl bg-white/85 border border-black/[0.06] p-3 text-[11px] leading-relaxed text-[#424245] max-h-52 overflow-y-auto">
-                      {nvidiaReasoningReport.token_usage.reasoningTrace}
-                    </pre>
-                  )}
-                </ReadMoreDisclosure>
-              )}
-            </div>
-          )}
-        </div>
-      ) : !nvidiaConfigured ? (
-        <div className="rounded-2xl border border-black/[0.06] bg-[#f5f5f7] px-5 py-3.5 text-xs text-[#6e6e73]">
-          <strong className="text-[#1d1d1f]">NVIDIA NIM Side-by-Side Debate & Reasoning:</strong> Set <code className="text-[#1d1d1f]">NVIDIA_API_KEY</code> in Vercel Environment Variables and redeploy to activate the live 3rd NVIDIA debate voice and reasoning advisor alongside Gemini.
-        </div>
-      ) : null}
 
       {/* Why Agents Disagreed + Judge Resolution */}
       {(debateRecord || forecast?.judge_reasoning) && (

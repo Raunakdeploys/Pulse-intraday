@@ -772,11 +772,9 @@ async function executePipeline(
       });
     }
 
-    // ─── STAGE 6: bull_bear_research (concurrent Bull & Bear researchers + optional live NVIDIA) ─────────
+    // ─── STAGE 6: bull_bear_research (concurrent Bull & Bear researchers) ─────────
     let bullReport = null;
     let bearReport = null;
-    let nvidiaDebateReport = null;
-    let nvidiaReasoningReport = null;
     const bullBearInputHash = sha256({
       packetAndVersionHash,
       analystStances: analystReports.map((r) => `${r.agent}:${r.stance}:${r.failed}`),
@@ -790,8 +788,6 @@ async function executePipeline(
       const savedRes = loadSavedReportsForRun(db, runId, 'researcher');
       bullReport = savedRes.find((r) => r.agent === 'bull_researcher') || null;
       bearReport = savedRes.find((r) => r.agent === 'bear_researcher') || null;
-      nvidiaDebateReport = loadSavedReportsForRun(db, runId, 'nvidia_debate')[0] || null;
-      nvidiaReasoningReport = loadSavedReportsForRun(db, runId, 'nvidia_advisor')[0] || null;
       if (bullReport && bearReport) {
         for (const rep of [bullReport, bearReport]) {
           if (rep.failed) {
@@ -823,11 +819,6 @@ async function executePipeline(
       const savedBB = persistAgentReports(db, runId, bbRes.reports);
       bullReport = savedBB.find((r) => r.agent === 'bull_researcher');
       bearReport = savedBB.find((r) => r.agent === 'bear_researcher');
-      if (bbRes.nvidiaReports?.length > 0) {
-        const savedNvidia = persistAgentReports(db, runId, bbRes.nvidiaReports);
-        nvidiaDebateReport = savedNvidia.find((r) => r.agent === 'nvidia_debate_challenger') || null;
-        nvidiaReasoningReport = savedNvidia.find((r) => r.agent === 'nvidia_reasoning_advisor') || null;
-      }
       partialFailures.push(...bbRes.failures);
 
       recordStageTransition(db, stages, {
@@ -838,8 +829,6 @@ async function executePipeline(
         outputRef: {
           bullStance: bullReport?.stance,
           bearStance: bearReport?.stance,
-          nvidiaDebateStance: nvidiaDebateReport?.stance || null,
-          nvidiaReasoningStance: nvidiaReasoningReport?.stance || null,
           failures: bbRes.failures.map((f) => f.agent),
         },
       });
@@ -851,7 +840,6 @@ async function executePipeline(
       bullBearInputHash,
       bullSummary: bullReport?.summary,
       bearSummary: bearReport?.summary,
-      nvidiaSummary: nvidiaDebateReport?.summary || null,
     });
 
     if (isResume && stages.debate.status === 'completed' && stages.debate.inputHash === debateInputHash && debateRecord) {
@@ -871,8 +859,6 @@ async function executePipeline(
         analystReports,
         bullReport,
         bearReport,
-        nvidiaDebateReport,
-        nvidiaReasoningReport,
         invokeModelFn,
         aiClient,
         deadlineAt,
@@ -922,8 +908,6 @@ async function executePipeline(
       analystReports,
       bullReport,
       bearReport,
-      nvidiaDebateReport,
-      nvidiaReasoningReport,
       debateRecord,
       decisionMemory,
       priorForecast,

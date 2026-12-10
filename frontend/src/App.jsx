@@ -6,6 +6,7 @@ import { Toaster, toast } from 'sonner';
 import { AuthCardContent, AuthModal, InlineWorkspaceGate } from '@/components/AuthGatePanel';
 import ScrollStoryShowcase from '@/components/ScrollStoryShowcase';
 import { ImportReviewModal, LegalModal, LogTradeModal, TradeInspectorDrawer } from '@/components/TradeOverlays';
+import WalkthroughLandingPage from '@/components/WalkthroughLandingPage';
 import { AiAnalyzerView, AlertsView, JournalView, OverviewView, SettingsView } from '@/components/WorkspaceViews';
 import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { Button } from '@/components/ui/button';
@@ -68,6 +69,7 @@ function PulseAppShell() {
 
   const hasToken = Boolean(getStoredToken());
   const isWorkspaceRoute = location.pathname.startsWith('/workspace');
+  const isWalkthroughRoute = location.pathname === '/walkthrough';
 
   // Session query
   const { data: meData, isError: meError } = useQuery({
@@ -223,7 +225,8 @@ function PulseAppShell() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f5f5f7] text-[#1d1d1f]">
-      {/* TOP STICKY 3-ZONE FROSTED NAVBAR */}
+      {/* TOP STICKY 3-ZONE FROSTED NAVBAR (hidden on standalone /walkthrough landing page) */}
+      {!isWalkthroughRoute && (
       <header className="sticky top-0 z-40 border-b border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
         <div className="mx-auto max-w-[1280px] h-14 px-6 lg:px-10 flex items-center justify-between gap-4">
           {/* Left: sculpted wordmark */}
@@ -355,6 +358,7 @@ function PulseAppShell() {
           </div>
         )}
       </header>
+      )}
 
       {/* MAIN ROUTE CONTENT */}
       <main className="flex-1">
@@ -443,11 +447,33 @@ function PulseAppShell() {
             }
           />
 
+          <Route
+            path="/walkthrough"
+            element={
+              <WalkthroughLandingPage
+                selectedSymbol={selectedSymbol}
+                onSelectSymbol={setSelectedSymbol}
+                intradayPayload={intradayPayload}
+                intradayLoading={intradayLoading}
+                reducedMotion={reducedMotion}
+                isAuthenticated={isAuthenticated}
+                onEnterWorkspace={() => navigate('/workspace/overview')}
+                onOpenAuth={(mode) => {
+                  setPostAuthRedirect('/workspace/overview');
+                  setAuthModalState({ open: true, mode });
+                }}
+              />
+            }
+          />
+
+          <Route path="/walkthrough.html" element={<Navigate to="/walkthrough" replace />} />
+
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
 
-      {/* QUIET FOOTER */}
+      {/* QUIET FOOTER (hidden on standalone /walkthrough landing page) */}
+      {!isWalkthroughRoute && (
       <footer className="border-t border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
         <div className="mx-auto max-w-[1280px] px-6 py-8 lg:px-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -468,6 +494,7 @@ function PulseAppShell() {
           </div>
         </div>
       </footer>
+      )}
 
       {/* OVERLAYS */}
       <AuthModal
