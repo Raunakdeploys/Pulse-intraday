@@ -105,4 +105,19 @@ export const pulseApi = {
   runShock: (shockId, payload = {}) =>
     request(`/api/shocks/${encodeURIComponent(shockId)}/run`, { method: 'POST', body: JSON.stringify(payload) }),
   getAudit: (runId) => request(`/api/audit/${encodeURIComponent(runId)}`),
+  inspectClaim: (payload) =>
+    request('/api/claims/inspect', { method: 'POST', body: JSON.stringify(payload) }),
+  getInstrumentClaims: (symbol, limit = 15) =>
+    request(`/api/instruments/${encodeURIComponent(symbol)}/claims?limit=${limit}`),
+  recordDecision: (payload) =>
+    request('/api/decisions', { method: 'POST', body: JSON.stringify(payload) }),
+  getPaperTrades: (symbol = null) =>
+    request(symbol ? `/api/paper-trades?symbol=${encodeURIComponent(symbol)}` : '/api/paper-trades'),
+  monitorPaperTrade: (tradeId) =>
+    request(`/api/paper-trades/${encodeURIComponent(tradeId)}/monitor`),
+  reviewPaperTrade: (tradeId, payload) =>
+    request(`/api/paper-trades/${encodeURIComponent(tradeId)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

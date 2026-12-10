@@ -14,7 +14,6 @@ import {
   Trash2,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -22,11 +21,13 @@ import { Input, Select } from '@/components/ui/input';
 import { DualLayerBox, GlossaryTerm } from '@/components/ui/MetricExplainer';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import ResearchDeskHub from '@/components/ResearchDeskHub';
+import ResearchPaperPortfolioLab from '@/components/ResearchPaperPortfolioLab';
 import { ActionAndScenariosInfographic, EpistemicBadge } from '@/components/ResearchInfographics';
 import StockCompareView from '@/components/StockCompareView';
 import { pulseApi, getStoredToken } from '@/lib/api';
 import { validateQuoteIntegrity } from '@/lib/marketRange';
 import { cn, formatIndex, formatInr, formatSavedDateTime, formatSignedPct } from '@/lib/utils';
+import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
 
 const STATUS_META = {
   OPEN: { label: 'Open', cls: 'text-[#0071e3]' },
@@ -230,241 +231,6 @@ function TradeRow({ trade, compact, onClick, onDelete }) {
   );
 }
 
-const OVERVIEW_STATUS_BADGE = {
-  OPEN: { label: 'Open', cls: 'bg-[#EFF6FF] text-[#1D4ED8]' },
-  CLOSED: { label: 'Closed', cls: 'bg-[#ECFDF5] text-[#15803D]' },
-  REVIEW: { label: 'Review', cls: 'bg-[#FFFBEB] text-[#B45309]' },
-};
-
-function CumulativePnlSparkline({ points, isPositive }) {
-  if (!points || points.length < 2) return null;
-
-  const width = 220;
-  const height = 64;
-  const padX = 6;
-  const padY = 8;
-  const minVal = Math.min(0, ...points);
-  const maxVal = Math.max(0, ...points);
-  const range = maxVal - minVal || 1;
-
-  const coords = points.map((val, idx) => {
-    const x = padX + (idx / (points.length - 1)) * (width - padX * 2);
-    const y = padY + ((maxVal - val) / range) * (height - padY * 2);
-    return { x, y };
-  });
-
-  const linePath = coords
-    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
-    .join(' ');
-  const zeroY = padY + ((maxVal - 0) / range) * (height - padY * 2);
-  const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${zeroY.toFixed(1)} L ${coords[0].x.toFixed(1)} ${zeroY.toFixed(1)} Z`;
-
-  const strokeColor = isPositive ? '#16a34a' : '#dc2626';
-  const fillColor = isPositive ? 'rgba(22, 163, 74, 0.12)' : 'rgba(220, 38, 38, 0.12)';
-  const lastPt = coords[coords.length - 1];
-
-  return (
-    <div className="flex flex-col items-start sm:items-end gap-1 shrink-0">
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        aria-label="Cumulative paper P&L sparkline"
-        className="w-full max-w-[220px] h-16 overflow-visible"
-      >
-        <line
-          x1={padX}
-          y1={zeroY}
-          x2={width - padX}
-          y2={zeroY}
-          stroke="#E5E7EB"
-          strokeWidth="1"
-          strokeDasharray="3 3"
-        />
-        <path d={areaPath} fill={fillColor} />
-        <path
-          d={linePath}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx={lastPt.x} cy={lastPt.y} r="3" fill={strokeColor} />
-      </svg>
-      <span className="text-xs text-[#6B7280] tabular-nums">
-        Cumulative curve ({points.length} trades)
-      </span>
-    </div>
-  );
-}
-
-function OverviewTradeRow({ trade, compact, onClick, onDelete }) {
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const pnlVal = Number(trade.pnl || 0);
-  const isPos = pnlVal >= 0;
-  const hasExit = trade.exit_price !== null && trade.exit_price !== undefined;
-  const isOpenPending = !hasExit && pnlVal === 0;
-  const savedStamp = formatSavedDateTime(trade.created_at, trade.session_date);
-  const statusMeta = OVERVIEW_STATUS_BADGE[trade.status] || {
-    label: trade.status,
-    cls: 'bg-[#F3F4F6] text-[#4B5563]',
-  };
-  const isLong = trade.side === 'LONG';
-  const monogram = (trade.symbol || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2) || '?';
-
-  const handleConfirmDelete = async (e) => {
-    e.stopPropagation();
-    if (!onDelete) return;
-    setDeleting(true);
-    try {
-      await onDelete(trade.id);
-      toast.success(`${trade.symbol} deleted from journal.`);
-    } catch (err) {
-      toast.error(err.message || 'Could not delete trade.');
-    } finally {
-      setDeleting(false);
-      setConfirmingDelete(false);
-    }
-  };
-
-  return (
-    <div
-      onClick={() => onClick(trade)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onClick(trade);
-        }
-      }}
-      className={cn(
-        'group w-full flex items-center justify-between gap-3 sm:gap-4 text-left px-5 sm:px-6 hover:bg-[#F9FAFB] transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071e3]/35',
-        compact ? 'py-3' : 'py-4'
-      )}
-    >
-      {/* Left: Monogram + Symbol, Chips & Muted Details */}
-      <div className="flex items-center gap-3.5 min-w-0 flex-1">
-        <div
-          aria-hidden="true"
-          className={cn(
-            'w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-xs font-bold tracking-tight',
-            isLong ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#FEF2F2] text-[#B91C1C]'
-          )}
-        >
-          {monogram}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <span className="text-sm font-semibold text-[#111827] truncate">{trade.symbol}</span>
-            <span
-              className={cn(
-                'px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wide uppercase',
-                isLong ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#FEF2F2] text-[#B91C1C]'
-              )}
-            >
-              {isLong ? 'BUY' : 'SELL'}
-            </span>
-            <span className={cn('px-2 py-0.5 rounded-full text-[11px] font-medium', statusMeta.cls)}>
-              {statusMeta.label}
-            </span>
-          </div>
-
-          <p className="text-xs text-[#6B7280] tabular-nums mt-1 flex flex-wrap items-center gap-x-1.5">
-            <span>{savedStamp}</span>
-            <span aria-hidden="true">·</span>
-            <span>{trade.setup}</span>
-            <span className="sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity duration-150">
-              · {trade.quantity} qty @ {formatInr(trade.entry_price)}
-              {hasExit ? ` → ${formatInr(trade.exit_price)}` : ` · Stop ${formatInr(trade.stop_loss)}`}
-            </span>
-          </p>
-        </div>
-      </div>
-
-      {/* Right: Outcome P&L + Hover/Mobile Icon Actions */}
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        <div className="text-right tabular-nums">
-          {isOpenPending ? (
-            <>
-              <p className="text-sm font-semibold text-[#0071e3]">Active</p>
-              <p className="text-xs text-[#6B7280]">No exit yet</p>
-            </>
-          ) : (
-            <>
-              <p className={cn('text-sm font-semibold', isPos ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
-                {pnlVal >= 0 ? '+' : ''}
-                {formatInr(pnlVal)}
-              </p>
-              <p className="text-xs text-[#6B7280]">{formatSignedPct(trade.pnl_pct)}</p>
-            </>
-          )}
-        </div>
-
-        <div
-          className={cn(
-            'flex items-center gap-1 shrink-0 transition-opacity duration-150',
-            confirmingDelete
-              ? 'opacity-100'
-              : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
-          )}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {confirmingDelete ? (
-            <div className="inline-flex items-center gap-2 text-xs pl-1">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={handleConfirmDelete}
-                aria-label={`Confirm delete ${trade.symbol}`}
-                className="font-semibold text-[#dc2626] hover:text-[#b91c1c] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]/35 rounded px-1 py-0.5"
-              >
-                <Check className="w-3.5 h-3.5" />
-                Delete
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setConfirmingDelete(false)}
-                className="text-[#6B7280] hover:text-[#111827] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/35 rounded px-1 py-0.5"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => onClick(trade)}
-                aria-label={`Edit ${trade.symbol}`}
-                title="Edit trade"
-                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#6B7280] hover:text-[#0071e3] hover:bg-[#EFF6FF] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-
-              {onDelete && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmingDelete(true)}
-                  aria-label={`Delete ${trade.symbol}`}
-                  title="Delete trade"
-                  className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#6B7280] hover:text-[#dc2626] hover:bg-[#FEF2F2] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]/40"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function OverviewView({
   trades,
   alerts,
@@ -477,8 +243,6 @@ export function OverviewView({
   onNavigate,
 }) {
   const [seedingSample, setSeedingSample] = useState(false);
-  const [guideDismissed, setGuideDismissed] = useState(false);
-  const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
 
   const stats = useMemo(() => {
     const netPnl = trades.reduce((acc, t) => acc + Number(t.pnl || 0), 0);
@@ -515,26 +279,6 @@ export function OverviewView({
     };
   }, [trades, alerts]);
 
-  const cumulativeSeries = useMemo(() => {
-    if (!Array.isArray(trades) || trades.length < 2) return [];
-    const chronological = [...trades].sort((a, b) => {
-      const aTime = String(a.created_at || a.session_date || '');
-      const bTime = String(b.created_at || b.session_date || '');
-      return aTime.localeCompare(bTime);
-    });
-    let running = 0;
-    return chronological.map((t) => {
-      running += Number(t.pnl || 0);
-      return running;
-    });
-  }, [trades]);
-
-  const maxAbsStrategyPnl = useMemo(() => {
-    if (!stats.setups.length) return 1;
-    const maxVal = Math.max(...stats.setups.map((s) => Math.abs(Number(s.pnl || 0))));
-    return maxVal > 0 ? maxVal : 1;
-  }, [stats.setups]);
-
   const handleLoadSample = async () => {
     if (!onCreateBatch) return;
     setSeedingSample(true);
@@ -548,455 +292,262 @@ export function OverviewView({
     }
   };
 
-  const handleOpenAnalyzer = () => {
-    if (launchingAnalyzer) return;
-    setLaunchingAnalyzer(true);
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    window.setTimeout(() => {
-      setLaunchingAnalyzer(false);
-      onNavigate('analyzer');
-    }, reduced ? 80 : 300);
-  };
-
   return (
-    <div className="-mx-4 -my-5 px-6 py-6 sm:-mx-6 sm:-my-8 sm:px-8 sm:py-8 lg:-mx-10 lg:-my-10 lg:px-8 lg:py-8 bg-[#F7F8FA]">
-      <div className="mx-auto max-w-[1120px] space-y-6">
-        {/* 1. Top Header */}
-        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-medium text-[#6B7280]">
-              Educational NSE Paper Journal · Track entries, stop limits, and strategy habits
-            </p>
-            <h1 className="text-[28px] sm:text-[32px] font-semibold tracking-[-0.025em] leading-[1.15] text-[#111827] mt-1">
-              Intraday Overview
-            </h1>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenImportModal}
-              className="h-10 px-3.5 rounded-[10px] text-sm font-medium text-[#4B5563] hover:text-[#111827] hover:bg-[#EEF0F3]/80 inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
-            >
-              <FileUp className="w-4 h-4" />
-              Import backup
-            </button>
-            <button
-              type="button"
-              onClick={onOpenLogModal}
-              className="h-10 px-4 rounded-[10px] bg-[#0071e3] hover:bg-[#0062c4] text-white text-sm font-semibold inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(16,24,40,0.08)] transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/45 focus-visible:ring-offset-2"
-            >
-              <Plus className="w-4 h-4" />
-              Log trade
-            </button>
-          </div>
-        </header>
+    <div className="space-y-6">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium text-[#6e6e73]">
+            Autonomous AI Research Desk · Cited forecasts, speculation guard &amp; ₹10L risk-adjusted paper portfolio
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
+            Research &amp; Portfolio Overview
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button variant="outline" size="sm" onClick={onOpenImportModal}>
+            <FileUp className="w-3.5 h-3.5" />
+            Import backup
+          </Button>
+          <Button variant="primary" size="sm" onClick={onOpenLogModal}>
+            <Plus className="w-3.5 h-3.5" />
+            Log paper trade
+          </Button>
+        </div>
+      </div>
 
-        {/* 2. Hero P&L Card (Focal Point) */}
-        <section
-          aria-labelledby="overview-hero-pnl"
-          className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-6 sm:p-7"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-            <div>
-              <p id="overview-hero-pnl" className="text-xs font-medium text-[#6B7280]">
-                Net Paper / Trade P&amp;L
-              </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-3">
-                <p
-                  className={cn(
-                    'text-[40px] sm:text-[48px] font-bold tracking-[-0.03em] leading-none tabular-nums',
-                    stats.netPnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
-                  )}
-                >
-                  {stats.netPnl >= 0 ? '+' : ''}
-                  {formatInr(stats.netPnl)}
-                </p>
-                <span className="inline-flex items-center rounded-full bg-[#F3F4F6] border border-[#E5E7EB] px-3 py-1 text-xs font-medium text-[#4B5563] tabular-nums">
-                  {stats.closedCount} closed · {stats.openCount} open · {stats.reviewCount} review
-                </span>
-              </div>
-              {trades.length === 0 && (
-                <p className="mt-2 text-xs text-[#6B7280]">
-                  Log your first paper or live NSE trade to see net return and curve updates.
-                </p>
-              )}
-            </div>
+      {/* Rookie / Judge Quick Guide Strip */}
+      <div className="rounded-2xl bg-white border border-black/[0.07] px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <span className="font-semibold text-[#1d1d1f]">How the research desk works</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[#6e6e73]">
+          <button
+            type="button"
+            onClick={() => onNavigate('analyzer')}
+            className="hover:text-[#0071e3] transition-colors cursor-pointer font-medium"
+          >
+            1. Check any stock with cited AI debate
+          </button>
+          <span className="text-[#c7c7cc]" aria-hidden="true">→</span>
+          <button
+            type="button"
+            onClick={onOpenLogModal}
+            className="hover:text-[#0071e3] transition-colors cursor-pointer font-medium"
+          >
+            2. Commit risk-sized paper positions
+          </button>
+          <span className="text-[#c7c7cc]" aria-hidden="true">→</span>
+          <button
+            type="button"
+            onClick={() => onNavigate('journal')}
+            className="hover:text-[#0071e3] transition-colors cursor-pointer font-medium"
+          >
+            3. Track thesis &amp; journal review
+          </button>
+        </div>
+      </div>
 
-            {cumulativeSeries.length >= 2 && (
-              <CumulativePnlSparkline
-                points={cumulativeSeries}
-                isPositive={stats.netPnl >= 0}
-              />
+      {/* Unified 4-Cell Summary Strip (Replaces 5 nested shadow cards) */}
+      <div className="rounded-2xl bg-white border border-black/[0.07] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-black/[0.06]">
+        <div className="p-5">
+          <p className="text-xs font-medium text-[#6e6e73]">Net Paper / Trade P&amp;L</p>
+          <p
+            className={cn(
+              'mt-1.5 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] tabular-nums',
+              stats.netPnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
             )}
-          </div>
-        </section>
+          >
+            {stats.netPnl >= 0 ? '+' : ''}
+            {formatInr(stats.netPnl)}
+          </p>
+          <p className="mt-1 text-[11px] text-[#86868b] tabular-nums">
+            {stats.closedCount} closed · {stats.openCount} open · {stats.reviewCount} review
+          </p>
+        </div>
 
-        {/* 3. KPI Row: 3 Separate Compact Stat Cards */}
-        <section aria-label="Key trading metrics" className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
-          {/* Win Rate */}
-          <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
-            <p className="text-xs font-medium text-[#6B7280]">Win Rate</p>
-            <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] leading-tight text-[#111827] tabular-nums">
-              {stats.winRate}%
-            </p>
-            <div className="mt-3 h-1.5 w-full rounded-full bg-[#EEF0F3] overflow-hidden" aria-hidden="true">
-              <div
-                className={cn(
-                  'h-full rounded-full transition-all duration-150',
-                  stats.closedCount > 0 ? 'bg-[#16a34a]' : 'bg-[#D1D5DB]'
-                )}
-                style={{ width: `${Math.min(100, Math.max(0, stats.winRate))}%` }}
-              />
+        <div className="p-5">
+          <p className="text-xs font-medium text-[#6e6e73]">Win Rate</p>
+          <p className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] tabular-nums">
+            {stats.winRate}%
+          </p>
+          <p className="mt-1 text-[11px] text-[#86868b] tabular-nums">
+            {stats.winCount} winning of {stats.closedCount} closed
+          </p>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-[#6e6e73]">Open &amp; Needs Review</p>
+          <p className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] tabular-nums">
+            {stats.openCount + stats.reviewCount}
+          </p>
+          <p className="mt-1 text-[11px] text-[#86868b] tabular-nums">
+            {stats.openCount} active · {stats.reviewCount} to review
+          </p>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-[#6e6e73]">Active Price Alerts</p>
+          <p className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#0071e3] tabular-nums">
+            {stats.activeAlerts}
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('alerts')}
+            className="mt-1 text-[11px] font-medium text-[#0071e3] hover:underline inline-flex items-center gap-1 cursor-pointer"
+          >
+            Manage NSE watchers
+            <ArrowRight className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+
+      {/* Clean 12-Col Main Workspace: 8-Col Ledger + 4-Col Strategy & AI Check */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Recent Trades Hairline Table */}
+        <div className="lg:col-span-8 rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
+          <div className="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-[#1d1d1f]">Recent Trades</h2>
+              <p className="text-xs text-[#86868b]">Tap any entry to edit, close, or review details.</p>
             </div>
-            <p className="mt-2 text-xs text-[#6B7280] tabular-nums">
-              {stats.winCount} winning of {stats.closedCount} closed
-            </p>
-          </div>
-
-          {/* Open & Needs Review */}
-          <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
-            <p className="text-xs font-medium text-[#6B7280]">Open &amp; Needs Review</p>
-            <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] leading-tight text-[#111827] tabular-nums">
-              {stats.openCount + stats.reviewCount}
-            </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs tabular-nums">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-2.5 py-0.5 font-medium text-[#1D4ED8]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#0071e3]" aria-hidden="true" />
-                {stats.openCount} active
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFBEB] px-2.5 py-0.5 font-medium text-[#B45309]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#D97706]" aria-hidden="true" />
-                {stats.reviewCount} review
-              </span>
-            </div>
-          </div>
-
-          {/* Active Price Alerts */}
-          <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
-            <p className="text-xs font-medium text-[#6B7280]">Active Price Alerts</p>
-            <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] leading-tight text-[#0071e3] tabular-nums">
-              {stats.activeAlerts}
-            </p>
-            <p className="mt-2 text-xs text-[#6B7280]">
-              Threshold watchers tracking NSE levels
-            </p>
             <button
               type="button"
-              onClick={() => onNavigate('alerts')}
-              className="mt-2 text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] hover:underline inline-flex items-center gap-1 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
+              onClick={() => onNavigate('journal')}
+              className="text-xs font-medium text-[#0071e3] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
-              Manage NSE watchers
+              View all ({trades.length})
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
-        </section>
 
-        {/* 4. Slim Dismissible-Style "How to use" Stepper */}
-        {!guideDismissed ? (
-          <section
-            aria-label="How to use this workspace"
-            className="rounded-2xl bg-[#F2F7FF] border border-[#DCE8FA] px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3"
-          >
-            <div className="flex flex-col md:flex-row md:items-center gap-2.5 md:gap-4 flex-1 min-w-0">
-              <span className="text-xs font-semibold text-[#374151] whitespace-nowrap shrink-0">
-                How to use
-              </span>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
-                <button
-                  type="button"
-                  onClick={onOpenLogModal}
-                  className="inline-flex items-center gap-2 text-xs font-medium text-[#374151] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
-                >
-                  <span className="w-5 h-5 rounded-full bg-[#0071e3]/12 text-[#0071e3] text-[11px] font-semibold inline-flex items-center justify-center shrink-0 tabular-nums">
-                    1
-                  </span>
-                  <span>Log a trade &amp; safety stop</span>
-                </button>
-
-                <div className="hidden md:block flex-1 h-px bg-[#D5E4FA] min-w-4" aria-hidden="true" />
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('journal')}
-                  className="inline-flex items-center gap-2 text-xs font-medium text-[#374151] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
-                >
-                  <span className="w-5 h-5 rounded-full bg-[#0071e3]/12 text-[#0071e3] text-[11px] font-semibold inline-flex items-center justify-center shrink-0 tabular-nums">
-                    2
-                  </span>
-                  <span>Close &amp; track P&amp;L</span>
-                </button>
-
-                <div className="hidden md:block flex-1 h-px bg-[#D5E4FA] min-w-4" aria-hidden="true" />
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('analyzer')}
-                  className="inline-flex items-center gap-2 text-xs font-medium text-[#374151] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
-                >
-                  <span className="w-5 h-5 rounded-full bg-[#0071e3]/12 text-[#0071e3] text-[11px] font-semibold inline-flex items-center justify-center shrink-0 tabular-nums">
-                    3
-                  </span>
-                  <span>Check any stock with AI</span>
-                </button>
-              </div>
+          {trades.length > 0 && (
+            <div className="hidden sm:grid sm:grid-cols-12 gap-3 px-5 py-2.5 bg-[#f9fafb] border-b border-black/[0.06] text-[11px] font-medium text-[#6e6e73]">
+              <span className="col-span-5">Stock &amp; Saved</span>
+              <span className="col-span-3">Setup &amp; Entry</span>
+              <span className="col-span-2 text-right">Outcome</span>
+              <span className="col-span-2 text-right">Actions</span>
             </div>
+          )}
 
-            <button
-              type="button"
-              onClick={() => setGuideDismissed(true)}
-              aria-label="Dismiss quick guide"
-              className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#6B7280] hover:text-[#111827] hover:bg-white/70 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </section>
-        ) : (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setGuideDismissed(false)}
-              className="text-xs font-medium text-[#6B7280] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
-            >
-              Show 3-step guide
-            </button>
-          </div>
-        )}
-
-        {/* 5. Two-Column Section (2/3 Recent Trades + 1/3 By Strategy) */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left 2/3: Recent Trades */}
-          <div className="lg:col-span-8 rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-            <div className="px-5 sm:px-6 py-4 sm:py-5 border-b border-[#EEF0F3] flex items-center justify-between gap-4">
-              <div>
-                <h2 className="text-[20px] font-semibold tracking-[-0.015em] text-[#111827]">
-                  Recent Trades
-                </h2>
-                <p className="text-xs text-[#6B7280] mt-0.5">
-                  Tap any entry to edit, close, or review details.
+          <div className="divide-y divide-black/[0.06]">
+            {trades.slice(0, 5).map((t) => (
+              <TradeRow
+                key={t.id}
+                trade={t}
+                compact={compactRows}
+                onClick={onSelectTrade}
+                onDelete={onDeleteTrade}
+              />
+            ))}
+            {trades.length === 0 && (
+              <div className="py-12 px-5 text-center space-y-3">
+                <p className="text-sm font-medium text-[#1d1d1f]">Your trade journal is empty yet.</p>
+                <p className="text-xs text-[#6e6e73] max-w-md mx-auto">
+                  Start by logging an NSE paper trade, restoring a backup, or loading 3 sample trades to explore.
                 </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('journal')}
-                className="text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
-              >
-                View all ({trades.length})
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {seedingSample && trades.length === 0 ? (
-              <div className="divide-y divide-[#EEF0F3]" aria-busy="true" aria-label="Loading trades">
-                {[0, 1, 2].map((idx) => (
-                  <div key={idx} className="px-5 sm:px-6 py-4 flex items-center justify-between gap-4 animate-pulse motion-reduce:animate-none">
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-9 h-9 rounded-full bg-[#EEF0F3]" />
-                      <div className="space-y-2">
-                        <div className="h-3.5 w-28 rounded bg-[#EEF0F3]" />
-                        <div className="h-3 w-44 rounded bg-[#F3F4F6]" />
-                      </div>
-                    </div>
-                    <div className="space-y-2 text-right">
-                      <div className="h-3.5 w-16 rounded bg-[#EEF0F3] ml-auto" />
-                      <div className="h-3 w-10 rounded bg-[#F3F4F6] ml-auto" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="divide-y divide-[#EEF0F3]">
-                {trades.slice(0, 5).map((t) => (
-                  <OverviewTradeRow
-                    key={t.id}
-                    trade={t}
-                    compact={compactRows}
-                    onClick={onSelectTrade}
-                    onDelete={onDeleteTrade}
-                  />
-                ))}
-                {trades.length === 0 && (
-                  <div className="py-12 px-6 text-center space-y-3">
-                    <p className="text-sm font-semibold text-[#111827]">
-                      Your trade journal is empty yet.
-                    </p>
-                    <p className="text-xs text-[#6B7280] max-w-md mx-auto leading-relaxed">
-                      Start by logging an NSE paper trade, restoring a backup, or loading 3 sample trades to explore.
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                      <button
-                        type="button"
-                        onClick={onOpenLogModal}
-                        className="h-9 px-4 rounded-[10px] bg-[#0071e3] hover:bg-[#0062c4] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Log first trade
-                      </button>
-                      {onCreateBatch && (
-                        <button
-                          type="button"
-                          disabled={seedingSample}
-                          onClick={handleLoadSample}
-                          className="h-9 px-4 rounded-[10px] border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] text-xs font-medium text-[#374151] transition-colors duration-150 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
-                        >
-                          {seedingSample ? 'Loading…' : 'Load 3 sample trades'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <Button variant="primary" size="sm" onClick={onOpenLogModal}>
+                    <Plus className="w-3.5 h-3.5" />
+                    Log first trade
+                  </Button>
+                  {onCreateBatch && (
+                    <Button variant="outline" size="sm" disabled={seedingSample} onClick={handleLoadSample}>
+                      {seedingSample ? 'Loading…' : 'Load 3 sample trades'}
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
           </div>
+        </div>
 
-          {/* Right 1/3: By Strategy */}
-          <div className="lg:col-span-4 rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-            <div className="px-5 sm:px-6 py-4 sm:py-5 border-b border-[#EEF0F3] flex items-center justify-between gap-3">
+        {/* Right Rail: Clean Strategy Table + Compact AI Launch */}
+        <div className="lg:col-span-4 space-y-6">
+          <div className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
+            <div className="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-[20px] font-semibold tracking-[-0.015em] text-[#111827]">
-                  By Strategy
-                </h2>
-                <p className="text-xs text-[#6B7280] mt-0.5">Ranked by net profit</p>
+                <h2 className="text-base font-semibold text-[#1d1d1f]">By Strategy</h2>
+                <p className="text-xs text-[#86868b]">Ranked by net profit</p>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigate('analyzer')}
-                className="text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
+                className="text-xs font-medium text-[#0071e3] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 AI Audit
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {seedingSample && stats.setups.length === 0 ? (
-              <div className="divide-y divide-[#EEF0F3]" aria-busy="true" aria-label="Loading strategy totals">
-                {[0, 1, 2].map((idx) => (
-                  <div key={idx} className="px-5 sm:px-6 py-4 space-y-2 animate-pulse motion-reduce:animate-none">
-                    <div className="flex items-center justify-between">
-                      <div className="h-3.5 w-24 rounded bg-[#EEF0F3]" />
-                      <div className="h-3.5 w-14 rounded bg-[#EEF0F3]" />
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-[#F3F4F6]" />
-                  </div>
-                ))}
-              </div>
-            ) : stats.setups.length === 0 ? (
-              <div className="px-5 sm:px-6 py-10 text-center space-y-1.5">
-                <p className="text-sm font-medium text-[#111827]">No strategy totals yet</p>
-                <p className="text-xs text-[#6B7280]">
-                  Strategy rankings appear once you log your first setup.
+            <div className="divide-y divide-black/[0.06]">
+              {stats.setups.length === 0 ? (
+                <p className="px-5 py-6 text-xs text-[#86868b]">
+                  Strategy totals appear here once you log your first setup.
                 </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-[#EEF0F3]">
-                {stats.setups.map((item) => {
+              ) : (
+                stats.setups.map((item) => {
                   const hasRealized = item.closedCount > 0 || item.pnl !== 0;
-                  const sharePct = hasRealized
-                    ? Math.max(8, Math.round((Math.abs(Number(item.pnl || 0)) / maxAbsStrategyPnl) * 100))
-                    : 0;
                   return (
                     <div
                       key={item.setup}
-                      className="px-5 sm:px-6 py-3.5 hover:bg-[#F9FAFB] transition-colors duration-150 tabular-nums"
+                      className="px-5 py-3 flex items-center justify-between gap-3 tabular-nums"
                     >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-[#111827] truncate">{item.setup}</p>
-                          <p className="text-xs text-[#6B7280] mt-0.5">
-                            {item.count} trade{item.count === 1 ? '' : 's'}
-                            {item.closedCount > 0 ? ` · ${item.wins} win${item.wins === 1 ? '' : 's'}` : ''}
-                          </p>
-                        </div>
-                        {hasRealized ? (
-                          <span
-                            className={cn(
-                              'text-sm font-semibold shrink-0',
-                              item.pnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
-                            )}
-                          >
-                            {item.pnl >= 0 ? '+' : ''}
-                            {formatInr(item.pnl)}
-                          </span>
-                        ) : (
-                          <span className="text-xs font-medium text-[#0071e3] shrink-0">Open</span>
-                        )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[#1d1d1f] truncate">{item.setup}</p>
+                        <p className="text-[11px] text-[#86868b]">
+                          {item.count} trade{item.count === 1 ? '' : 's'}
+                          {item.closedCount > 0 ? ` · ${item.wins} win${item.wins === 1 ? '' : 's'}` : ''}
+                        </p>
                       </div>
-                      <div className="mt-2 h-1.5 w-full rounded-full bg-[#EEF0F3] overflow-hidden" aria-hidden="true">
-                        <div
+                      {hasRealized ? (
+                        <span
                           className={cn(
-                            'h-full rounded-full transition-all duration-150',
-                            !hasRealized
-                              ? 'bg-[#0071e3]/35'
-                              : item.pnl >= 0
-                                ? 'bg-[#16a34a]'
-                                : 'bg-[#dc2626]'
+                            'text-sm font-semibold shrink-0',
+                            item.pnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
                           )}
-                          style={{ width: `${hasRealized ? sharePct : 24}%` }}
-                        />
-                      </div>
+                        >
+                          {item.pnl >= 0 ? '+' : ''}
+                          {formatInr(item.pnl)}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-[#0071e3] shrink-0">Open</span>
+                      )}
                     </div>
                   );
-                })}
-              </div>
-            )}
+                })
+              )}
+            </div>
           </div>
-        </section>
 
-        {/* 6. Full-Width AI Research & Debate Card */}
-        <section
-          aria-labelledby="overview-ai-debate-title"
-          className="rounded-2xl border border-[#DCE8FA] bg-gradient-to-r from-[#EFF6FF] via-[#F7FAFF] to-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-6 sm:p-7"
-        >
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="max-w-xl">
-              <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
-                AI RESEARCH &amp; DEBATE
+          <div className="rounded-2xl bg-white border border-black/[0.07] p-5 space-y-3">
+            <div>
+              <p className="text-[11px] font-semibold tracking-wider text-[#0071e3] uppercase">
+                AI Research &amp; Debate
               </p>
-              <h2
-                id="overview-ai-debate-title"
-                className="text-[20px] font-semibold tracking-[-0.015em] text-[#111827] mt-1.5"
-              >
+              <h2 className="text-base font-semibold text-[#1d1d1f] mt-1">
                 Check any stock before risking capital
               </h2>
-              <p className="text-sm text-[#6B7280] mt-1.5 leading-relaxed">
+              <p className="text-xs text-[#6e6e73] mt-1 leading-relaxed">
                 Launch our Gemini &amp; NVIDIA Bull vs Bear check on live NSE prices.
               </p>
             </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4 shrink-0">
-              {launchingAnalyzer || seedingSample ? (
-                <div
-                  aria-busy="true"
-                  aria-label="Preparing AI Stock Analyzer"
-                  className="rounded-xl border border-[#DCE8FA] bg-white px-4 py-3 w-full sm:w-64 space-y-2 animate-pulse motion-reduce:animate-none"
-                >
-                  <div className="h-3 w-28 rounded bg-[#E5EDFA]" />
-                  <div className="h-2.5 w-44 rounded bg-[#F1F5FB]" />
-                </div>
-              ) : (
-                <div className="rounded-xl border border-[#E5EDFA] bg-white/90 px-4 py-3 text-xs text-[#4B5563]">
-                  <p className="font-semibold text-[#111827]">No active stock audit open</p>
-                  <p className="text-[#6B7280] mt-0.5">
-                    Pick any NSE symbol to run Bull vs Bear debate.
-                  </p>
-                </div>
-              )}
-
-              <button
-                type="button"
-                disabled={launchingAnalyzer}
-                onClick={handleOpenAnalyzer}
-                className="h-10 px-4 rounded-[10px] border border-[#BFD6F6] bg-white hover:bg-[#EFF6FF] text-sm font-semibold text-[#0071e3] inline-flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/45"
-              >
-                <Sparkles className="w-4 h-4" />
-                {launchingAnalyzer ? 'Opening analyzer…' : 'Open AI Analyzer'}
-                <ArrowRight className="w-4 h-4" />
-              </button>
+            <div className="h-[180px] w-full rounded-xl overflow-hidden bg-[#a8b0bd] border border-black/[0.08]">
+              <div className="shader-frame">
+                <GlassAiButton
+                  onActivate={() => {
+                    const reduced =
+                      typeof window !== 'undefined' &&
+                      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    window.setTimeout(() => onNavigate('analyzer'), reduced ? 80 : 800);
+                  }}
+                />
+              </div>
             </div>
           </div>
-        </section>
+        </div>
       </div>
+
+      {/* Risk-Adjusted Paper Portfolio, Thesis Monitor & Rumour Fact-Checker */}
+      <ResearchPaperPortfolioLab onOpenResearch={() => onNavigate('analyzer')} />
     </div>
   );
 }

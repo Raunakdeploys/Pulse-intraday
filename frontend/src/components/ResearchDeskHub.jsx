@@ -134,6 +134,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const [shocksData, setShocksData] = useState({ scenarios: [], logs: [] });
   const [shockLoadingId, setShockLoadingId] = useState('');
   const [lastShockDelta, setLastShockDelta] = useState(null);
+  const [decisionSubmitting, setDecisionSubmitting] = useState('');
+  const [decisionResult, setDecisionResult] = useState(null);
 
   const esRef = useRef(null);
   const pollRef = useRef(null);
@@ -197,6 +199,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     setOverviewLoading(true);
     // Clear previous instrument run/decision artifacts immediately so symbols never mix
     setDecisionCard(null);
+    setDecisionResult(null);
     setRunDetail(null);
     setDebatePayload(null);
     setRunStatus(null);
@@ -1066,6 +1069,53 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     </ReportSection>
   );
 
+  const handleRecordDecision = async (choice) => {
+    if (!activeRunId) {
+      toast.error('Run a cited AI analysis first to log a decision checkpoint.');
+      return;
+    }
+    setDecisionSubmitting(choice);
+    try {
+      const stopPx = decisionCard?.downsideScenario?.indicativeStopPrice || null;
+      const targetPx = decisionCard?.upsideScenario?.indicativeTargetPrice || null;
+      const invalidation =
+        decisionCard?.forecastSnapshot?.invalidationConditions?.[0] ||
+        (stopPx ? `Close below ${formatInr(stopPx)} invalidates the research thesis.` : `Break of volatility stop invalidates ${symbol} thesis.`);
+      const thesis =
+        decisionCard?.forecastSnapshot?.thesis ||
+        `20-session evidence-backed thesis for ${symbol}.`;
+
+      const res = await pulseApi.recordDecision({
+        runId: activeRunId,
+        symbol,
+        choice,
+        invalidationCondition: invalidation,
+        thesis,
+        targetPrice: targetPx,
+        stopPrice: stopPx,
+        notes: `Recorded from Section 10 Decision Checkpoint (${choice}).`,
+      });
+      setDecisionResult({ status: 'recorded', ...res });
+      if (choice === 'create_paper_trade') {
+        const paper = await pulseApi.getPaperPortfolio().catch(() => null);
+        if (paper) setRiskData(paper);
+        toast.success(
+          `Risk-sized paper position committed for ${symbol} (${res.paperTrade?.quantity || 0} qty).`
+        );
+      } else if (choice === 'reject_idea') {
+        toast.success(`Speculative idea rejected for ${symbol} and logged in audit trail.`);
+      } else {
+        toast.success(`${symbol} added to your research watchlist.`);
+      }
+    } catch (err) {
+      const msg = err.message || 'Decision checkpoint blocked by policy.';
+      setDecisionResult({ status: 'blocked', choice, error: msg });
+      toast.error(msg);
+    } finally {
+      setDecisionSubmitting('');
+    }
+  };
+
   const renderSection07 = () => (
     <ReportSection
       id="sec-risk-check"
@@ -1131,6 +1181,78 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           </div>
         )}
       </div>
+
+      {activeRunId && decisionCard && (
+        <div className="rounded-2xl border border-black/[0.07] bg-white p-4 sm:p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-[#1d1d1f]">
+                Human Decision Checkpoint ({symbol})
+              </h3>
+              <p className="text-xs text-[#6e6e73] mt-0.5">
+                Paper allocations are checked against live volatility sizing, 20% single-stock caps, and ≥52% beat-market odds.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={Boolean(decisionSubmitting)}
+                onClick={() => handleRecordDecision('create_paper_trade')}
+              >
+                {decisionSubmitting === 'create_paper_trade' ? 'Checking policy…' : 'Commit Paper Allocation'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={Boolean(decisionSubmitting)}
+                onClick={() => handleRecordDecision('add_to_watchlist')}
+              >
+                {decisionSubmitting === 'add_to_watchlist' ? 'Saving…' : 'Watchlist'}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={Boolean(decisionSubmitting)}
+                onClick={() => handleRecordDecision('reject_idea')}
+              >
+                {decisionSubmitting === 'reject_idea' ? 'Logging…' : 'Reject Idea'}
+              </Button>
+            </div>
+          </div>
+
+          {decisionResult && (
+            <div
+              className={cn(
+                'rounded-xl px-3.5 py-2.5 text-xs',
+                decisionResult.status === 'blocked'
+                  ? 'bg-[#dc2626]/[0.08] text-[#b91c1c]'
+                  : 'bg-[#16a34a]/[0.08] text-[#15803d]'
+              )}
+            >
+              {decisionResult.status === 'blocked' ? (
+                <span>
+                  <strong>Speculation Guardrail Triggered:</strong> {decisionResult.error}
+                </span>
+              ) : decisionResult.choice === 'create_paper_trade' && decisionResult.paperTrade ? (
+                <span>
+                  <strong>Paper Trade Committed:</strong> {decisionResult.paperTrade.quantity} qty @{' '}
+                  {formatInr(decisionResult.paperTrade.entry_price)} · Stop{' '}
+                  {formatInr(decisionResult.paperTrade.stop_price)} · Thesis locked in Paper Portfolio.
+                </span>
+              ) : decisionResult.choice === 'reject_idea' ? (
+                <span>
+                  <strong>Rejected &amp; Logged:</strong> {symbol} marked as rejected speculation in your audit trail.
+                </span>
+              ) : (
+                <span>
+                  <strong>Saved to Watchlist:</strong> {symbol} added for follow-up monitoring.
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </ReportSection>
   );
 
