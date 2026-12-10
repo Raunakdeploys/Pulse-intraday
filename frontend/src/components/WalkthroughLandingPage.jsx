@@ -551,7 +551,7 @@ export default function WalkthroughLandingPage({
               e.preventDefault();
               scrollToSection('wt-top');
             }}
-            aria-label="pulse intraday walkthrough top"
+            aria-label="Pulse Intraday walkthrough top"
             className="group inline-flex items-center whitespace-nowrap shrink-0"
           >
             <BrandWordmark size="md" />
@@ -1263,13 +1263,13 @@ export default function WalkthroughLandingPage({
                 Ready to run your own session?
               </h2>
               <p className="text-base leading-relaxed text-[#6e6e73]">
-                Open pulse intraday to log your first trade, monitor live NSE quotes, and review your day with Gemini.
+                Open Pulse Intraday to log your first trade, monitor live NSE quotes, and review your day with Gemini.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3.5 shrink-0">
               <Button variant="primary" size="lg" onClick={handleOpenApp}>
-                Open pulse intraday
+                Open Pulse Intraday
                 <ArrowRight className="w-4 h-4" />
               </Button>
               <Button

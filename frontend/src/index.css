@@ -34,40 +34,15 @@
 }
 
 .brand-wordmark {
-  font-family: var(--font-brand);
-  letter-spacing: -0.045em;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  color: #1d1d1f;
+  letter-spacing: -0.025em;
   line-height: 1;
 }
 
-.brand-wordmark-pulse {
-  font-weight: 800;
-  color: #1d1d1f;
-}
-
-.dark .brand-wordmark-pulse {
+.dark .brand-wordmark {
   color: #ffffff;
-}
-
-.brand-wordmark-intraday {
-  display: inline-block;
-  font-weight: 500;
-  color: #0071e3;
-  letter-spacing: -0.025em;
-  transform: skewX(-9deg);
-  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
-}
-
-.dark .brand-wordmark-intraday {
-  color: #60a5fa;
-}
-
-.group:hover .brand-wordmark-intraday {
-  transform: skewX(-11deg) translateX(1px);
-  color: #005bb8;
-}
-
-.dark .group:hover .brand-wordmark-intraday {
-  color: #93c5fd;
 }
 
 .no-scrollbar::-webkit-scrollbar {

@@ -721,7 +721,7 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
               {fileName ? `Loaded file: ${fileName}` : 'Choose a backup file (.json or .csv)'}
             </p>
             <p className="mt-0.5 text-[11px] text-[#86868b]">
-              Supports full exported pulse intraday backups or simple rows (SYMBOL,SIDE,SETUP,QTY,ENTRY,STOP,EXIT).
+              Supports full exported Pulse Intraday backups or simple rows (SYMBOL,SIDE,SETUP,QTY,ENTRY,STOP,EXIT).
             </p>
           </div>
           <input
@@ -786,7 +786,7 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
 const LEGAL_COPY = {
   privacy: {
     title: 'Privacy Policy',
-    subtitle: 'pulse intraday local-first equities ledger',
+    subtitle: 'Pulse Intraday local-first equities ledger',
     paragraphs: [
       'Your journal entries, custom price alerts, and session preferences are saved to your account ledger and backed up locally in your browser so your records persist reliably across refreshes.',
       'Market quotes are fetched server-side from NSE India MCP endpoints and public exchange feeds. No third-party ad trackers or behavioral analytics scripts are loaded.',
@@ -796,7 +796,7 @@ const LEGAL_COPY = {
     title: 'Terms of Use',
     subtitle: 'Educational & journaling discipline tool',
     paragraphs: [
-      'pulse intraday is a personal execution ledger and market research workspace. Nothing displayed—including AI risk reviews or live market charts—constitutes SEBI-registered investment advice.',
+      'Pulse Intraday is a personal execution ledger and market research workspace. Nothing displayed—including AI risk reviews or live market charts—constitutes SEBI-registered investment advice.',
       'Always verify position sizing, margins, and order execution directly with your regulated broker terminal.',
     ],
   },

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowRight, Lock, TrendingDown, TrendingUp } from 'lucide-react';
-import HomeStockLogoGrid from '@/components/HomeStockLogoGrid';
+import HomeStockLogoGrid, { getStockLogoPath } from '@/components/HomeStockLogoGrid';
 import IntradayThreeStage from '@/components/IntradayThreeStage';
 import { Button } from '@/components/ui/button';
 import { validateQuoteIntegrity } from '@/lib/marketRange';
@@ -68,19 +68,19 @@ const PROOF_ITEMS = [
 
 const DRIFT_ITEMS = [
   {
-    title: 'Scattered screenshots',
-    subtitle: 'Saved charts across folders with no record of why you bought or sold.',
-    tag: 'BEFORE',
+    title: 'Before · Scattered screenshots',
+    subtitle: 'Saved charts across folders with no clear record of why you bought or sold.',
+    tag: 'OLD WAY',
   },
   {
-    title: 'Impulse entries',
-    subtitle: 'Chasing sudden stock spikes without setting a maximum loss first.',
+    title: 'Risk · Impulse entries',
+    subtitle: 'Chasing sudden stock spikes without setting a maximum loss stop-floor first.',
     tag: 'RISK',
   },
   {
-    title: 'Forgotten lessons',
-    subtitle: 'No simple ledger to compare which strategies actually work for you.',
-    tag: 'GAP',
+    title: 'Habit · Clear paper ledger',
+    subtitle: 'One searchable log with your entry, safety stop, target, and profit or loss—ready to export anytime.',
+    tag: 'SIMPLE HABIT',
   },
 ];
 
@@ -289,11 +289,13 @@ export default function ScrollStoryShowcase({
             <div className="rounded-[28px] border border-black/[0.08] bg-white p-5 sm:p-6 shadow-[0_24px_60px_rgba(15,23,42,0.08)]">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-10 w-10 rounded-xl bg-[#eef4ff] flex items-center justify-center shrink-0">
-                    <svg viewBox="0 0 28 28" className="w-5 h-5" aria-hidden="true">
-                      <circle cx="11" cy="12" r="5" fill="#38bdf8" />
-                      <circle cx="17" cy="16" r="5" fill="#1d4ed8" fillOpacity="0.88" />
-                    </svg>
+                  <div className="h-10 w-10 rounded-xl overflow-hidden bg-[#eef4ff] ring-1 ring-black/[0.06] flex items-center justify-center shrink-0">
+                    <img
+                      src={getStockLogoPath(selectedSymbol)}
+                      alt={`${cardMeta.name} emblem`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
                   </div>
                   <div className="min-w-0">
                     <h2 className="text-base sm:text-lg font-bold tracking-[-0.02em] text-[#1d1d1f] truncate">
@@ -507,7 +509,7 @@ export default function ScrollStoryShowcase({
       {/* 4. CALM SCREENER-GRADE DISCIPLINE SECTION (#drift) */}
       <section id="drift" ref={driftRef} className="bg-white py-16 sm:py-24">
         <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-10">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-center">
             <div className="lg:col-span-5 space-y-4">
               <p className="text-xs font-semibold tracking-wider text-[#00b386] uppercase">
                 Why Keep a Trade Journal
@@ -516,76 +518,48 @@ export default function ScrollStoryShowcase({
                 Turn guesswork into a clear, simple habit.
               </h2>
               <p className="text-base leading-relaxed text-[#6e6e73]">
-                Instead of scattered notes and gut feelings, every trade logs your entry price, safety stop, profit or loss, and timestamp in one searchable ledger.
+                Instead of scattered notes and gut feelings, every paper trade logs your entry price, safety stop, profit or loss, and timestamp in one searchable ledger.
               </p>
               <div className="pt-2">
-                <Button
-                  variant="primary"
+                <button
+                  type="button"
                   onClick={() => (isAuthenticated ? onEnterWorkspace() : onQuickDemo ? onQuickDemo() : onOpenAuth('signup'))}
+                  className="h-11 px-6 rounded-xl bg-[#00b386] hover:bg-[#009c75] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   Open demo trade journal
-                </Button>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
               </div>
             </div>
 
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-5 items-stretch">
-              <div className="sm:col-span-6 divide-y divide-black/[0.07] border-t border-b border-black/[0.07]">
-                {DRIFT_ITEMS.map((item, idx) => {
-                  const spread = reducedMotion || isCompactViewport ? 0 : (1 - driftProgress) * (idx === 0 ? -10 : idx === 1 ? 12 : -8);
-                  const opacity = reducedMotion ? 1 : 0.55 + driftProgress * 0.45;
-                  return (
-                    <div
-                      key={item.title}
-                      style={{
-                        transform: `translate3d(${spread}px, 0, 0)`,
-                        opacity,
-                      }}
-                      className="py-5 transition-transform duration-300"
+            <div className="lg:col-span-7 divide-y divide-black/[0.08] border-t border-b border-black/[0.08]">
+              {DRIFT_ITEMS.map((item, idx) => {
+                const spread = reducedMotion || isCompactViewport ? 0 : (1 - driftProgress) * (idx === 0 ? -10 : idx === 1 ? 12 : -8);
+                const opacity = reducedMotion ? 1 : 0.6 + driftProgress * 0.4;
+                return (
+                  <div
+                    key={item.title}
+                    style={{
+                      transform: `translate3d(${spread}px, 0, 0)`,
+                      opacity,
+                    }}
+                    className="py-6 transition-transform duration-300 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-6"
+                  >
+                    <span
+                      className={cn(
+                        'text-[11px] font-bold tracking-wide uppercase w-28 shrink-0',
+                        item.tag === 'SIMPLE HABIT' ? 'text-[#00b386]' : 'text-[#86868b]'
+                      )}
                     >
-                      <span className="text-[10px] font-semibold tracking-wide text-[#86868b] uppercase">
-                        {item.tag}
-                      </span>
-                      <h3 className="mt-1 text-sm font-bold text-[#1d1d1f]">{item.title}</h3>
-                      <p className="mt-1 text-xs leading-relaxed text-[#6e6e73]">{item.subtitle}</p>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="sm:col-span-6 rounded-3xl bg-[#09090b] text-white p-6 flex flex-col justify-between">
-                <div>
-                  <span className="text-[11px] font-semibold tracking-wider text-[#00b386] uppercase">
-                    Organized Ledger
-                  </span>
-                  <h3 className="mt-2 text-xl font-semibold tracking-[-0.02em]">
-                    Clear NSE Trade Record
-                  </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-[#a1a1a6]">
-                    Every entry stores symbol, direction, safety stop, realized P&amp;L, and exact save time—ready to edit or export anytime.
-                  </p>
-                </div>
-
-                <div className="mt-6 space-y-2.5 border-t border-white/10 pt-4 tabular-nums">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#8e8e93]">Tracked Symbol</span>
-                    <span className="font-semibold text-white">{selectedSymbol}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#8e8e93]">Market Hours</span>
-                    <span className="font-medium text-white">09:15 – 15:30 IST</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#8e8e93]">Day Change</span>
-                    <span className={cn('font-semibold', isUp ? 'text-[#00b386]' : 'text-[#ff453a]')}>
-                      {formatSignedPct(pctChange)}
+                      {item.tag}
                     </span>
+                    <div>
+                      <h3 className="text-base font-bold text-[#1d1d1f]">{item.title}</h3>
+                      <p className="mt-1 text-sm leading-relaxed text-[#6e6e73]">{item.subtitle}</p>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#8e8e93]">Safety Guard</span>
-                    <span className="font-medium text-[#38bdf8]">Stop floor logged upfront</span>
-                  </div>
-                </div>
-              </div>
+                );
+              })}
             </div>
           </div>
         </div>

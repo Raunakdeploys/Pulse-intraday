@@ -4,13 +4,12 @@ export function BrandWordmark({ size = 'md', className }) {
   return (
     <span
       className={cn(
-        'brand-wordmark inline-flex items-baseline gap-[0.22em] whitespace-nowrap shrink-0 select-none',
-        size === 'sm' ? 'text-[15px]' : 'text-[19px] sm:text-[21px]',
+        'brand-wordmark inline-flex items-center whitespace-nowrap shrink-0 select-none',
+        size === 'sm' ? 'text-[14px]' : 'text-[16px] sm:text-[17px]',
         className
       )}
     >
-      <span className="brand-wordmark-pulse">pulse</span>
-      <span className="brand-wordmark-intraday">intraday</span>
+      Pulse Intraday
     </span>
   );
 }

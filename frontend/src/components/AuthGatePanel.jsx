@@ -136,7 +136,7 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
         code: otpCode.trim(),
         displayName: displayName.trim(),
       });
-      finishAuth(res, 'Email verified. Welcome to pulse intraday.');
+      finishAuth(res, 'Email verified. Welcome to Pulse Intraday.');
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -339,7 +339,7 @@ export function InlineWorkspaceGate({ onAuthenticated }) {
               Free Educational Workspace
             </p>
             <h2 className="text-2xl sm:text-4xl font-semibold tracking-[-0.035em] text-[#1d1d1f] leading-[1.1]">
-              Step inside the pulse intraday desk.
+              Step inside the Pulse Intraday desk.
             </h2>
             <p className="text-sm sm:text-base leading-relaxed text-[#6e6e73] max-w-lg">
               No brokerage account or real money needed. Open the interactive demo in one click to log trades, set NSE alerts, export backups, and test AI stock audits.
@@ -376,7 +376,7 @@ export function AuthModal({ open, initialMode, redirectLabel, onClose, onAuthent
     <Modal
       open={open}
       onClose={onClose}
-      title={initialMode === 'signup' ? 'Create pulse intraday access' : 'Sign in to pulse intraday'}
+      title={initialMode === 'signup' ? 'Create Pulse Intraday access' : 'Sign in to Pulse Intraday'}
       subtitle={
         redirectLabel
           ? `Sign in or tap Demo Trader to open the ${redirectLabel} directly.`

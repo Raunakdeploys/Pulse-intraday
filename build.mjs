@@ -97,6 +97,14 @@ export async function buildFrontend() {
   const htmlSrc = fs.readFileSync(path.resolve(FRONTEND_DIR, 'index.html'), 'utf8');
   fs.writeFileSync(path.resolve(DIST_DIR, 'index.html'), htmlSrc);
 
+  // 4. Copy authentic company logo SVGs -> frontend/dist/logos
+  const logosSrcDir = path.resolve(SRC_DIR, 'assets', 'logos');
+  const logosDistDir = path.resolve(DIST_DIR, 'logos');
+  if (fs.existsSync(logosSrcDir)) {
+    fs.mkdirSync(logosDistDir, { recursive: true });
+    fs.cpSync(logosSrcDir, logosDistDir, { recursive: true });
+  }
+
   return {
     outDir: DIST_DIR,
     candidatesCount: candidates.length,

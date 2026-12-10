@@ -1,15 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
   Bell,
+  Calculator,
   Check,
   Download,
   FileUp,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Volume2,
@@ -17,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { NSE_GRID_STOCKS, getStockLogoPath } from '@/components/HomeStockLogoGrid';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { DualLayerBox, GlossaryTerm } from '@/components/ui/MetricExplainer';
@@ -25,8 +29,57 @@ import ResearchDeskHub from '@/components/ResearchDeskHub';
 import { ActionAndScenariosInfographic, EpistemicBadge } from '@/components/ResearchInfographics';
 import StockCompareView from '@/components/StockCompareView';
 import { pulseApi, getStoredToken } from '@/lib/api';
+import { validateTradeFields } from '@/lib/journalBackup';
 import { validateQuoteIntegrity } from '@/lib/marketRange';
 import { cn, formatIndex, formatInr, formatSavedDateTime, formatSignedPct } from '@/lib/utils';
+
+const KNOWN_LOGO_SYMBOLS = new Set([
+  'NIFTY 50',
+  'NIFTY50',
+  ...NSE_GRID_STOCKS.map((s) => s.symbol),
+  ...NSE_GRID_STOCKS.map((s) => s.id),
+]);
+
+function CompanyLogoBadge({ symbol, side = 'LONG', size = 'md' }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const clean = String(symbol || '').toUpperCase().replace(/\.(NS|BO)$/i, '');
+  const hasKnownLogo = KNOWN_LOGO_SYMBOLS.has(clean) || KNOWN_LOGO_SYMBOLS.has(String(symbol || '').toUpperCase());
+  const logoSrc = hasKnownLogo ? getStockLogoPath(symbol) : null;
+  const monogram = (clean || '?').replace(/[^A-Z0-9]/g, '').slice(0, 2) || '?';
+  const dim = size === 'sm' ? 'w-8 h-8 rounded-lg' : 'w-9 h-9 rounded-xl';
+
+  if (!logoSrc || imgFailed) {
+    return (
+      <div
+        aria-hidden="true"
+        className={cn(
+          dim,
+          'shrink-0 flex items-center justify-center text-[11px] font-bold tracking-tight border border-black/[0.06]',
+          side === 'SHORT' ? 'bg-[#fef2f2] text-[#b91c1c]' : 'bg-[#f1f5f9] text-[#1d1d1f]'
+        )}
+      >
+        {monogram}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        dim,
+        'shrink-0 overflow-hidden bg-white ring-1 ring-black/[0.08] flex items-center justify-center'
+      )}
+    >
+      <img
+        src={logoSrc}
+        alt={`${symbol} emblem`}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className="w-full h-full object-cover"
+      />
+    </div>
+  );
+}
 
 const STATUS_META = {
   OPEN: { label: 'Open', cls: 'text-[#0071e3]' },
@@ -86,148 +139,6 @@ async function triggerJournalDownload(format) {
   a.download = `pulse-intraday-journal.${format}`;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-function TradeRow({ trade, compact, onClick, onDelete }) {
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const pnlVal = Number(trade.pnl || 0);
-  const isPos = pnlVal >= 0;
-  const hasExit = trade.exit_price !== null && trade.exit_price !== undefined;
-  const isOpenPending = !hasExit && pnlVal === 0;
-  const savedStamp = formatSavedDateTime(trade.created_at, trade.session_date);
-  const statusMeta = STATUS_META[trade.status] || { label: trade.status, cls: 'text-[#6e6e73]' };
-  const isLong = trade.side === 'LONG';
-
-  const handleConfirmDelete = async (e) => {
-    e.stopPropagation();
-    if (!onDelete) return;
-    setDeleting(true);
-    try {
-      await onDelete(trade.id);
-      toast.success(`${trade.symbol} deleted from journal.`);
-    } catch (err) {
-      toast.error(err.message || 'Could not delete trade.');
-    } finally {
-      setDeleting(false);
-      setConfirmingDelete(false);
-    }
-  };
-
-  return (
-    <div
-      onClick={() => onClick(trade)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onClick(trade);
-        }
-      }}
-      className={cn(
-        'group w-full grid grid-cols-1 sm:grid-cols-12 sm:items-center gap-2 sm:gap-3 text-left px-5 hover:bg-[#f9fafb] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071e3]/30',
-        compact ? 'py-2.5' : 'py-3.5'
-      )}
-    >
-      {/* Stock, Side & Saved Time */}
-      <div className="sm:col-span-5 min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold text-[#1d1d1f] truncate">{trade.symbol}</span>
-          <span
-            className={cn(
-              'px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wide uppercase',
-              isLong ? 'bg-[#ecfdf5] text-[#15803d]' : 'bg-[#fef2f2] text-[#b91c1c]'
-            )}
-          >
-            {isLong ? 'Buy' : 'Sell'}
-          </span>
-          <span className={cn('text-[11px] font-medium', statusMeta.cls)}>{statusMeta.label}</span>
-        </div>
-        <p className="text-[11px] text-[#86868b] tabular-nums mt-0.5">{savedStamp}</p>
-      </div>
-
-      {/* Setup & Price Range */}
-      <div className="sm:col-span-3 min-w-0 tabular-nums">
-        <p className="text-xs font-medium text-[#1d1d1f] truncate">{trade.setup}</p>
-        <p className="text-[11px] text-[#6e6e73] truncate mt-0.5">
-          {trade.quantity} qty @ {formatInr(trade.entry_price)}
-          {hasExit ? ` → ${formatInr(trade.exit_price)}` : ` · Stop ${formatInr(trade.stop_loss)}`}
-        </p>
-      </div>
-
-      {/* Outcome / P&L */}
-      <div className="sm:col-span-2 flex sm:block items-center justify-between sm:text-right tabular-nums">
-        {isOpenPending ? (
-          <>
-            <p className="text-xs font-semibold text-[#0071e3]">Active</p>
-            <p className="text-[11px] text-[#86868b]">No exit yet</p>
-          </>
-        ) : (
-          <>
-            <p className={cn('text-sm font-semibold', isPos ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
-              {pnlVal >= 0 ? '+' : ''}
-              {formatInr(pnlVal)}
-            </p>
-            <p className="text-[11px] text-[#86868b]">{formatSignedPct(trade.pnl_pct)}</p>
-          </>
-        )}
-      </div>
-
-      {/* Quiet Inline Actions */}
-      <div
-        className="sm:col-span-2 flex items-center justify-end gap-3 shrink-0"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {confirmingDelete ? (
-          <div className="inline-flex items-center gap-2.5 text-xs">
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={handleConfirmDelete}
-              className="font-semibold text-[#dc2626] hover:text-[#b91c1c] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-            >
-              <Check className="w-3.5 h-3.5" />
-              Delete
-            </button>
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={() => setConfirmingDelete(false)}
-              className="text-[#6e6e73] hover:text-[#1d1d1f] cursor-pointer"
-            >
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={() => onClick(trade)}
-              aria-label={`Edit ${trade.symbol}`}
-              title="Edit trade"
-              className="text-xs font-medium text-[#6e6e73] hover:text-[#0071e3] inline-flex items-center gap-1 transition-colors cursor-pointer py-1"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              <span>Edit</span>
-            </button>
-
-            {onDelete && (
-              <button
-                type="button"
-                onClick={() => setConfirmingDelete(true)}
-                aria-label={`Delete ${trade.symbol}`}
-                title="Delete trade"
-                className="text-[#86868b] hover:text-[#dc2626] inline-flex items-center justify-center transition-colors cursor-pointer p-1"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  );
 }
 
 const OVERVIEW_STATUS_BADGE = {
@@ -312,7 +223,6 @@ function OverviewTradeRow({ trade, compact, onClick, onDelete }) {
     cls: 'bg-[#F3F4F6] text-[#4B5563]',
   };
   const isLong = trade.side === 'LONG';
-  const monogram = (trade.symbol || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2) || '?';
 
   const handleConfirmDelete = async (e) => {
     e.stopPropagation();
@@ -345,30 +255,32 @@ function OverviewTradeRow({ trade, compact, onClick, onDelete }) {
         compact ? 'py-3' : 'py-4'
       )}
     >
-      {/* Left: Monogram + Symbol, Chips & Muted Details */}
+      {/* Left: Company Emblem + Symbol, Metadata & Setup */}
       <div className="flex items-center gap-3.5 min-w-0 flex-1">
-        <div
-          aria-hidden="true"
-          className={cn(
-            'w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-xs font-bold tracking-tight',
-            isLong ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#FEF2F2] text-[#B91C1C]'
-          )}
-        >
-          {monogram}
-        </div>
+        <CompanyLogoBadge symbol={trade.symbol} side={trade.side} />
 
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="text-sm font-semibold text-[#111827] truncate">{trade.symbol}</span>
             <span
               className={cn(
-                'px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wide uppercase',
-                isLong ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#FEF2F2] text-[#B91C1C]'
+                'text-[11px] font-semibold uppercase',
+                isLong ? 'text-[#00b386]' : 'text-[#dc2626]'
               )}
             >
-              {isLong ? 'BUY' : 'SELL'}
+              {isLong ? 'Buy' : 'Sell'}
             </span>
-            <span className={cn('px-2 py-0.5 rounded-full text-[11px] font-medium', statusMeta.cls)}>
+            <span className="text-[#d1d5db]" aria-hidden="true">·</span>
+            <span
+              className={cn(
+                'text-[11px] font-medium',
+                trade.status === 'CLOSED'
+                  ? 'text-[#15803d]'
+                  : trade.status === 'REVIEW'
+                    ? 'text-[#b45309]'
+                    : 'text-[#0071e3]'
+              )}
+            >
               {statusMeta.label}
             </span>
           </div>
@@ -661,16 +573,11 @@ export function OverviewView({
             <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] leading-tight text-[#111827] tabular-nums">
               {stats.openCount + stats.reviewCount}
             </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs tabular-nums">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-2.5 py-0.5 font-medium text-[#1D4ED8]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#0071e3]" aria-hidden="true" />
-                {stats.openCount} active
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFBEB] px-2.5 py-0.5 font-medium text-[#B45309]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#D97706]" aria-hidden="true" />
-                {stats.reviewCount} review
-              </span>
-            </div>
+            <p className="mt-3 flex flex-wrap items-center gap-x-2 text-xs text-[#4B5563] tabular-nums">
+              <span className="font-medium text-[#0071e3]">{stats.openCount} active</span>
+              <span className="text-[#D1D5DB]" aria-hidden="true">·</span>
+              <span className="font-medium text-[#B45309]">{stats.reviewCount} needs review</span>
+            </p>
           </div>
 
           {/* Active Price Alerts */}
@@ -943,51 +850,33 @@ export function OverviewView({
           </div>
         </section>
 
-        {/* 6. Full-Width AI Research & Debate Card */}
+        {/* 6. Full-Width AI Research & Debate Banner (Single Elevation) */}
         <section
           aria-labelledby="overview-ai-debate-title"
           className="rounded-2xl border border-[#DCE8FA] bg-gradient-to-r from-[#EFF6FF] via-[#F7FAFF] to-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-6 sm:p-7"
         >
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
             <div className="max-w-xl">
               <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
-                AI RESEARCH &amp; DEBATE
+                AI Research &amp; Debate
               </p>
               <h2
                 id="overview-ai-debate-title"
-                className="text-[20px] font-semibold tracking-[-0.015em] text-[#111827] mt-1.5"
+                className="text-[20px] font-semibold tracking-[-0.015em] text-[#111827] mt-1"
               >
                 Check any stock before risking capital
               </h2>
-              <p className="text-sm text-[#6B7280] mt-1.5 leading-relaxed">
-                Launch our Gemini &amp; NVIDIA Bull vs Bear check on live NSE prices.
+              <p className="text-sm text-[#6B7280] mt-1 leading-relaxed">
+                Pick any NSE symbol to run our live Gemini &amp; NVIDIA Bull vs Bear debate with cited filings and stop limits.
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4 shrink-0">
-              {launchingAnalyzer || seedingSample ? (
-                <div
-                  aria-busy="true"
-                  aria-label="Preparing AI Stock Analyzer"
-                  className="rounded-xl border border-[#DCE8FA] bg-white px-4 py-3 w-full sm:w-64 space-y-2 animate-pulse motion-reduce:animate-none"
-                >
-                  <div className="h-3 w-28 rounded bg-[#E5EDFA]" />
-                  <div className="h-2.5 w-44 rounded bg-[#F1F5FB]" />
-                </div>
-              ) : (
-                <div className="rounded-xl border border-[#E5EDFA] bg-white/90 px-4 py-3 text-xs text-[#4B5563]">
-                  <p className="font-semibold text-[#111827]">No active stock audit open</p>
-                  <p className="text-[#6B7280] mt-0.5">
-                    Pick any NSE symbol to run Bull vs Bear debate.
-                  </p>
-                </div>
-              )}
-
+            <div className="shrink-0">
               <button
                 type="button"
                 disabled={launchingAnalyzer}
                 onClick={handleOpenAnalyzer}
-                className="h-10 px-4 rounded-[10px] border border-[#BFD6F6] bg-white hover:bg-[#EFF6FF] text-sm font-semibold text-[#0071e3] inline-flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/45"
+                className="h-11 px-5 rounded-xl bg-[#0071e3] hover:bg-[#0062c4] text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/45"
               >
                 <Sparkles className="w-4 h-4" />
                 {launchingAnalyzer ? 'Opening analyzer…' : 'Open AI Analyzer'}
@@ -1001,19 +890,1110 @@ export function OverviewView({
   );
 }
 
+const RISK_CALC_STORAGE_KEY = 'pulse_risk_calc_defaults_v1';
+const JOURNAL_SETUPS = ['ORB Breakout', 'VWAP Pullback', 'Gap & Go', 'Mean Reversion', 'Range Reclaim', 'Momentum Scalp'];
+const RISK_POLICY_CAPS = {
+  singleStockPct: 20,
+  totalInvestedPct: 80,
+  minCashPct: 20,
+  maxShockDrawdownPct: 12,
+  shockDropRatio: 0.15,
+};
+
+function loadSavedCalcDefaults() {
+  try {
+    const raw = window.localStorage.getItem(RISK_CALC_STORAGE_KEY);
+    if (!raw) return { capital: '1000000', riskPct: '1' };
+    const parsed = JSON.parse(raw);
+    return {
+      capital: Number(parsed?.capital) > 0 ? String(parsed.capital) : '1000000',
+      riskPct: Number(parsed?.riskPct) > 0 ? String(parsed.riskPct) : '1',
+    };
+  } catch {
+    return { capital: '1000000', riskPct: '1' };
+  }
+}
+
+function GrowwJournalChart({ trades, netPnl, capital, openExposure, shockLoss }) {
+  const [chartTab, setChartTab] = useState('curve');
+  const [hoverIdx, setHoverIdx] = useState(null);
+
+  const realizedSequence = useMemo(() => {
+    const ordered = [...trades]
+      .filter((t) => t.status === 'CLOSED' || t.status === 'REVIEW' || (t.exit_price !== null && t.exit_price !== undefined))
+      .sort((a, b) => String(a.session_date || a.created_at || '').localeCompare(String(b.session_date || b.created_at || '')));
+
+    let running = 0;
+    const pts = ordered.map((t) => {
+      const val = Number(t.pnl || 0);
+      running += val;
+      return {
+        id: t.id,
+        symbol: t.symbol,
+        date: t.session_date || formatSavedDateTime(t.created_at),
+        pnl: val,
+        cumPnl: running,
+      };
+    });
+    return pts;
+  }, [trades]);
+
+  const width = 640;
+  const height = 210;
+  const padX = 16;
+  const padY = 20;
+
+  const curveGeometry = useMemo(() => {
+    if (realizedSequence.length === 0) return null;
+    const series = [
+      { symbol: 'Start', date: 'Baseline', pnl: 0, cumPnl: 0 },
+      ...realizedSequence,
+    ];
+    const values = series.map((s) => s.cumPnl);
+    const minVal = Math.min(0, ...values);
+    const maxVal = Math.max(0, ...values);
+    const span = Math.max(100, maxVal - minVal);
+    const coords = series.map((pt, idx) => {
+      const x = padX + (idx / Math.max(1, series.length - 1)) * (width - padX * 2);
+      const y = padY + ((maxVal - pt.cumPnl) / span) * (height - padY * 2);
+      return { ...pt, x, y };
+    });
+    const linePath = coords
+      .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+      .join(' ');
+    const zeroY = padY + ((maxVal - 0) / span) * (height - padY * 2);
+    const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${height - padY} L ${coords[0].x.toFixed(1)} ${height - padY} Z`;
+    return { coords, linePath, areaPath, zeroY };
+  }, [realizedSequence]);
+
+  const activePoint =
+    chartTab === 'curve' && curveGeometry && hoverIdx !== null && curveGeometry.coords[hoverIdx]
+      ? curveGeometry.coords[hoverIdx]
+      : null;
+
+  const isPositive = (activePoint ? activePoint.cumPnl : netPnl) >= 0;
+  const lineColor = isPositive ? '#00b386' : '#dc2626';
+  const shockPct = capital > 0 ? (shockLoss / capital) * 100 : 0;
+  const shockBreached = shockPct >= RISK_POLICY_CAPS.maxShockDrawdownPct;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <div className="tabular-nums">
+          <p className="text-xs font-medium text-[#6e6e73]">
+            {chartTab === 'curve'
+              ? activePoint
+                ? `${activePoint.symbol} · ${activePoint.date}`
+                : `Cumulative realized growth (${realizedSequence.length} settled trade${realizedSequence.length === 1 ? '' : 's'})`
+              : chartTab === 'bars'
+                ? 'Individual profit or loss per closed trade'
+                : 'Stress Test: impact if the broad NSE market drops 15%'}
+          </p>
+          <div className="mt-1 flex flex-wrap items-baseline gap-3">
+            <span
+              className={cn(
+                'text-2xl sm:text-3xl font-bold tracking-[-0.03em]',
+                chartTab === 'shock'
+                  ? shockBreached
+                    ? 'text-[#dc2626]'
+                    : 'text-[#00b386]'
+                  : isPositive
+                    ? 'text-[#00b386]'
+                    : 'text-[#dc2626]'
+              )}
+            >
+              {chartTab === 'shock'
+                ? `-${formatInr(shockLoss)}`
+                : `${(activePoint ? activePoint.cumPnl : netPnl) >= 0 ? '+' : ''}${formatInr(activePoint ? activePoint.cumPnl : netPnl)}`}
+            </span>
+            <span className="text-xs font-semibold text-[#6e6e73]">
+              {chartTab === 'shock'
+                ? `-${shockPct.toFixed(2)}% portfolio shock vs 12.0% safety limit`
+                : formatSignedPct(capital > 0 ? ((activePoint ? activePoint.cumPnl : netPnl) / capital) * 100 : 0)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Interactive Chart Viewport */}
+      <div className="relative h-[210px] w-full flex items-center justify-center">
+        {chartTab === 'curve' && (
+          curveGeometry ? (
+            <svg
+              viewBox={`0 0 ${width} ${height}`}
+              className="w-full h-full overflow-visible select-none"
+              onMouseLeave={() => setHoverIdx(null)}
+              onMouseMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                const idx = Math.round(relX * (curveGeometry.coords.length - 1));
+                setHoverIdx(idx);
+              }}
+              aria-label="Paper portfolio growth curve"
+            >
+              <defs>
+                <linearGradient id="journal-groww-grad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={lineColor} stopOpacity="0.16" />
+                  <stop offset="100%" stopColor={lineColor} stopOpacity="0.0" />
+                </linearGradient>
+              </defs>
+
+              <line
+                x1={padX}
+                y1={curveGeometry.zeroY}
+                x2={width - padX}
+                y2={curveGeometry.zeroY}
+                stroke="rgba(0,0,0,0.08)"
+                strokeDasharray="4 4"
+                strokeWidth="1"
+              />
+              <path d={curveGeometry.areaPath} fill="url(#journal-groww-grad)" />
+              <path
+                d={curveGeometry.linePath}
+                fill="none"
+                stroke={lineColor}
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {activePoint && (
+                <>
+                  <line
+                    x1={activePoint.x}
+                    y1={padY / 2}
+                    x2={activePoint.x}
+                    y2={height - padY / 2}
+                    stroke="rgba(29,29,31,0.18)"
+                    strokeDasharray="3 3"
+                    strokeWidth="1"
+                  />
+                  <circle cx={activePoint.x} cy={activePoint.y} r="5" fill="#ffffff" stroke={lineColor} strokeWidth="2.5" />
+                </>
+              )}
+
+              {!activePoint && curveGeometry.coords.length > 0 && (
+                <circle
+                  cx={curveGeometry.coords[curveGeometry.coords.length - 1].x}
+                  cy={curveGeometry.coords[curveGeometry.coords.length - 1].y}
+                  r="4"
+                  fill={lineColor}
+                />
+              )}
+            </svg>
+          ) : (
+            <div className="w-full text-center py-8 border-t border-b border-dashed border-black/[0.08]">
+              <p className="text-sm font-medium text-[#1d1d1f]">Your growth curve starts after your first closed trade.</p>
+              <p className="text-xs text-[#6e6e73] mt-1">Log a trade below or load the 3 starter paper trades to see the curve in action.</p>
+            </div>
+          )
+        )}
+
+        {chartTab === 'bars' && (
+          realizedSequence.length > 0 ? (
+            <div className="w-full h-full flex items-end justify-around gap-3 pt-6 pb-2 border-b border-black/[0.08] overflow-x-auto">
+              {realizedSequence.map((item) => {
+                const maxAbs = Math.max(1, ...realizedSequence.map((r) => Math.abs(r.pnl)));
+                const barH = Math.max(14, Math.round((Math.abs(item.pnl) / maxAbs) * 125));
+                const pos = item.pnl >= 0;
+                return (
+                  <div key={item.id} className="flex flex-col items-center gap-1.5 min-w-[54px] tabular-nums">
+                    <span className={cn('text-[11px] font-semibold', pos ? 'text-[#00b386]' : 'text-[#dc2626]')}>
+                      {pos ? '+' : ''}
+                      {formatInr(item.pnl)}
+                    </span>
+                    <div
+                      style={{ height: `${barH}px` }}
+                      className={cn('w-7 rounded-t-md transition-all', pos ? 'bg-[#00b386]' : 'bg-[#dc2626]')}
+                      title={`${item.symbol}: ${item.pnl}`}
+                    />
+                    <span className="text-[10px] font-semibold text-[#6e6e73] truncate max-w-[60px]">{item.symbol}</span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="w-full text-center py-8 border-t border-b border-dashed border-black/[0.08]">
+              <p className="text-sm font-medium text-[#1d1d1f]">No closed trades to compare yet.</p>
+              <p className="text-xs text-[#6e6e73] mt-1">Once you record an exit price, each trade appears here as a clean win/loss bar.</p>
+            </div>
+          )
+        )}
+
+        {chartTab === 'shock' && (
+          <div className="w-full space-y-4 py-2 tabular-nums">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border border-black/[0.07] rounded-xl p-4 bg-[#fafafa]">
+              <div>
+                <p className="text-[11px] text-[#6e6e73]">Open Paper Exposure</p>
+                <p className="text-lg font-bold text-[#1d1d1f] mt-0.5">{formatInr(openExposure)}</p>
+                <p className="text-[11px] text-[#86868b]">At risk in live market drops</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-[#6e6e73]">Cash Held Safely</p>
+                <p className="text-lg font-bold text-[#00b386] mt-0.5">{formatInr(Math.max(0, capital - openExposure))}</p>
+                <p className="text-[11px] text-[#86868b]">Min 20% buffer policy</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-[#6e6e73]">If NIFTY Drops -15%</p>
+                <p className={cn('text-lg font-bold mt-0.5', shockBreached ? 'text-[#dc2626]' : 'text-[#1d1d1f]')}>
+                  -{formatInr(shockLoss)} ({shockPct.toFixed(2)}%)
+                </p>
+                <p className="text-[11px] text-[#86868b]">{shockBreached ? 'Exceeds 12% limit' : 'Within 12% limit'}</p>
+              </div>
+            </div>
+            <p className="text-xs leading-relaxed text-[#6e6e73]">
+              <strong className="text-[#1d1d1f]">Plain meaning:</strong> If the whole Indian market crashes 15% tomorrow, your open paper positions would drop by {formatInr(shockLoss)} ({shockPct.toFixed(2)}% of total capital). Keeping at least 20% in cash prevents wipeout.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Groww-Style Horizon Switcher */}
+      <div className="flex items-center justify-center pt-1">
+        <div className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-[#f8f9fa] p-1">
+          {[
+            { id: 'curve', label: 'Growth Curve' },
+            { id: 'bars', label: 'Per-Trade P&L' },
+            { id: 'shock', label: '-15% Shock Test' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setChartTab(tab.id)}
+              className={cn(
+                'px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                chartTab === tab.id
+                  ? 'bg-white text-[#1d1d1f] border border-black/[0.08] shadow-2xs'
+                  : 'text-[#6e6e73] hover:text-[#1d1d1f] border border-transparent'
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TradeMiniSparkline({ trade }) {
+  const isPos = Number(trade.pnl || 0) >= 0;
+  const isClosed = trade.exit_price !== null && trade.exit_price !== undefined;
+  const stroke = isClosed ? (isPos ? '#00b386' : '#dc2626') : '#0071e3';
+  const points = isClosed
+    ? isPos
+      ? '2,22 14,19 26,20 38,12 50,14 62,5'
+      : '2,6 14,9 26,8 38,16 50,15 62,22'
+    : trade.side === 'LONG'
+      ? '2,18 18,16 34,13 50,14 62,9'
+      : '2,9 18,11 34,14 50,13 62,18';
+
+  return (
+    <svg width="64" height="26" viewBox="0 0 64 26" className="shrink-0 overflow-visible" aria-hidden="true">
+      <polyline
+        fill="none"
+        stroke={stroke}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={points}
+      />
+    </svg>
+  );
+}
+
+function StopTargetRangeBar({ trade }) {
+  const entry = Number(trade.entry_price || 0);
+  const stop = Number(trade.stop_loss || 0);
+  const target = trade.target_price ? Number(trade.target_price) : null;
+  const current = trade.exit_price !== null && trade.exit_price !== undefined ? Number(trade.exit_price) : entry;
+
+  if (!stop || !target || Math.abs(target - stop) < 0.01) {
+    return (
+      <div className="text-[11px] text-[#6e6e73] tabular-nums">
+        Stop {formatInr(stop)}
+      </div>
+    );
+  }
+
+  const low = Math.min(stop, target);
+  const high = Math.max(stop, target);
+  const pct = Math.min(100, Math.max(0, ((current - low) / (high - low)) * 100));
+  const stopIsLeft = stop < target;
+
+  return (
+    <div className="w-full max-w-[170px] space-y-1 tabular-nums">
+      <div className="flex items-center justify-between text-[10px] text-[#86868b]">
+        <span>{stopIsLeft ? `S ${formatInr(stop)}` : `T ${formatInr(target)}`}</span>
+        <span>{stopIsLeft ? `T ${formatInr(target)}` : `S ${formatInr(stop)}`}</span>
+      </div>
+      <div className="relative h-1.5 w-full rounded-full bg-[#e5e7eb]">
+        <div
+          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-[#1d1d1f] border-2 border-white shadow-2xs"
+          style={{ left: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function JournalTradeRow({ trade, compact, onClick, onDelete, onSendToCalculator, onRunAiAudit }) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const pnlVal = Number(trade.pnl || 0);
+  const isPos = pnlVal >= 0;
+  const hasExit = trade.exit_price !== null && trade.exit_price !== undefined;
+  const isOpenPending = !hasExit && pnlVal === 0;
+  const savedStamp = formatSavedDateTime(trade.created_at, trade.session_date);
+  const statusMeta = STATUS_META[trade.status] || { label: trade.status, cls: 'text-[#6e6e73]' };
+  const isLong = trade.side === 'LONG';
+
+  const handleConfirmDelete = async (e) => {
+    e.stopPropagation();
+    if (!onDelete) return;
+    setDeleting(true);
+    try {
+      await onDelete(trade.id);
+      toast.success(`${trade.symbol} removed from journal.`);
+    } catch (err) {
+      toast.error(err.message || 'Could not delete trade.');
+    } finally {
+      setDeleting(false);
+      setConfirmingDelete(false);
+    }
+  };
+
+  return (
+    <div
+      onClick={() => onClick(trade)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onClick(trade);
+        }
+      }}
+      className={cn(
+        'group w-full grid grid-cols-1 lg:grid-cols-12 lg:items-center gap-3 text-left px-5 hover:bg-[#fafafa] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00b386]/40',
+        compact ? 'py-3' : 'py-4'
+      )}
+    >
+      {/* 1. Stock Emblem + Name + Setup */}
+      <div className="lg:col-span-4 flex items-center gap-3 min-w-0">
+        <CompanyLogoBadge symbol={trade.symbol} side={trade.side} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="text-sm font-bold text-[#1d1d1f] truncate">{trade.symbol}</span>
+            <span className={cn('text-[11px] font-semibold uppercase', isLong ? 'text-[#00b386]' : 'text-[#dc2626]')}>
+              {isLong ? 'Buy' : 'Sell'}
+            </span>
+            <span className="text-[#d1d5db]" aria-hidden="true">·</span>
+            <span className={cn('text-[11px] font-medium', statusMeta.cls)}>{statusMeta.label}</span>
+          </div>
+          <p className="text-xs text-[#6e6e73] truncate mt-0.5 tabular-nums">
+            {trade.setup} · {trade.quantity} qty · {savedStamp}
+          </p>
+        </div>
+      </div>
+
+      {/* 2. Mini Curve + Entry/Exit */}
+      <div className="lg:col-span-3 flex items-center gap-3 tabular-nums">
+        <div className="hidden sm:block">
+          <TradeMiniSparkline trade={trade} />
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-[#1d1d1f] truncate">
+            {formatInr(trade.entry_price)}
+            {hasExit ? ` → ${formatInr(trade.exit_price)}` : ' (Open)'}
+          </p>
+          <p className="text-[11px] text-[#86868b] truncate">
+            Value {formatInr(Number(trade.entry_price || 0) * Number(trade.quantity || 0))}
+          </p>
+        </div>
+      </div>
+
+      {/* 3. Stop / Target Range Bar */}
+      <div className="lg:col-span-2 hidden sm:flex items-center">
+        <StopTargetRangeBar trade={trade} />
+      </div>
+
+      {/* 4. Outcome P&L */}
+      <div className="lg:col-span-1 flex lg:block items-center justify-between lg:text-right tabular-nums">
+        {isOpenPending ? (
+          <>
+            <p className="text-xs font-semibold text-[#0071e3]">Open</p>
+            <p className="text-[11px] text-[#86868b]">Paper</p>
+          </>
+        ) : (
+          <>
+            <p className={cn('text-sm font-bold', isPos ? 'text-[#00b386]' : 'text-[#dc2626]')}>
+              {pnlVal >= 0 ? '+' : ''}
+              {formatInr(pnlVal)}
+            </p>
+            <p className="text-[11px] text-[#86868b]">{formatSignedPct(trade.pnl_pct)}</p>
+          </>
+        )}
+      </div>
+
+      {/* 5. Clean Action Controls */}
+      <div
+        className="lg:col-span-2 flex items-center justify-end gap-1.5 shrink-0"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {confirmingDelete ? (
+          <div className="inline-flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+              className="font-semibold text-[#dc2626] hover:text-[#b91c1c] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap px-1.5 py-1"
+            >
+              <Check className="w-3.5 h-3.5" />
+              Delete
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmingDelete(false)}
+              className="text-[#6e6e73] hover:text-[#1d1d1f] cursor-pointer px-1.5 py-1"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <>
+            {onSendToCalculator && (
+              <button
+                type="button"
+                onClick={() => onSendToCalculator(trade)}
+                aria-label={`Size ${trade.symbol} in calculator`}
+                title="Load into Position Calculator"
+                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#6e6e73] hover:text-[#00b386] hover:bg-[#ecfdf5] transition-colors cursor-pointer"
+              >
+                <Calculator className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {onRunAiAudit && (
+              <button
+                type="button"
+                onClick={() => onRunAiAudit(trade)}
+                aria-label={`Run AI audit on ${trade.symbol}`}
+                title="Run AI Research Audit"
+                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#6e6e73] hover:text-[#0071e3] hover:bg-[#eff6ff] transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onClick(trade)}
+              aria-label={`Edit ${trade.symbol}`}
+              title="Edit trade"
+              className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#f3f4f6] transition-colors cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+            {onDelete && (
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                aria-label={`Delete ${trade.symbol}`}
+                title="Delete trade"
+                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#86868b] hover:text-[#dc2626] hover:bg-[#fef2f2] transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PositionSizeCalculator({
+  trades,
+  capital,
+  onCapitalChange,
+  openExposure,
+  onCreateTrade,
+  loadedTradeRequest,
+}) {
+  const savedDefaults = useMemo(() => loadSavedCalcDefaults(), []);
+  const [riskPct, setRiskPct] = useState(savedDefaults.riskPct);
+  const [selectedSeedId, setSelectedSeedId] = useState('');
+  const [side, setSide] = useState('LONG');
+  const [symbol, setSymbol] = useState('RELIANCE');
+  const [setup, setSetup] = useState('ORB Breakout');
+  const [entryPrice, setEntryPrice] = useState('1324.90');
+  const [stopLoss, setStopLoss] = useState('1298.00');
+  const [targetPrice, setTargetPrice] = useState('1378.00');
+  const [capAt20Pct, setCapAt20Pct] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!loadedTradeRequest?.trade) return;
+    const t = loadedTradeRequest.trade;
+    setSelectedSeedId(t.id || '');
+    setSide(t.side || 'LONG');
+    setSymbol(t.symbol || 'RELIANCE');
+    setSetup(JOURNAL_SETUPS.includes(t.setup) ? t.setup : 'ORB Breakout');
+    setEntryPrice(t.entry_price ? String(t.entry_price) : '');
+    setStopLoss(t.stop_loss ? String(t.stop_loss) : '');
+    setTargetPrice(t.target_price ? String(t.target_price) : '');
+    setCapAt20Pct(false);
+  }, [loadedTradeRequest]);
+
+  const handleLoadFromSelect = (tradeId) => {
+    setSelectedSeedId(tradeId);
+    const match = trades.find((t) => t.id === tradeId);
+    if (!match) return;
+    setSide(match.side || 'LONG');
+    setSymbol(match.symbol || 'RELIANCE');
+    setSetup(JOURNAL_SETUPS.includes(match.setup) ? match.setup : 'ORB Breakout');
+    setEntryPrice(match.entry_price ? String(match.entry_price) : '');
+    setStopLoss(match.stop_loss ? String(match.stop_loss) : '');
+    setTargetPrice(match.target_price ? String(match.target_price) : '');
+    setCapAt20Pct(false);
+    toast.info(`Loaded ${match.symbol} values into Position Calculator.`);
+  };
+
+  const handleSaveDefaults = () => {
+    try {
+      window.localStorage.setItem(
+        RISK_CALC_STORAGE_KEY,
+        JSON.stringify({ capital: Number(capital) || 1000000, riskPct: Number(riskPct) || 1 })
+      );
+      toast.success('Saved default capital and risk percentage.');
+    } catch {
+      toast.error('Could not save defaults locally.');
+    }
+  };
+
+  const handleReset = () => {
+    const def = loadSavedCalcDefaults();
+    onCapitalChange(def.capital);
+    setRiskPct(def.riskPct);
+    setSelectedSeedId('');
+    setSide('LONG');
+    setSymbol('RELIANCE');
+    setSetup('ORB Breakout');
+    setEntryPrice('1324.90');
+    setStopLoss('1298.00');
+    setTargetPrice('1378.00');
+    setCapAt20Pct(false);
+  };
+
+  const calc = useMemo(() => {
+    const capNum = Number(capital);
+    const riskNum = Number(riskPct);
+    const entryNum = Number(entryPrice);
+    const stopNum = Number(stopLoss);
+    const targetNum = targetPrice.trim() ? Number(targetPrice) : null;
+
+    const validBase =
+      Number.isFinite(capNum) && capNum > 0 &&
+      Number.isFinite(riskNum) && riskNum > 0 && riskNum <= 25 &&
+      Number.isFinite(entryNum) && entryNum > 0 &&
+      Number.isFinite(stopNum) && stopNum > 0;
+
+    if (!validBase) {
+      return { valid: false, error: 'Enter positive capital, risk %, entry price, and stop-loss.' };
+    }
+    if (Math.abs(entryNum - stopNum) < 0.01) {
+      return { valid: false, error: 'Stop-loss price cannot equal entry price.' };
+    }
+    if (side === 'LONG' && stopNum >= entryNum) {
+      return { valid: false, error: 'For a Buy (LONG) trade, stop-loss must be below entry price.' };
+    }
+    if (side === 'SHORT' && stopNum <= entryNum) {
+      return { valid: false, error: 'For a Sell (SHORT) trade, stop-loss must be above entry price.' };
+    }
+
+    const riskBudget = capNum * (riskNum / 100);
+    const riskPerShare = Math.abs(entryNum - stopNum);
+    const rawQty = Math.floor(riskBudget / riskPerShare);
+    const max20Qty = Math.floor((capNum * (RISK_POLICY_CAPS.singleStockPct / 100)) / entryNum);
+    const finalQty = capAt20Pct ? Math.min(rawQty, max20Qty) : rawQty;
+
+    const positionValue = finalQty * entryNum;
+    const positionWeightPct = (positionValue / capNum) * 100;
+    const potentialLoss = finalQty * riskPerShare;
+    const rewardPerShare = targetNum && Number.isFinite(targetNum) && targetNum > 0 ? Math.abs(targetNum - entryNum) : null;
+    const potentialReward = rewardPerShare !== null ? finalQty * rewardPerShare : null;
+    const rrRatio = rewardPerShare !== null && riskPerShare > 0 ? rewardPerShare / riskPerShare : null;
+    const breakEvenWinRate = rrRatio ? Math.round((1 / (1 + rrRatio)) * 100) : null;
+
+    const exceedsSingleCap = positionWeightPct > RISK_POLICY_CAPS.singleStockPct;
+    const totalProjectedExposurePct = ((openExposure + positionValue) / capNum) * 100;
+    const exceedsTotalCap = totalProjectedExposurePct > RISK_POLICY_CAPS.totalInvestedPct;
+
+    return {
+      valid: true,
+      capNum,
+      riskBudget,
+      riskPerShare,
+      rawQty,
+      max20Qty,
+      finalQty,
+      positionValue,
+      positionWeightPct,
+      potentialLoss,
+      potentialReward,
+      rrRatio,
+      breakEvenWinRate,
+      exceedsSingleCap,
+      totalProjectedExposurePct,
+      exceedsTotalCap,
+      stopDistancePct: (riskPerShare / entryNum) * 100,
+    };
+  }, [capital, riskPct, entryPrice, stopLoss, targetPrice, side, capAt20Pct, openExposure]);
+
+  const handleLogSizedTrade = async () => {
+    if (!onCreateTrade || !calc.valid || calc.finalQty <= 0) return;
+
+    const payload = {
+      symbol: symbol.trim().toUpperCase(),
+      side,
+      setup,
+      quantity: calc.finalQty,
+      entry_price: Number(entryPrice),
+      stop_loss: Number(stopLoss),
+      target_price: targetPrice.trim() ? Number(targetPrice) : null,
+      exit_price: null,
+      status: 'OPEN',
+      session_date: new Date().toISOString().slice(0, 10),
+      notes: `Sized at ${riskPct}% risk (${formatInr(calc.potentialLoss)} max loss) · ${calc.positionWeightPct.toFixed(1)}% of paper capital.`,
+    };
+
+    const validation = validateTradeFields(payload);
+    if (!validation.valid) {
+      toast.error(Object.values(validation.errors)[0]);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await onCreateTrade(payload);
+      toast.success(`Logged ${payload.symbol} (${payload.quantity} paper shares) to journal.`);
+    } catch (err) {
+      toast.error(err.message || 'Could not log sized paper trade.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <section
+      id="position-calculator"
+      aria-labelledby="position-calc-title"
+      className="rounded-2xl bg-white border border-black/[0.07] p-6 sm:p-8 space-y-6"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-black/[0.06] pb-5">
+        <div>
+          <p className="text-xs font-semibold text-[#00b386] uppercase tracking-wider">
+            Paper Position Sizer &amp; Risk Check
+          </p>
+          <h2 id="position-calc-title" className="text-xl sm:text-2xl font-bold tracking-[-0.025em] text-[#1d1d1f] mt-1">
+            How many shares should I buy?
+          </h2>
+          <p className="text-xs text-[#6e6e73] mt-1">
+            Enter how much you are willing to lose if wrong—we compute safe share quantity and check 20% single-stock and 80% portfolio caps.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {trades.length > 0 && (
+            <Select
+              aria-label="Load from journal"
+              value={selectedSeedId}
+              onChange={(e) => handleLoadFromSelect(e.target.value)}
+              className="h-9 text-xs"
+            >
+              <option value="">Load from journal…</option>
+              {trades.slice(0, 15).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.symbol} · {t.side} · ₹{t.entry_price}
+                </option>
+              ))}
+            </Select>
+          )}
+          <button
+            type="button"
+            onClick={handleSaveDefaults}
+            className="h-9 px-3 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] transition-colors cursor-pointer"
+          >
+            Save defaults
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            aria-label="Reset calculator"
+            className="h-9 px-3 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left: Clean Form Inputs */}
+        <div className="lg:col-span-6 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 tabular-nums">
+            <div>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Paper Capital (₹)</label>
+              <Input
+                type="number"
+                min="1000"
+                step="1000"
+                inputMode="numeric"
+                value={capital}
+                onChange={(e) => {
+                  onCapitalChange(e.target.value);
+                  setCapAt20Pct(false);
+                }}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Max Risk per Trade (%)</label>
+              <div className="flex items-center gap-1.5">
+                {['0.5', '1', '1.5', '2'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setRiskPct(preset);
+                      setCapAt20Pct(false);
+                    }}
+                    className={cn(
+                      'h-10 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer',
+                      riskPct === preset
+                        ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]'
+                        : 'bg-[#f8f9fa] text-[#6e6e73] border-black/[0.07] hover:text-[#1d1d1f]'
+                    )}
+                  >
+                    {preset}%
+                  </button>
+                ))}
+                <Input
+                  type="number"
+                  min="0.1"
+                  max="10"
+                  step="0.1"
+                  inputMode="decimal"
+                  aria-label="Custom risk percent"
+                  value={riskPct}
+                  onChange={(e) => {
+                    setRiskPct(e.target.value);
+                    setCapAt20Pct(false);
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Direction</label>
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-black/[0.08] bg-[#f8f9fa] p-1">
+                <button
+                  type="button"
+                  onClick={() => setSide('LONG')}
+                  className={cn(
+                    'h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors',
+                    side === 'LONG' ? 'bg-white text-[#00b386] shadow-2xs' : 'text-[#6e6e73]'
+                  )}
+                >
+                  Buy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSide('SHORT')}
+                  className={cn(
+                    'h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors',
+                    side === 'SHORT' ? 'bg-white text-[#dc2626] shadow-2xs' : 'text-[#6e6e73]'
+                  )}
+                >
+                  Sell
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">NSE Symbol</label>
+              <SymbolSearchInput value={symbol} onChange={setSymbol} />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Setup Strategy</label>
+              <Select value={setup} onChange={(e) => setSetup(e.target.value)} className="w-full">
+                {JOURNAL_SETUPS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 tabular-nums">
+            <div>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Entry Price (₹)</label>
+              <Input
+                type="number"
+                min="0.05"
+                step="0.05"
+                inputMode="decimal"
+                value={entryPrice}
+                onChange={(e) => {
+                  setEntryPrice(e.target.value);
+                  setCapAt20Pct(false);
+                }}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">
+                Safety Stop (₹) {calc.valid && <span className="text-[#86868b]">(-{calc.stopDistancePct.toFixed(1)}%)</span>}
+              </label>
+              <Input
+                type="number"
+                min="0.05"
+                step="0.05"
+                inputMode="decimal"
+                value={stopLoss}
+                onChange={(e) => {
+                  setStopLoss(e.target.value);
+                  setCapAt20Pct(false);
+                }}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Target Price (₹)</label>
+              <Input
+                type="number"
+                min="0.05"
+                step="0.05"
+                inputMode="decimal"
+                placeholder="Optional"
+                value={targetPrice}
+                onChange={(e) => setTargetPrice(e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Highlighted Output + Policy Guard + Log Action */}
+        <div className="lg:col-span-6 space-y-5">
+          {!calc.valid ? (
+            <div className="rounded-xl border border-[#fca5a5] bg-[#fef2f2] px-4 py-3 text-xs text-[#b91c1c] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{calc.error}</span>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-baseline justify-between gap-3 tabular-nums">
+                <div>
+                  <span className="text-xs font-medium text-[#6e6e73] block">Recommended Paper Quantity</span>
+                  <span className="text-4xl sm:text-5xl font-bold tracking-[-0.03em] text-[#1d1d1f]">
+                    {calc.finalQty} <span className="text-lg font-semibold text-[#6e6e73]">shares</span>
+                  </span>
+                </div>
+                {calc.exceedsSingleCap && !capAt20Pct && calc.max20Qty > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCapAt20Pct(true)}
+                    className="h-9 px-3.5 rounded-xl border border-[#d97706]/40 bg-[#fffbeb] hover:bg-[#fef3c7] text-xs font-semibold text-[#b45309] cursor-pointer transition-colors"
+                  >
+                    Cap at 20% rule ({calc.max20Qty} sh)
+                  </button>
+                )}
+              </div>
+
+              <p className="text-xs leading-relaxed text-[#6e6e73]">
+                <strong className="text-[#1d1d1f]">Plain meaning:</strong> Buying {calc.finalQty} shares of {symbol || 'this stock'} keeps your maximum loss at{' '}
+                <strong className="text-[#dc2626]">{formatInr(calc.potentialLoss)}</strong> if your safety stop triggers.
+              </p>
+
+              {/* 4-cell hairline summary */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 border border-black/[0.07] rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] tabular-nums">
+                <div className="p-3.5">
+                  <span className="text-[11px] text-[#6e6e73] block">Max Loss at Stop</span>
+                  <span className="text-sm font-bold text-[#dc2626] mt-0.5 block">-{formatInr(calc.potentialLoss)}</span>
+                </div>
+                <div className="p-3.5">
+                  <span className="text-[11px] text-[#6e6e73] block">Capital Used</span>
+                  <span className={cn('text-sm font-bold mt-0.5 block', calc.exceedsSingleCap ? 'text-[#d97706]' : 'text-[#1d1d1f]')}>
+                    {formatInr(calc.positionValue)}
+                  </span>
+                  <span className="text-[10px] text-[#86868b]">{calc.positionWeightPct.toFixed(1)}% of cap</span>
+                </div>
+                <div className="p-3.5">
+                  <span className="text-[11px] text-[#6e6e73] block">Target Profit</span>
+                  <span className="text-sm font-bold text-[#00b386] mt-0.5 block">
+                    {calc.potentialReward !== null ? `+${formatInr(calc.potentialReward)}` : '—'}
+                  </span>
+                </div>
+                <div className="p-3.5">
+                  <span className="text-[11px] text-[#6e6e73] block">Reward / Risk</span>
+                  <span className="text-sm font-bold text-[#1d1d1f] mt-0.5 block">
+                    {calc.rrRatio !== null ? `1 : ${calc.rrRatio.toFixed(2)}` : '—'}
+                  </span>
+                  {calc.breakEvenWinRate !== null && (
+                    <span className="text-[10px] text-[#86868b]">Needs {calc.breakEvenWinRate}% win</span>
+                  )}
+                </div>
+              </div>
+
+              {(calc.exceedsSingleCap || calc.exceedsTotalCap) && (
+                <div className="rounded-xl border border-[#fcd34d] bg-[#fffbeb] px-4 py-3 text-xs text-[#92400e] flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#d97706]" />
+                  <span>
+                    {calc.exceedsSingleCap
+                      ? `Single-stock exposure (${calc.positionWeightPct.toFixed(1)}%) exceeds the 20% portfolio limit. Consider widening your stop slightly or clicking "Cap at 20% rule".`
+                      : `Total open exposure (${calc.totalProjectedExposurePct.toFixed(1)}%) would leave less than the required 20% cash reserve.`}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <span className="text-[11px] text-[#86868b]">
+                  Paper trading only · No real money or broker connection
+                </span>
+                <button
+                  type="button"
+                  disabled={submitting || calc.finalQty <= 0 || !onCreateTrade}
+                  onClick={handleLogSizedTrade}
+                  className="h-11 px-6 rounded-xl bg-[#00b386] hover:bg-[#009c75] disabled:opacity-45 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  {submitting ? 'Saving paper trade…' : `Log paper trade (${calc.finalQty} qty)`}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function JournalView({
   trades,
   compactRows,
   onSelectTrade,
+  onCreateTrade,
   onDeleteTrade,
+  onCreateBatch,
+  onRunAiAudit,
   onOpenLogModal,
   onOpenImportModal,
 }) {
+  const savedCalcDefaults = useMemo(() => loadSavedCalcDefaults(), []);
+  const [capitalInput, setCapitalInput] = useState(savedCalcDefaults.capital);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [setupFilter, setSetupFilter] = useState('ALL');
   const [sideFilter, setSideFilter] = useState('ALL');
   const [exportingFmt, setExportingFmt] = useState('');
+  const [seedingSample, setSeedingSample] = useState(false);
+  const [calcSeedReq, setCalcSeedReq] = useState(null);
+
+  const paperCapital = Math.max(1000, Number(capitalInput) || 1000000);
+
+  const journalMetrics = useMemo(() => {
+    const netPnl = trades.reduce((acc, t) => acc + Number(t.pnl || 0), 0);
+    const netPnlPct = paperCapital > 0 ? (netPnl / paperCapital) * 100 : 0;
+
+    const settled = trades.filter(
+      (t) => t.status === 'CLOSED' || (t.exit_price !== null && t.exit_price !== undefined)
+    );
+    const wins = settled.filter((t) => Number(t.pnl || 0) > 0);
+    const losses = settled.filter((t) => Number(t.pnl || 0) < 0);
+    const winRate = settled.length > 0 ? Math.round((wins.length / settled.length) * 100) : 0;
+    const grossProfit = wins.reduce((s, t) => s + Number(t.pnl || 0), 0);
+    const grossLossAbs = Math.abs(losses.reduce((s, t) => s + Number(t.pnl || 0), 0));
+    const profitFactor =
+      grossLossAbs > 0 ? grossProfit / grossLossAbs : grossProfit > 0 ? null : 0;
+
+    const rrSamples = trades
+      .map((t) => {
+        const entry = Number(t.entry_price || 0);
+        const stop = Number(t.stop_loss || 0);
+        const target = t.target_price ? Number(t.target_price) : null;
+        const risk = Math.abs(entry - stop);
+        const reward = target ? Math.abs(target - entry) : null;
+        return risk > 0 && reward ? reward / risk : null;
+      })
+      .filter((n) => n !== null);
+    const avgRR =
+      rrSamples.length > 0
+        ? rrSamples.reduce((s, v) => s + v, 0) / rrSamples.length
+        : null;
+
+    const openTrades = trades.filter((t) => t.status === 'OPEN');
+    const openExposure = openTrades.reduce(
+      (s, t) => s + Number(t.entry_price || 0) * Number(t.quantity || 0),
+      0
+    );
+    const openWeightPct = paperCapital > 0 ? (openExposure / paperCapital) * 100 : 0;
+    const cashPct = Math.max(0, 100 - openWeightPct);
+
+    const perStockExposure = new Map();
+    for (const t of openTrades) {
+      const sym = String(t.symbol || '').toUpperCase();
+      perStockExposure.set(
+        sym,
+        (perStockExposure.get(sym) || 0) + Number(t.entry_price || 0) * Number(t.quantity || 0)
+      );
+    }
+    let largestStockSymbol = '';
+    let largestStockExposure = 0;
+    perStockExposure.forEach((val, sym) => {
+      if (val > largestStockExposure) {
+        largestStockExposure = val;
+        largestStockSymbol = sym;
+      }
+    });
+    const largestStockWeightPct = paperCapital > 0 ? (largestStockExposure / paperCapital) * 100 : 0;
+
+    const openRiskAtStop = openTrades.reduce(
+      (s, t) =>
+        s + Math.abs(Number(t.entry_price || 0) - Number(t.stop_loss || 0)) * Number(t.quantity || 0),
+      0
+    );
+    const shockLoss = openExposure * RISK_POLICY_CAPS.shockDropRatio;
+    const shockDrawdownPct = paperCapital > 0 ? (shockLoss / paperCapital) * 100 : 0;
+
+    const hasAlert =
+      largestStockWeightPct > RISK_POLICY_CAPS.singleStockPct ||
+      openWeightPct > RISK_POLICY_CAPS.totalInvestedPct ||
+      shockDrawdownPct >= RISK_POLICY_CAPS.maxShockDrawdownPct;
+
+    return {
+      netPnl,
+      netPnlPct,
+      settledCount: settled.length,
+      openCount: openTrades.length,
+      winRate,
+      winCount: wins.length,
+      profitFactor,
+      avgRR,
+      openExposure,
+      openWeightPct,
+      cashPct,
+      largestStockSymbol,
+      largestStockWeightPct,
+      openRiskAtStop,
+      shockLoss,
+      shockDrawdownPct,
+      hasAlert,
+    };
+  }, [trades, paperCapital]);
 
   const uniqueSetups = useMemo(
     () => Array.from(new Set(trades.map((t) => t.setup).filter(Boolean))),
@@ -1048,134 +2028,358 @@ export function JournalView({
     }
   };
 
+  const handleLoadStarterTrades = async () => {
+    if (!onCreateBatch) return;
+    setSeedingSample(true);
+    try {
+      await onCreateBatch(STARTER_SAMPLE_TRADES);
+      toast.success('Loaded 3 sample NSE paper trades.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSeedingSample(false);
+    }
+  };
+
+  const handleSendToCalculator = (trade) => {
+    setCalcSeedReq({ trade, ts: Date.now() });
+    document.getElementById('position-calculator')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toast.info(`Loaded ${trade.symbol} into Position Sizer below.`);
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+    <div className="space-y-8">
+      {/* 1. Calm Screener-Grade Page Header */}
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-[#6e6e73]">Search, edit, back up, or restore your trade ledger</p>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
-            Trade Journal
+          <p className="text-xs font-medium text-[#6e6e73]">
+            Paper trading only · No real money or brokerage orders · Checked against loss &amp; shock rules
+          </p>
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-[#1d1d1f] mt-1">
+            Paper Trade Journal
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
+          <button
+            type="button"
             disabled={Boolean(exportingFmt)}
             onClick={() => handleExport('csv')}
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
             Export CSV
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
+          </button>
+          <button
+            type="button"
             disabled={Boolean(exportingFmt)}
             onClick={() => handleExport('json')}
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
             Export JSON
-          </Button>
-          <Button variant="outline" size="sm" onClick={onOpenImportModal}>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenImportModal}
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
             <FileUp className="w-3.5 h-3.5" />
-            Import / Restore
-          </Button>
-          <Button variant="primary" size="sm" onClick={onOpenLogModal}>
+            Import
+          </button>
+          <button
+            type="button"
+            onClick={onOpenLogModal}
+            className="h-9 px-4 rounded-xl bg-[#00b386] hover:bg-[#009c75] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
             <Plus className="w-3.5 h-3.5" />
-            Log trade
-          </Button>
+            Log paper trade
+          </button>
         </div>
-      </div>
+      </header>
 
-      {/* Filter Bar */}
-      <div className="rounded-2xl bg-white border border-black/[0.07] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <Input
-            placeholder="Search symbol, setup, or notes…"
-            className="pl-10"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+      {/* 2. Single Hairline 4-Column Highlight Strip (Zero Slop Cardboard Boxes) */}
+      <section
+        aria-label="Paper portfolio summary"
+        className="rounded-2xl bg-white border border-black/[0.07] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] tabular-nums"
+      >
+        <div className="p-5 sm:p-6">
+          <span className="text-xs font-medium text-[#6e6e73]">Net Paper P&amp;L</span>
+          <p
+            className={cn(
+              'mt-1.5 text-3xl sm:text-[32px] font-bold tracking-[-0.03em] leading-none',
+              journalMetrics.netPnl >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'
+            )}
+          >
+            {journalMetrics.netPnl >= 0 ? '+' : ''}
+            {formatInr(journalMetrics.netPnl)}
+          </p>
+          <p className="mt-2 text-xs text-[#6e6e73]">
+            {formatSignedPct(journalMetrics.netPnlPct)} return · {journalMetrics.settledCount} closed · {journalMetrics.openCount} open
+          </p>
+        </div>
+
+        <div className="p-5 sm:p-6">
+          <span className="text-xs font-medium text-[#6e6e73]">Win Rate &amp; Profit Ratio</span>
+          <p className="mt-1.5 text-3xl sm:text-[32px] font-bold tracking-[-0.03em] leading-none text-[#1d1d1f]">
+            {journalMetrics.winRate}%
+          </p>
+          <p className="mt-2 text-xs text-[#6e6e73]">
+            {journalMetrics.profitFactor === null
+              ? 'All settled trades profitable'
+              : journalMetrics.settledCount === 0
+                ? 'Log and close a trade to score'
+                : `Profit factor ${journalMetrics.profitFactor.toFixed(2)}x (${journalMetrics.winCount}/${journalMetrics.settledCount} wins)`}
+          </p>
+        </div>
+
+        <div className="p-5 sm:p-6">
+          <span className="text-xs font-medium text-[#6e6e73]">Planned Reward-to-Risk</span>
+          <p className="mt-1.5 text-3xl sm:text-[32px] font-bold tracking-[-0.03em] leading-none text-[#1d1d1f]">
+            {journalMetrics.avgRR !== null ? `1 : ${journalMetrics.avgRR.toFixed(2)}` : '—'}
+          </p>
+          <p className="mt-2 text-xs text-[#6e6e73]">
+            {journalMetrics.avgRR !== null
+              ? 'Target upside compared to your safety stop'
+              : 'Add targets to measure payoff vs risk'}
+          </p>
+        </div>
+
+        <div className="p-5 sm:p-6">
+          <span className="text-xs font-medium text-[#6e6e73]">Portfolio Risk Guard</span>
+          <p
+            className={cn(
+              'mt-1.5 text-3xl sm:text-[32px] font-bold tracking-[-0.03em] leading-none flex items-center gap-2',
+              journalMetrics.hasAlert ? 'text-[#d97706]' : 'text-[#00b386]'
+            )}
+          >
+            {journalMetrics.hasAlert ? 'Limit Alert' : 'Safe'}
+          </p>
+          <p className="mt-2 text-xs text-[#6e6e73]">
+            {journalMetrics.openWeightPct.toFixed(1)}% deployed · {journalMetrics.cashPct.toFixed(1)}% cash reserve
+          </p>
+        </div>
+      </section>
+
+      {/* 3. Groww Interactive Chart + Portfolio Guardrails */}
+      <section className="rounded-2xl bg-white border border-black/[0.07] p-6 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-8">
+          <GrowwJournalChart
+            trades={trades}
+            netPnl={journalMetrics.netPnl}
+            capital={paperCapital}
+            openExposure={journalMetrics.openExposure}
+            shockLoss={journalMetrics.shockLoss}
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Segmented Status Filter Tabs */}
-          <div className="glass-pill-track inline-flex rounded-full bg-[#e4e9f2]/65 border border-white/75 ring-1 ring-black/[0.05] p-1 gap-0.5">
-            {[
-              { id: 'ALL', label: 'All' },
-              { id: 'OPEN', label: 'Open' },
-              { id: 'CLOSED', label: 'Closed' },
-              { id: 'REVIEW', label: 'Review' },
-            ].map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => setStatusFilter(st.id)}
-                className={cn(
-                  'glass-btn h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
-                  statusFilter === st.id
-                    ? 'glass-pill-active bg-white/84 text-[#1d1d1f] border-white/95'
-                    : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
-                )}
-              >
-                {st.label}
-              </button>
-            ))}
+        <div className="lg:col-span-4 lg:border-l lg:border-black/[0.06] lg:pl-7 space-y-5 tabular-nums">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#6e6e73]">
+              Live Portfolio Rules
+            </p>
+            <h2 className="text-base font-bold text-[#1d1d1f] mt-1">
+              Risk Limits &amp; -15% Shock Check
+            </h2>
+            <p className="text-xs text-[#6e6e73] mt-0.5 leading-relaxed">
+              Keeps single-stock bets, total exposure, and market-crash losses within safe bounds.
+            </p>
           </div>
 
-          <Select value={sideFilter} onChange={(e) => setSideFilter(e.target.value)}>
-            <option value="ALL">All sides</option>
-            <option value="LONG">Buy (LONG)</option>
-            <option value="SHORT">Sell (SHORT)</option>
-          </Select>
+          <div className="space-y-4">
+            {/* Cap 1: Single Stock <= 20% */}
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="text-[#424245] font-medium">
+                  Largest Stock {journalMetrics.largestStockSymbol ? `(${journalMetrics.largestStockSymbol})` : ''}
+                </span>
+                <span className={cn('font-semibold', journalMetrics.largestStockWeightPct > 20 ? 'text-[#dc2626]' : 'text-[#1d1d1f]')}>
+                  {journalMetrics.largestStockWeightPct.toFixed(1)}% / 20% max
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[#e5e7eb] overflow-hidden">
+                <div
+                  className={cn('h-full rounded-full transition-all', journalMetrics.largestStockWeightPct > 20 ? 'bg-[#dc2626]' : 'bg-[#00b386]')}
+                  style={{ width: `${Math.min(100, (journalMetrics.largestStockWeightPct / 20) * 100)}%` }}
+                />
+              </div>
+            </div>
 
-          <Select value={setupFilter} onChange={(e) => setSetupFilter(e.target.value)}>
-            <option value="ALL">All setups</option>
-            {uniqueSetups.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </Select>
+            {/* Cap 2: Total Invested <= 80% */}
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="text-[#424245] font-medium">Open Capital Used</span>
+                <span className={cn('font-semibold', journalMetrics.openWeightPct > 80 ? 'text-[#dc2626]' : 'text-[#1d1d1f]')}>
+                  {journalMetrics.openWeightPct.toFixed(1)}% / 80% max
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[#e5e7eb] overflow-hidden">
+                <div
+                  className={cn('h-full rounded-full transition-all', journalMetrics.openWeightPct > 80 ? 'bg-[#dc2626]' : 'bg-[#0071e3]')}
+                  style={{ width: `${Math.min(100, (journalMetrics.openWeightPct / 80) * 100)}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Cap 3: -15% Broad Shock <= 12% drawdown */}
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="text-[#424245] font-medium">-15% Market Shock Loss</span>
+                <span className={cn('font-semibold', journalMetrics.shockDrawdownPct >= 12 ? 'text-[#dc2626]' : 'text-[#1d1d1f]')}>
+                  {journalMetrics.shockDrawdownPct.toFixed(2)}% / 12% max
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[#e5e7eb] overflow-hidden">
+                <div
+                  className={cn('h-full rounded-full transition-all', journalMetrics.shockDrawdownPct >= 12 ? 'bg-[#dc2626]' : 'bg-[#00b386]')}
+                  style={{ width: `${Math.min(100, (journalMetrics.shockDrawdownPct / 12) * 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-black/[0.06] flex items-start gap-2.5 text-xs text-[#424245]">
+            <ShieldCheck className={cn('w-4 h-4 shrink-0 mt-0.5', journalMetrics.hasAlert ? 'text-[#d97706]' : 'text-[#00b386]')} />
+            <span>
+              {journalMetrics.openCount === 0
+                ? '100% paper cash right now. No open risk on the table.'
+                : journalMetrics.hasAlert
+                  ? 'One of your open positions exceeds recommended weight or drawdown caps. Review sizing below.'
+                  : `Open stop-loss risk is capped at ${formatInr(journalMetrics.openRiskAtStop)} with ${journalMetrics.cashPct.toFixed(1)}% held safely in cash.`}
+            </span>
+          </div>
         </div>
-      </div>
+      </section>
 
-      {/* Full Interactive Ledger Table */}
-      <div className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-black/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs text-[#86868b] tabular-nums">
-          <span>Showing {filtered.length} of {trades.length} entries</span>
-          <span>Tap any row to edit details or log your exit price</span>
+      {/* 4. Groww-Screener Style Interactive Trade Ledger */}
+      <section className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
+        {/* Clean Toolbar */}
+        <div className="p-4 sm:p-5 border-b border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Input
+              placeholder="Search stock, setup, or notes…"
+              className="pl-10"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex rounded-xl bg-[#f4f5f7] p-1 gap-0.5">
+              {[
+                { id: 'ALL', label: 'All' },
+                { id: 'OPEN', label: 'Open' },
+                { id: 'CLOSED', label: 'Closed' },
+                { id: 'REVIEW', label: 'Review' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setStatusFilter(st.id)}
+                  className={cn(
+                    'h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors',
+                    statusFilter === st.id
+                      ? 'bg-white text-[#1d1d1f] shadow-2xs'
+                      : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                  )}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+
+            <Select value={sideFilter} onChange={(e) => setSideFilter(e.target.value)}>
+              <option value="ALL">All sides</option>
+              <option value="LONG">Buy (LONG)</option>
+              <option value="SHORT">Sell (SHORT)</option>
+            </Select>
+
+            <Select value={setupFilter} onChange={(e) => setSetupFilter(e.target.value)}>
+              <option value="ALL">All setups</option>
+              {uniqueSetups.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-b border-black/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs text-[#86868b] tabular-nums">
+          <span>Showing {filtered.length} of {trades.length} paper trades</span>
+          <span>Click any row to edit details or record your exit price</span>
         </div>
 
         {filtered.length > 0 && (
-          <div className="hidden sm:grid sm:grid-cols-12 gap-3 px-5 py-2.5 bg-[#f9fafb] border-b border-black/[0.06] text-[11px] font-medium text-[#6e6e73]">
-            <span className="col-span-5">Stock &amp; Saved</span>
-            <span className="col-span-3">Setup &amp; Entry</span>
-            <span className="col-span-2 text-right">Outcome</span>
-            <span className="col-span-2 text-right">Actions</span>
+          <div className="hidden lg:grid lg:grid-cols-12 gap-3 px-5 py-2.5 bg-[#f9fafb] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+            <span className="col-span-4">Company &amp; Setup</span>
+            <span className="col-span-3">Trend &amp; Entry Price</span>
+            <span className="col-span-2">Stop → Target</span>
+            <span className="col-span-1 text-right">P&amp;L</span>
+            <span className="col-span-2 text-right">Tools</span>
           </div>
         )}
 
         <div className="divide-y divide-black/[0.06]">
           {filtered.map((t) => (
-            <TradeRow
+            <JournalTradeRow
               key={t.id}
               trade={t}
               compact={compactRows}
               onClick={onSelectTrade}
               onDelete={onDeleteTrade}
+              onSendToCalculator={handleSendToCalculator}
+              onRunAiAudit={onRunAiAudit}
             />
           ))}
           {filtered.length === 0 && (
-            <p className="py-12 px-5 text-center text-sm text-[#86868b]">
-              {trades.length === 0
-                ? 'No trades saved yet. Click Log trade to record your first entry or Import / Restore a backup.'
-                : 'No matching trades found for the current filters.'}
-            </p>
+            <div className="py-12 px-5 text-center space-y-3">
+              <p className="text-sm font-semibold text-[#1d1d1f]">
+                {trades.length === 0
+                  ? 'No paper trades recorded yet.'
+                  : 'No matching trades found for these filters.'}
+              </p>
+              <p className="text-xs text-[#6e6e73] max-w-md mx-auto">
+                {trades.length === 0
+                  ? 'Use the Position Sizer below, click Log paper trade, or load 3 sample trades to explore the ledger.'
+                  : 'Clear your search query or switch filters above to view all entries.'}
+              </p>
+              {trades.length === 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={onOpenLogModal}
+                    className="h-9 px-4 rounded-xl bg-[#00b386] hover:bg-[#009c75] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Log paper trade
+                  </button>
+                  {onCreateBatch && (
+                    <button
+                      type="button"
+                      disabled={seedingSample}
+                      onClick={handleLoadStarterTrades}
+                      className="h-9 px-4 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] cursor-pointer disabled:opacity-50"
+                    >
+                      {seedingSample ? 'Loading…' : 'Load 3 starter paper trades'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
-      </div>
+      </section>
+
+      {/* 5. Integrated Working Position Size & Risk Calculator */}
+      <PositionSizeCalculator
+        trades={trades}
+        capital={capitalInput}
+        onCapitalChange={setCapitalInput}
+        openExposure={journalMetrics.openExposure}
+        onCreateTrade={onCreateTrade}
+        loadedTradeRequest={calcSeedReq}
+      />
     </div>
   );
 }
@@ -1225,7 +2429,9 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-xs font-medium text-[#6e6e73]">Threshold Watchlist</p>
+        <p className="text-xs font-medium text-[#6e6e73]">
+          Threshold Watchlist · Get notified when an NSE stock reaches your planned entry or stop price
+        </p>
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
           NSE Price Alerts
         </h1>
@@ -1255,7 +2461,7 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Condition</label>
               <Select value={condition} onChange={(e) => setCondition(e.target.value)} className="w-full">
@@ -1264,7 +2470,7 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
               </Select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Target Level</label>
+              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Target Level (₹)</label>
               <Input
                 type="number"
                 min="0.05"
@@ -1304,22 +2510,25 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
               const active = Number(al.active) === 1;
               return (
                 <div key={al.id} className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#f9fafb] transition-colors">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="text-sm font-semibold text-[#1d1d1f]">{al.symbol}</span>
-                      <span className="font-medium text-[#0071e3] tabular-nums">
-                        {al.condition} {formatIndex(al.target_value)}
-                      </span>
-                      {Number(al.triggered) === 1 && (
-                        <span className="text-[#16a34a] font-semibold">· TRIGGERED</span>
-                      )}
-                      {al.created_at && (
-                        <span className="text-[11px] text-[#86868b] tabular-nums">
-                          · {formatSavedDateTime(al.created_at)}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <CompanyLogoBadge symbol={al.symbol} size="sm" />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="text-sm font-semibold text-[#1d1d1f]">{al.symbol}</span>
+                        <span className="font-medium text-[#0071e3] tabular-nums">
+                          {al.condition} {formatIndex(al.target_value)}
                         </span>
-                      )}
+                        {Number(al.triggered) === 1 && (
+                          <span className="text-[#16a34a] font-semibold">· TRIGGERED</span>
+                        )}
+                        {al.created_at && (
+                          <span className="text-[11px] text-[#86868b] tabular-nums">
+                            · {formatSavedDateTime(al.created_at)}
+                          </span>
+                        )}
+                      </div>
+                      {al.note && <p className="text-xs text-[#6e6e73] mt-0.5 truncate">{al.note}</p>}
                     </div>
-                    {al.note && <p className="text-xs text-[#6e6e73] mt-1 truncate">{al.note}</p>}
                   </div>
 
                   <div className="flex items-center gap-3 shrink-0">
@@ -2115,17 +3324,17 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
       </div>
 
       {/* Trader Profile Card */}
-      <div className="rounded-2xl bg-white border border-black/[0.07] p-6 flex items-center justify-between gap-4">
+      <div className="rounded-2xl bg-white border border-black/[0.07] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="h-12 w-12 rounded-full bg-[#1d1d1f] text-white font-semibold text-base flex items-center justify-center uppercase">
+          <div className="h-12 w-12 rounded-full bg-[#1d1d1f] text-white font-semibold text-base flex items-center justify-center uppercase shrink-0">
             {(user?.displayName || 'DT').slice(0, 2)}
           </div>
-          <div>
-            <h2 className="text-base font-semibold text-[#1d1d1f]">{user?.displayName || 'Demo Trader'}</h2>
-            <p className="text-xs text-[#6e6e73]">{user?.email}</p>
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-[#1d1d1f] truncate">{user?.displayName || 'Demo Trader'}</h2>
+            <p className="text-xs text-[#6e6e73] truncate">{user?.email}</p>
           </div>
         </div>
-        <span className="text-xs font-medium text-[#6e6e73] capitalize">
+        <span className="text-xs font-medium text-[#6e6e73] capitalize shrink-0">
           {user?.authMode || 'demo'} session
         </span>
       </div>
