@@ -5,43 +5,43 @@ import { Button } from '@/components/ui/button';
 import { cn, formatIndex, formatSignedPct } from '@/lib/utils';
 import { GlassAiButton } from '@/shaders/glass-ai-button/GlassAiButton';
 import { LaserCollection } from '@/shaders/laser/LaserCollection';
-import { PredictiveArcCanvas } from '@/shaders/ribbon-field/PredictiveArcCanvas';
+import { PortalFieldCollection } from '@/shaders/neuform-isolated/NeuformBatchEffects';
 
 const BEAT_CHAPTERS = [
   {
     id: 'open',
     pill: '01 · Open',
-    kicker: '01 · OPENING BELL · 09:15 IST',
-    title: 'Anchor the opening range before noise takes over.',
-    body: 'Every session opens against yesterday’s true close. As the first five-minute bars print, the baseline establishes whether early liquidity is expanding or fading.',
-    howToUse: 'Mark the opening 15-minute high and low before sizing your initial intraday entry.',
+    kicker: '01 · MARKET OPEN · 09:15 IST',
+    title: 'Compare today’s open against yesterday’s close.',
+    body: 'Every trading day begins with a simple baseline. The first 15 minutes show whether buyers or sellers have early strength—before you risk a rupee.',
+    howToUse: 'Wait for clear direction instead of guessing on the very first candle.',
     progress: 0.08,
   },
   {
     id: 'volatility',
-    pill: '02 · Volatility',
-    kicker: '02 · MORNING SWING · 10:30 IST',
-    title: 'Track upward expansion and volume confirmation.',
-    body: 'Wide-range green candles backed by expanding volume bars signal institutional participation rather than thin retail spikes.',
-    howToUse: 'Compare candle range against the previous close ribbon before trailing your stop.',
+    pill: '02 · Momentum',
+    kicker: '02 · MORNING MOVE · 10:30 IST',
+    title: 'Spot steady moves backed by real volume.',
+    body: 'Taller green bars accompanied by rising trading volume signal genuine demand rather than brief price noise.',
+    howToUse: 'Record your entry price and stop-loss limit in the journal before price runs away.',
     progress: 0.36,
   },
   {
     id: 'reversal',
-    pill: '03 · Dip & Reversal',
+    pill: '03 · Pullbacks',
     kicker: '03 · MIDDAY TEST · 12:30 IST',
-    title: 'Watch price dip below baseline and test conviction.',
-    body: 'Intraday pullbacks below the previous close separate reactive chasing from planned entries. Red bars expose weak structure before capital gets trapped.',
-    howToUse: 'Respect invalidation levels below the baseline and log why you passed or entered.',
+    title: 'Protect your downside when prices dip.',
+    body: 'Sudden midday drops catch unprepared traders off guard. A pre-planned stop floor limits small mistakes before they grow.',
+    howToUse: 'Set an NSE price alert and exit calmly if your safety line breaks.',
     progress: 0.66,
   },
   {
     id: 'close',
-    pill: '04 · Session Close',
-    kicker: '04 · CLOSING SETTLEMENT · 15:30 IST',
-    title: 'Lock the day’s P&L, notes, and setup scorecard.',
-    body: 'As the final settlement ticks print, close out open intraday legs, export clean trade records, and let Gemini audit your risk-to-reward execution.',
-    howToUse: 'Review closed trades daily inside the journal so winning setups stay repeatable.',
+    pill: '04 · Review',
+    kicker: '04 · DAY END · 15:30 IST',
+    title: 'Save every trade, track win rate, and learn.',
+    body: 'When the market closes, log your final exit price, see your net profit or loss automatically, and back up your journal in one click.',
+    howToUse: 'Review closed trades weekly so you repeat winning habits and drop losing ones.',
     progress: 0.96,
   },
 ];
@@ -50,27 +50,27 @@ const HERO_TICKERS = ['NIFTY 50', 'RELIANCE', 'TCS', 'INFY', 'HDFCBANK'];
 
 const DRIFT_ITEMS = [
   {
-    title: 'Unstructured screenshots',
-    subtitle: 'Chart captures scattered across folders with zero entry or stop metadata.',
+    title: 'Scattered screenshots',
+    subtitle: 'Saved charts across folders with no record of why you bought or sold.',
     tag: 'BEFORE',
   },
   {
-    title: 'Untracked intraday impulses',
-    subtitle: 'Midday revenge entries without stop-loss sizing or setup tags.',
-    tag: 'NOISE',
+    title: 'Impulse entries',
+    subtitle: 'Chasing sudden stock spikes without setting a maximum loss first.',
+    tag: 'RISK',
   },
   {
-    title: 'Disconnected broker exports',
-    subtitle: 'Raw contract notes missing context on why a trade was taken.',
-    tag: 'FRAGMENTED',
+    title: 'Forgotten lessons',
+    subtitle: 'No simple ledger to compare which strategies actually work for you.',
+    tag: 'GAP',
   },
 ];
 
 const TIMELINE_MILESTONES = [
-  { threshold: 0.15, step: '09:15', label: 'Opening Range', desc: 'Anchor prev close & opening bias.' },
-  { threshold: 0.4, step: '11:00', label: 'Risk & Sizing', desc: 'Log entry, stop, and setup tag.' },
-  { threshold: 0.68, step: '13:30', label: 'Midday Discipline', desc: 'Guard alerts & invalidation zones.' },
-  { threshold: 0.88, step: '15:30', label: 'EOD AI Review', desc: 'Structured close audit & export.' },
+  { threshold: 0.15, step: '09:15', label: 'Check Baseline', desc: 'Compare opening price to yesterday’s close.' },
+  { threshold: 0.4, step: '11:00', label: 'Plan Your Cap', desc: 'Log entry, safety stop, and reason.' },
+  { threshold: 0.68, step: '13:30', label: 'Watch Alerts', desc: 'Get notified at key NSE price levels.' },
+  { threshold: 0.88, step: '15:30', label: 'Review & Backup', desc: 'Track P&L, AI check, and CSV/JSON save.' },
 ];
 
 export default function ScrollStoryShowcase({
@@ -80,6 +80,7 @@ export default function ScrollStoryShowcase({
   intradayLoading,
   reducedMotion,
   onOpenAuth,
+  onQuickDemo,
   onOpenLegal,
   isAuthenticated,
   onEnterWorkspace,
@@ -191,18 +192,25 @@ export default function ScrollStoryShowcase({
   };
 
   const forwardLightPointer = (event) => {
-    const host = lightBandRef.current?.querySelector('.ribbon-field');
-    if (!host || event.target === host) return;
-    host.dispatchEvent(
-      new PointerEvent('pointermove', {
-        clientX: event.clientX,
-        clientY: event.clientY,
-        bubbles: false,
-      })
+    const iframe = lightBandRef.current?.querySelector('iframe[title="Flow Field"]');
+    const frameWindow = iframe?.contentWindow;
+    if (!iframe || !frameWindow) return;
+    const rect = iframe.getBoundingClientRect();
+    frameWindow.postMessage(
+      {
+        type: 'threeui-pointer',
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+        active: true,
+      },
+      '*'
     );
   };
 
-  const resetLightPointer = () => {};
+  const resetLightPointer = () => {
+    const iframe = lightBandRef.current?.querySelector('iframe[title="Flow Field"]');
+    iframe?.contentWindow?.postMessage({ type: 'threeui-pointer', x: -9999, y: -9999, active: false }, '*');
+  };
 
   return (
     <div>
@@ -258,14 +266,17 @@ export default function ScrollStoryShowcase({
             </div>
           </div>
 
-          <h1 className="max-w-4xl bg-gradient-to-b from-white to-white/75 bg-clip-text text-transparent text-[clamp(2.4rem,5.2vw,4.25rem)] leading-[1.04] font-semibold tracking-[-0.045em]">
-            Every intraday swing, anchored in discipline.
+          <p className="text-[11px] font-medium text-[#8e8e93] mb-3">
+            Educational NSE Trade Journal &amp; AI Risk Coach — Not a Broker
+          </p>
+          <h1 className="max-w-4xl bg-gradient-to-b from-white to-white/75 bg-clip-text text-transparent text-[clamp(2.35rem,4.9vw,4rem)] leading-[1.06] font-semibold tracking-[-0.04em]">
+            Learn Indian stocks with discipline, not guesswork.
           </h1>
-          <p className="mt-5 max-w-xl text-base sm:text-lg leading-relaxed text-[#a1a1a6]">
-            Scrub through the real NSE trading day from opening bell to settlement, then log, alert, and audit every setup inside your minimalist equities journal.
+          <p className="mt-4 max-w-2xl text-base sm:text-lg leading-relaxed text-[#a1a1a6]">
+            Log paper or real NSE trades in seconds, cap your downside before entering, and test decisions with Gemini &amp; NVIDIA AI.
           </p>
 
-          {/* Hero Instrument Ticker Switcher */}
+          {/* Live NSE Preview Switcher */}
           <div className="mt-7 flex flex-wrap items-center gap-2" role="group" aria-label="Select hero instrument">
             {HERO_TICKERS.map((ticker) => {
               const active = selectedSymbol === ticker;
@@ -287,37 +298,40 @@ export default function ScrollStoryShowcase({
             })}
           </div>
 
-          {/* 3-Button CTA Row */}
+          {/* Focused 1 Primary CTA + 1 Quiet Secondary Action */}
           <div className="mt-8 flex flex-wrap items-center gap-3.5">
             {isAuthenticated ? (
               <Button variant="light" size="lg" onClick={onEnterWorkspace}>
                 Open journal workspace
+                <ArrowRight className="w-4 h-4" />
               </Button>
             ) : (
-              <Button variant="light" size="lg" onClick={() => onOpenAuth('signin')}>
-                Open journal workspace
+              <Button
+                variant="light"
+                size="lg"
+                onClick={() => (onQuickDemo ? onQuickDemo() : onOpenAuth('signin'))}
+              >
+                Try live demo workspace
+                <ArrowRight className="w-4 h-4" />
               </Button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                document.getElementById('workspace-gate')?.scrollIntoView({
-                  behavior: reducedMotion ? 'auto' : 'smooth',
-                });
-              }}
-              className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#bfdbfe] bg-[#0071e3]/24 border border-[#93c5fd]/45 shadow-[inset_0_1.5px_0_rgba(255,255,255,0.35),0_10px_26px_rgba(0,113,227,0.32)] hover:bg-[#0071e3]/40 hover:border-[#bfdbfe]/80 hover:text-white hover:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.55),0_16px_34px_rgba(0,113,227,0.48)] cursor-pointer"
-            >
-              Start with instant demo
-              <ArrowRight className="w-4 h-4" />
-            </button>
             <button
               type="button"
               onClick={() => handleSelectBeat(0)}
               className="glass-btn h-11 px-5 rounded-full inline-flex items-center gap-2 text-sm font-medium whitespace-nowrap shrink-0 text-[#e5e7eb] bg-white/[0.10] border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_22px_rgba(0,0,0,0.28)] hover:bg-white/[0.18] hover:border-[#93c5fd]/45 hover:text-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_14px_30px_rgba(0,113,227,0.26)] cursor-pointer"
             >
-              Walk the 09:15–15:30 session
+              See how it works
               <ArrowDown className="w-4 h-4" />
             </button>
+          </div>
+
+          {/* 3-Item Plain-Language Value Strip */}
+          <div className="mt-8 pt-5 border-t border-white/[0.08] flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[#a1a1a6]">
+            <span>1. Track trades &amp; automatic P&amp;L</span>
+            <span aria-hidden="true" className="text-white/25">·</span>
+            <span>2. Watch NSE price alerts</span>
+            <span aria-hidden="true" className="text-white/25">·</span>
+            <span>3. Stress-test stocks with multi-AI debate</span>
           </div>
           </div>
         </div>
@@ -417,7 +431,7 @@ export default function ScrollStoryShowcase({
         </div>
       </section>
 
-      {/* LIGHT SHOWCASE BAND: WHITE & CHARCOAL RIBBON FIELD BACKDROP */}
+      {/* LIGHT SHOWCASE BAND: MONOCHROME INK FLOW FIELD BACKDROP */}
       <div
         ref={lightBandRef}
         onPointerMove={forwardLightPointer}
@@ -427,15 +441,17 @@ export default function ScrollStoryShowcase({
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
           <div className="sticky top-0 h-screen w-full">
             <div className="shader-frame">
-              <PredictiveArcCanvas
-                variant="ribbon-field"
-                speed={reducedMotion ? 0.12 : 1.00}
-                pointerAmount={1.00}
-                smoothing={0.035}
+              <PortalFieldCollection
+                variant="flow-field"
+                mode="light"
+                speed={reducedMotion ? 0.15 : 1.00}
+                size={1.00}
+                length={1.00}
+                density={1.00}
+                opacity={1.00}
                 hue={0}
                 saturation={1.00}
                 brightness={1.00}
-                opacity={1.00}
               />
             </div>
           </div>
@@ -448,26 +464,26 @@ export default function ScrollStoryShowcase({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
             <div className="lg:col-span-5">
               <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-3">
-                From scatter to clarity
+                Why Keep a Trade Journal
               </p>
               <h2 className="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-[#1d1d1f] leading-[1.1]">
-                Turn raw intraday chaos into a repeatable playbook.
+                Turn guesswork into a clear, simple habit.
               </h2>
-              <p className="mt-4 text-base leading-relaxed text-[#52525b]">
-                As the market swings from 09:15 to 15:30, loose screenshots and gut calls drift into a structured risk ledger—pairing every entry with verified NSE levels and post-session review.
+              <p className="mt-4 text-base leading-relaxed text-[#6e6e73]">
+                Instead of scattered notes and gut feelings, every trade logs your entry price, safety stop, profit or loss, and timestamp in one searchable ledger.
               </p>
               <div className="mt-7 flex items-center gap-4">
                 <Button
                   variant="primary"
-                  onClick={() => (isAuthenticated ? onEnterWorkspace() : onOpenAuth('signup'))}
+                  onClick={() => (isAuthenticated ? onEnterWorkspace() : onQuickDemo ? onQuickDemo() : onOpenAuth('signup'))}
                 >
-                  Create your trade log
+                  Open demo trade journal
                 </Button>
               </div>
             </div>
 
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-8 items-start">
-              <div className="sm:col-span-6 flex flex-col gap-5">
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
+              <div className="sm:col-span-6 flex flex-col gap-3.5">
                 {DRIFT_ITEMS.map((item, idx) => {
                   const spread = reducedMotion ? 0 : (1 - driftProgress) * (idx === 0 ? -18 : idx === 1 ? 22 : -14);
                   const opacity = reducedMotion ? 1 : 0.45 + driftProgress * 0.55;
@@ -478,52 +494,51 @@ export default function ScrollStoryShowcase({
                         transform: `translate3d(${spread}px, ${reducedMotion ? 0 : (1 - driftProgress) * (idx - 1) * 10}px, 0)`,
                         opacity,
                       }}
-                      className="border-t border-black/[0.08] pt-3.5 transition-transform duration-300"
+                      className="rounded-2xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-5 shadow-[0_2px_14px_rgba(0,0,0,0.04)] transition-transform duration-300"
                     >
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="text-[11px] font-semibold tracking-wide text-[#6e6e73] uppercase">
+                      <div className="mb-1.5">
+                        <span className="text-[11px] font-semibold tracking-wide text-[#86868b] uppercase">
                           {item.tag}
                         </span>
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#d97706]" />
                       </div>
                       <h3 className="text-sm font-semibold text-[#1d1d1f]">{item.title}</h3>
-                      <p className="mt-1 text-xs leading-relaxed text-[#52525b]">{item.subtitle}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-[#6e6e73]">{item.subtitle}</p>
                     </div>
                   );
                 })}
               </div>
 
-              <div className="sm:col-span-6 sm:border-l sm:border-black/[0.08] sm:pl-7 border-t sm:border-t-0 border-black/[0.08] pt-5 sm:pt-0 flex flex-col justify-between">
+              <div className="sm:col-span-6 rounded-3xl bg-[#0a0a0d] text-white p-7 flex flex-col justify-between shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
                 <div>
-                  <span className="text-[11px] font-semibold tracking-wider text-[#0071e3] uppercase">
-                    Structured Journal
+                  <span className="text-[11px] font-semibold tracking-wider text-[#2997ff] uppercase">
+                    Organized Ledger
                   </span>
-                  <h3 className="mt-2 text-xl font-semibold tracking-[-0.02em] text-[#1d1d1f]">
-                    Verified NSE Execution Summary
+                  <h3 className="mt-2 text-xl font-semibold tracking-[-0.02em]">
+                    Clear NSE Trade Record
                   </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-[#52525b]">
-                    Every trade row holds symbol, direction, stop loss, realized P&L, and AI audit in one clean register.
+                  <p className="mt-2 text-xs leading-relaxed text-[#a1a1a6]">
+                    Every entry stores symbol, direction, safety stop, realized P&amp;L, and exact save time—ready to edit or export anytime.
                   </p>
                 </div>
 
-                <div className="mt-6 space-y-3 border-t border-black/[0.08] pt-4 tabular-nums">
+                <div className="mt-6 space-y-3 border-t border-white/10 pt-5 tabular-nums">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#52525b]">Tracked Symbol</span>
-                    <span className="font-semibold text-[#1d1d1f]">{selectedSymbol}</span>
+                    <span className="text-[#8e8e93]">Tracked Symbol</span>
+                    <span className="font-semibold text-white">{selectedSymbol}</span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#52525b]">Session Span</span>
-                    <span className="font-medium text-[#1d1d1f]">09:15 – 15:30 IST</span>
+                    <span className="text-[#8e8e93]">Market Hours</span>
+                    <span className="font-medium text-white">09:15 – 15:30 IST</span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#52525b]">Day Change</span>
-                    <span className={cn('font-semibold', isUp ? 'text-[#15803d]' : 'text-[#b91c1c]')}>
+                    <span className="text-[#8e8e93]">Day Change</span>
+                    <span className={cn('font-semibold', isUp ? 'text-[#30d158]' : 'text-[#ff453a]')}>
                       {formatSignedPct(pctChange)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#52525b]">Risk Rule</span>
-                    <span className="font-medium text-[#0071e3]">Max 1.5% / setup</span>
+                    <span className="text-[#8e8e93]">Safety Guard</span>
+                    <span className="font-medium text-[#2997ff]">Stop floor logged upfront</span>
                   </div>
                 </div>
               </div>
@@ -532,10 +547,10 @@ export default function ScrollStoryShowcase({
         </div>
       </section>
 
-      {/* SECTION 3: SCROLL-FILLING CONTINUOUS TIMELINE */}
+      {/* SECTION 3: SCROLL-FILLING CONTINUOUS TIMELINE CARD */}
       <section id="timeline" ref={timelineRef} className="bg-transparent pb-20 sm:pb-24">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="border-t border-black/[0.08] pt-12">
+          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)]">
             <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
               <div>
                 <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase mb-2">
@@ -546,14 +561,14 @@ export default function ScrollStoryShowcase({
                 </h2>
               </div>
               <div className="text-right tabular-nums">
-                <span className="text-xs text-[#6e6e73] block">Session completion</span>
+                <span className="text-xs text-[#86868b] block">Session completion</span>
                 <span className="text-2xl font-semibold tracking-[-0.03em] text-[#1d1d1f]">
                   {Math.round(timelineProgress * 100)}%
                 </span>
               </div>
             </div>
 
-            <div className="h-2 w-full rounded-full bg-black/[0.08] overflow-hidden mb-8">
+            <div className="h-2 w-full rounded-full bg-[#f5f5f7] overflow-hidden mb-8">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-[#0071e3] via-[#2997ff] to-[#ff9f0a] transition-[width] duration-200"
                 style={{ width: `${Math.round(timelineProgress * 100)}%` }}
@@ -573,7 +588,7 @@ export default function ScrollStoryShowcase({
                   >
                     <p className="text-xs font-semibold text-[#0071e3] tabular-nums">{m.step} IST</p>
                     <h3 className="mt-1.5 text-base font-semibold text-[#1d1d1f]">{m.label}</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-[#52525b]">{m.desc}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-[#6e6e73]">{m.desc}</p>
                   </div>
                 );
               })}
@@ -585,23 +600,23 @@ export default function ScrollStoryShowcase({
       {/* SECTION 4: AI ANALYZER GLASS PORTAL */}
       <section id="ai-portal" className="bg-transparent pb-16 sm:pb-20">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="border-t border-black/[0.08] pt-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-10 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-5 space-y-3.5">
               <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
-                Gemini AI Research & Debate
+                AI Stock &amp; Trade Check
               </p>
               <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] leading-tight">
-                Launch the AI Analyzer with a single pulse.
+                Test any NSE stock idea before risking capital.
               </h2>
-              <p className="text-sm leading-relaxed text-[#52525b]">
-                Activate the interactive glass AI trigger to play the particle burst and step straight into Bull vs Bear trade audits, live NSE comparison, and 6-analyst research synthesis.
+              <p className="text-sm leading-relaxed text-[#6e6e73]">
+                Tap the glass AI orb to launch our Gemini &amp; NVIDIA research debate—pairing live exchange prices with plain-English takeaways and risk caps.
               </p>
-              <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-[#52525b]">
+              <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-[#6e6e73]">
                 <span className="font-medium text-[#1d1d1f]">
-                  {launchingAnalyzer ? 'Burst triggered · Opening AI Analyzer…' : 'Click the glass AI orb to launch'}
+                  {launchingAnalyzer ? 'Opening AI Analyzer…' : 'Click the glass AI orb to launch'}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>NSE MCP Grounded</span>
+                <span>Live NSE Prices</span>
               </div>
             </div>
 
@@ -619,14 +634,16 @@ export default function ScrollStoryShowcase({
       {/* SECTION 5: PRIVACY & CONTROL STRIP */}
       <section id="privacy" className="bg-transparent pb-16 sm:pb-20">
         <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-          <div className="border-t border-black/[0.08] pt-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+          <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-7 sm:p-9 shadow-[0_2px_16px_rgba(0,0,0,0.04)] flex flex-col md:flex-row md:items-center md:justify-between gap-6">
             <div className="flex items-start gap-4">
-              <Lock className="w-5 h-5 shrink-0 text-[#1d1d1f] mt-1" />
+              <div className="h-11 w-11 rounded-2xl bg-[#f5f5f7] flex items-center justify-center shrink-0 text-[#1d1d1f]">
+                <Lock className="w-5 h-5" />
+              </div>
               <div>
                 <h3 className="text-base font-semibold tracking-[-0.02em] text-[#1d1d1f]">
                   Private trade ledger, zero ad tracking.
                 </h3>
-                <p className="mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-[#52525b]">
+                <p className="mt-1 max-w-xl text-xs sm:text-sm leading-relaxed text-[#6e6e73]">
                   Your intraday trades, price alerts, and Gemini audit prompts stay isolated in your local session database with instant CSV & JSON export anytime.
                 </p>
               </div>

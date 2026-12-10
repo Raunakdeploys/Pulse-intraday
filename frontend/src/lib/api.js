@@ -34,7 +34,10 @@ async function request(url, options = {}) {
     throw new Error(`Unexpected response (${res.status})`);
   }
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const error = new Error(data.error || `Request failed (${res.status})`);
+    error.status = res.status;
+    error.code = data.code;
+    throw error;
   }
   return data;
 }
@@ -56,6 +59,10 @@ export const pulseApi = {
   getTrades: () => request('/api/trades'),
   createTrade: (payload) =>
     request('/api/trades', { method: 'POST', body: JSON.stringify(payload) }),
+  importTrades: (trades) =>
+    request('/api/trades/import', { method: 'POST', body: JSON.stringify({ trades }) }),
+  syncTrades: (payload) =>
+    request('/api/trades/sync', { method: 'POST', body: JSON.stringify(payload) }),
   updateTrade: (id, payload) =>
     request(`/api/trades/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteTrade: (id) =>

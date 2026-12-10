@@ -80,20 +80,20 @@ const AGENT_LABELS = {
 };
 
 const STANCE_STYLE = {
-  bullish: 'text-[#16a34a]',
-  bearish: 'text-[#dc2626]',
-  neutral: 'text-[#1d1d1f]',
-  mixed: 'text-[#0071e3]',
-  insufficient_evidence: 'text-[#d97706]',
+  bullish: 'bg-[#16a34a]/10 text-[#16a34a]',
+  bearish: 'bg-[#dc2626]/10 text-[#dc2626]',
+  neutral: 'bg-[#e8e8ed] text-[#1d1d1f]',
+  mixed: 'bg-[#0071e3]/10 text-[#0071e3]',
+  insufficient_evidence: 'bg-[#d97706]/12 text-[#d97706]',
 };
 
 const TRUST_BADGE = {
-  verified_exchange: 'border-[#16a34a]/30 text-[#16a34a]',
-  cited_news: 'border-[#0071e3]/30 text-[#0071e3]',
-  synthetic_fixture: 'border-black/15 text-[#6e6e73]',
-  external_unvetted: 'border-[#d97706]/35 text-[#d97706]',
-  unverified_rumour: 'border-[#dc2626]/35 text-[#dc2626]',
-  quarantined_injection: 'border-[#dc2626] text-[#dc2626] font-bold',
+  verified_exchange: 'bg-[#16a34a]/10 text-[#16a34a]',
+  cited_news: 'bg-[#0071e3]/10 text-[#0071e3]',
+  synthetic_fixture: 'bg-[#e8e8ed] text-[#6e6e73]',
+  external_unvetted: 'bg-[#d97706]/12 text-[#d97706]',
+  unverified_rumour: 'bg-[#dc2626]/12 text-[#dc2626]',
+  quarantined_injection: 'bg-[#dc2626] text-white',
 };
 
 export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
@@ -513,11 +513,25 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   const analystReports =
     debatePayload?.analystReports?.length > 0
       ? debatePayload.analystReports
-      : (debatePayload?.reports || []).filter((r) => !['bull_researcher', 'bear_researcher'].includes(r.agent_name));
+      : (debatePayload?.reports || []).filter(
+          (r) =>
+            !['bull_researcher', 'bear_researcher', 'nvidia_debate_challenger', 'nvidia_reasoning_advisor'].includes(
+              r.agent_name
+            )
+        );
   const bullReport =
     debatePayload?.bullReport || (debatePayload?.reports || []).find((r) => r.agent_name === 'bull_researcher');
   const bearReport =
     debatePayload?.bearReport || (debatePayload?.reports || []).find((r) => r.agent_name === 'bear_researcher');
+  const nvidiaDebateReport =
+    debatePayload?.nvidiaDebateReport ||
+    (debatePayload?.reports || []).find((r) => r.agent_name === 'nvidia_debate_challenger') ||
+    null;
+  const nvidiaReasoningReport =
+    debatePayload?.nvidiaReasoningReport ||
+    (debatePayload?.reports || []).find((r) => r.agent_name === 'nvidia_reasoning_advisor') ||
+    null;
+  const nvidiaConfigured = Boolean(debatePayload?.nvidiaConfigured);
   const debateRecord = debatePayload?.debate;
   const partialFailures = runDetail?.partialFailures || debatePayload?.partialFailures || [];
   const qualityGate =
@@ -723,8 +737,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         )
       }
     >
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-0 md:divide-x md:divide-black/[0.08] tabular-nums">
-        <div className="md:pr-6 space-y-1">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
+        <div className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4 space-y-1">
           <span className="text-[11px] font-medium text-[#6e6e73] block">Current Price & Daily Move</span>
           <div className="flex items-baseline gap-2.5">
             <span className="text-2xl font-semibold text-[#1d1d1f]">{formatInr(quote?.lastPrice)}</span>
@@ -737,7 +751,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           <p className="text-[11px] text-[#6e6e73]">Verified via {quote?.source || '—'}</p>
         </div>
 
-        <div className="md:px-6 space-y-1">
+        <div className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4 space-y-1">
           <GlossaryTerm
             term="Benchmark outperformance"
             label="4-Week Chance to Beat NIFTY 50"
@@ -749,7 +763,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
               {probPct !== null ? `${probPct}%` : 'Pending Run'}
             </span>
             {forecast?.judge_reasoning?.stance && (
-              <span className={cn('text-[11px] font-bold uppercase tracking-wide', STANCE_STYLE[forecast.judge_reasoning.stance] || 'text-[#1d1d1f]')}>
+              <span className={cn('px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase', STANCE_STYLE[forecast.judge_reasoning.stance] || 'bg-[#f5f5f7]')}>
                 {forecast.judge_reasoning.stance}
               </span>
             )}
@@ -759,7 +773,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           </p>
         </div>
 
-        <div className="md:pl-6 space-y-1">
+        <div className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4 space-y-1">
           <span className="text-[11px] font-medium text-[#6e6e73] block">Paper Portfolio Posture</span>
           <span
             className={cn(
@@ -912,38 +926,21 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           <DebateInfographic
             bullReport={bullReport}
             bearReport={bearReport}
+            nvidiaDebateReport={nvidiaDebateReport}
+            nvidiaReasoningReport={nvidiaReasoningReport}
+            nvidiaConfigured={nvidiaConfigured}
             debateRecord={debateRecord}
             forecast={forecast}
             analystReports={analystReports}
             evidenceById={evidenceById}
             onSelectEvidence={setSelectedEvidence}
           />
-          {analystReports.length > 0 && (
-            <div className="pt-5 border-t border-black/[0.08] space-y-3">
-              <h3 className="text-sm font-bold text-[#1d1d1f]">Specialist Analyst Breakdown ({analystReports.length})</h3>
-              <div className="divide-y divide-black/[0.06]">
-                {analystReports.map((rep) => (
-                  <div key={rep.id || rep.agent_name} className="py-3.5 first:pt-0 last:pb-0 space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#1d1d1f]">
-                        {AGENT_LABELS[rep.agent_name] || rep.agent_name}
-                      </span>
-                      <span className={cn('font-bold uppercase tracking-wide', STANCE_STYLE[rep.stance] || 'text-[#6e6e73]')}>
-                        {String(rep.stance || 'neutral').replace(/_/g, ' ')}
-                        {typeof rep.confidence === 'number' ? ` · ${Math.round(rep.confidence * 100)}%` : ''}
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-[#424245] leading-relaxed">{rep.summary}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {renderAnalystCards()}
         </>
       ) : (
-        <div className="py-6 border-y border-black/[0.08] text-center space-y-2 text-xs text-[#6e6e73]">
+        <div className="rounded-2xl bg-[#f5f5f7] p-6 text-center space-y-2 text-xs text-[#6e6e73]">
           <p className="font-semibold text-[#1d1d1f]">No Multi-Agent Debate Run Yet for {symbol}</p>
-          <p>Click <strong>Analyze {symbol} Now</strong> above to launch the 2-round Bull vs Bear debate and inspect Judge accept/reject reasoning.</p>
+          <p>Click <strong>Analyze {symbol} Now</strong> in the stock card above to launch the 2-round Bull vs Bear debate and inspect Judge accept/reject reasoning.</p>
         </div>
       )}
     </ReportSection>
@@ -962,9 +959,9 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       }
     >
       {forecast ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-xs sm:text-sm">
-            <div className="pt-3 border-t-2 border-[#16a34a]/45 space-y-2">
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs sm:text-sm">
+            <div className="rounded-2xl border border-[#16a34a]/20 bg-[#f0fdf4]/60 p-5 space-y-2">
               <div className="flex items-center justify-between">
                 <strong className="text-[#16a34a]">Accepted Grounded Arguments</strong>
                 <EpistemicBadge label="VERIFIED" />
@@ -978,7 +975,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
               )}
             </div>
 
-            <div className="pt-3 border-t-2 border-[#dc2626]/45 space-y-2">
+            <div className="rounded-2xl border border-[#dc2626]/20 bg-[#fef2f2]/60 p-5 space-y-2">
               <div className="flex items-center justify-between">
                 <strong className="text-[#dc2626]">Rejected / Filtered Arguments</strong>
                 <EpistemicBadge label="UNVERIFIED" />
@@ -994,7 +991,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           </div>
 
           {(decisionCard?.actionSummary?.unresolvedDisagreements || forecast?.judge_reasoning?.unresolved_disagreements || []).length > 0 && (
-            <div className="pt-4 border-t border-[#d97706]/35 space-y-2 text-xs sm:text-sm">
+            <div className="rounded-2xl border border-[#d97706]/25 bg-[#fffbeb]/70 p-5 space-y-2 text-xs sm:text-sm">
               <div className="flex items-center justify-between">
                 <strong className="text-[#92400e]">Preserved Unresolved Disagreements</strong>
                 <EpistemicBadge label="CONTESTED" />
@@ -1029,7 +1026,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       />
 
       {forecast?.assumptions?.length > 0 && (
-        <div className="pt-4 border-t border-black/[0.08] space-y-2 text-xs">
+        <div className="rounded-2xl border border-black/[0.06] bg-white p-4 space-y-2 text-xs">
           <span className="font-semibold text-[#1d1d1f] block">Key Forecast Assumptions</span>
           <ul className="space-y-1 text-[#6e6e73]">
             {forecast.assumptions.map((a, idx) => (
@@ -1051,9 +1048,9 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
     >
       <PortfolioRiskInfographic riskData={riskData} analytics={analytics} decisionCard={decisionCard} />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-4 border-t border-black/[0.08] text-xs tabular-nums">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs tabular-nums">
         {decisionCard && (
-          <div className="space-y-3">
+          <div className="rounded-2xl border border-black/[0.07] bg-white p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[#1d1d1f]">Trade Guardrails (Indicative Horizon Plan)</span>
               <span className="text-[#6e6e73]">
@@ -1062,8 +1059,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                   : 'Hold / Wait'}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-4 pt-2 border-t border-black/[0.06]">
-              <div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl bg-[#16a34a]/[0.06] p-3">
                 <span className="text-[#16a34a] font-semibold block">Upside Scenario Band</span>
                 <span className="text-sm font-semibold text-[#1d1d1f] mt-0.5 block">
                   {decisionCard.upsideScenario?.indicativeTargetPrice
@@ -1071,7 +1068,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                     : '—'}
                 </span>
               </div>
-              <div className="border-l border-black/[0.08] pl-4">
+              <div className="rounded-xl bg-[#dc2626]/[0.06] p-3">
                 <span className="text-[#dc2626] font-semibold block">Hard Volatility Stop</span>
                 <span className="text-sm font-semibold text-[#1d1d1f] mt-0.5 block">
                   {decisionCard.downsideScenario?.indicativeStopPrice
@@ -1084,15 +1081,15 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         )}
 
         {riskData && (
-          <div className="md:border-l md:border-black/[0.08] md:pl-8 space-y-2.5">
+          <div className="rounded-2xl border border-black/[0.07] bg-white p-4 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[#1d1d1f]">Current Paper Positions ({(riskData.positions || []).length})</span>
               <span className="text-[#6e6e73]">Cash: {formatInr(riskData.cash)}</span>
             </div>
             {(riskData.positions || []).length > 0 ? (
-              <div className="divide-y divide-black/[0.06]">
+              <div className="space-y-1.5">
                 {riskData.positions.map((pos) => (
-                  <div key={pos.symbol} className="flex items-center justify-between py-2">
+                  <div key={pos.symbol} className="flex items-center justify-between rounded-xl bg-[#f5f5f7] px-3 py-2">
                     <span>
                       <strong className="text-[#1d1d1f]">{pos.symbol}</strong> · {pos.quantity} qty ({(pos.weight * 100).toFixed(1)}%)
                     </span>
@@ -1125,7 +1122,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       />
 
       {evidence.length > 0 && (
-        <div className="pt-4 border-t border-black/[0.08] space-y-2.5">
+        <div className="rounded-2xl border border-black/[0.06] bg-white p-4 space-y-2.5">
           <p className="text-xs font-semibold text-[#1d1d1f]">
             Original Source Vault ({evidence.length} frozen records — click any item to inspect provenance & SHA-256 hash)
           </p>
@@ -1136,8 +1133,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                 type="button"
                 onClick={() => setSelectedEvidence(ev)}
                 className={cn(
-                  'px-3 py-1 rounded-lg border bg-white/80 text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-85',
-                  TRUST_BADGE[ev.trust_status] || 'border-black/15 text-[#1d1d1f]'
+                  'px-3 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-85',
+                  TRUST_BADGE[ev.trust_status] || 'bg-[#f5f5f7] text-[#1d1d1f]'
                 )}
               >
                 {ev.trust_status === 'quarantined_injection' ? (
@@ -1152,7 +1149,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         </div>
       )}
 
-      <details className="pt-4 border-t border-black/[0.08] group">
+      {/* Collapsible Judge Testing Lab (keeps main screen clean for everyday users) */}
+      <details className="rounded-2xl border border-black/[0.07] bg-[#fafafa] p-4 group">
         <summary className="flex items-center justify-between gap-2 cursor-pointer list-none text-xs font-semibold text-[#1d1d1f]">
           <span className="flex items-center gap-2">
             <FlaskConical className="w-4 h-4 text-[#0071e3]" />
@@ -1161,8 +1159,8 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
           <ChevronDown className="w-4 h-4 text-[#6e6e73] transition-transform group-open:rotate-180" />
         </summary>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start pt-5 mt-4 border-t border-black/[0.06]">
-          <form onSubmit={handleAddFeedAndRun} className="lg:col-span-5 lg:pr-6 lg:border-r lg:border-black/[0.08] space-y-3.5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start pt-4 mt-4 border-t border-black/[0.06]">
+          <form onSubmit={handleAddFeedAndRun} className="lg:col-span-5 rounded-2xl border border-black/[0.06] bg-white p-5 space-y-3.5">
             <div className="flex items-center gap-2">
               <FileSearch className="w-4 h-4 text-[#0071e3]" />
               <h3 className="text-sm font-semibold text-[#1d1d1f]">Live Judge Feed Injection ({symbol})</h3>
@@ -1206,7 +1204,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
             )}
           </form>
 
-          <div className="lg:col-span-7 space-y-4">
+          <div className="lg:col-span-7 rounded-2xl border border-black/[0.06] bg-white p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FlaskConical className="w-4 h-4 text-[#0071e3]" />
@@ -1215,14 +1213,14 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
               <span className="text-[11px] text-[#86868b]">Real · Fake · Poisoned Document</span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {(shocksData.scenarios || []).map((sc) => (
-                <div key={sc.id} className="pt-3 border-t border-black/[0.08] flex flex-col justify-between gap-3">
+                <div key={sc.id} className="rounded-xl bg-[#fafafa] border border-black/[0.07] p-3.5 flex flex-col justify-between gap-3">
                   <div>
                     <span
                       className={cn(
-                        'inline-block text-[10px] font-bold uppercase tracking-wide mb-1',
-                        sc.isSynthetic ? 'text-[#d97706]' : 'text-[#16a34a]'
+                        'inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold mb-1.5',
+                        sc.isSynthetic ? 'bg-[#d97706]/12 text-[#d97706]' : 'bg-[#16a34a]/10 text-[#16a34a]'
                       )}
                     >
                       {sc.isSynthetic ? 'SYNTHETIC TEST FIXTURE' : 'REAL CITED EVENT'}
@@ -1245,7 +1243,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
             </div>
 
             {lastShockDelta && (
-              <div className="pt-3 border-t border-black/[0.08] text-xs space-y-1 tabular-nums">
+              <div className="rounded-xl bg-[#fafafa] border border-black/[0.07] p-3.5 text-xs space-y-1 tabular-nums">
                 <div className="flex items-center justify-between">
                   <strong className="text-[#1d1d1f]">Shock Result: {lastShockDelta.scenario.label}</strong>
                   <span className="font-semibold text-[#0071e3]">
@@ -1332,8 +1330,9 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
   );
 
   return (
-    <div className="space-y-6">
-      <div className="pb-4 border-b border-black/[0.08] space-y-2.5">
+    <div className="space-y-5">
+      {/* TOP BAR: CLEAN WATCHLIST + SEARCH + GLOSSARY */}
+      <div className="rounded-2xl bg-white px-4 py-3 border border-black/[0.06] space-y-2.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
             {QUICK_SYMBOLS.map((sym) => (
@@ -1345,7 +1344,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
                   'h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer tabular-nums transition-colors border',
                   symbol === sym
                     ? 'bg-[#1d1d1f] text-white border-[#1d1d1f] font-semibold'
-                    : 'bg-white/80 text-[#52525b] border-black/[0.1] hover:border-black/25 hover:text-[#1d1d1f]'
+                    : 'bg-[#f5f5f7] text-[#52525b] border-transparent hover:bg-[#e8e8ed] hover:text-[#1d1d1f]'
                 )}
               >
                 {sym}
@@ -1377,20 +1376,21 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         </div>
 
         {overview?.resolutionNote && (
-          <p className="pt-1 text-xs text-[#0071e3] font-medium">
+          <div className="rounded-xl bg-[#0071e3]/8 px-3.5 py-2 text-xs text-[#0071e3] font-medium">
             {overview.resolutionNote}
-          </p>
+          </div>
         )}
       </div>
 
+      {/* LIVE 11-STAGE PROGRESS BAR (ONLY WHILE RUNNING OR FAILED) */}
       {(isRunning || runStatus?.status === 'failed') && (
-        <div className="pb-4 border-b border-black/[0.08] space-y-2.5">
+        <div className="rounded-2xl bg-white border border-black/[0.06] p-4 space-y-2.5">
           <div className="flex items-center justify-between text-xs gap-3">
             <span className="font-semibold text-[#1d1d1f] flex items-center gap-2">
               {runStatus.status === 'failed' ? (
                 <AlertTriangle className="w-4 h-4 text-[#dc2626] shrink-0" />
               ) : (
-                <Sparkles className="w-4 h-4 text-[#0071e3] shrink-0" />
+                <Sparkles className="w-4 h-4 text-[#0071e3] animate-pulse shrink-0" />
               )}
               <span className="truncate">{runStatus.message}</span>
             </span>
@@ -1421,7 +1421,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
       )}
 
       {partialFailures.length > 0 && (
-        <div className="py-3 border-y border-[#d97706]/35 text-xs text-[#92400e] flex items-start gap-2.5">
+        <div className="rounded-2xl bg-[#d97706]/10 px-4 py-3 text-xs text-[#92400e] flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#d97706]" />
           <div>
             <strong>Partial Run Disclosure:</strong> {partialFailures.length} non-blocking agent(s) returned errors ({partialFailures.map((f) => f.agent).join(', ')}). Outputs were marked failed honestly—never fabricated.
@@ -1429,6 +1429,7 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         </div>
       )}
 
+      {/* ABOVE THE FOLD: GROWW / SCREENER HERO STOCK TERMINAL */}
       <HeroStockTerminal
         symbol={symbol}
         instrument={overview?.instrument}
@@ -1454,10 +1455,11 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         onInspectMetric={handleInspectMetric}
       />
 
+      {/* SCREENER-STYLE PROGRESSIVE DISCLOSURE TABS */}
       <div
         role="tablist"
         aria-label="Stock research sections"
-        className="py-2.5 border-y border-black/[0.08] flex items-center gap-1.5 overflow-x-auto"
+        className="rounded-2xl bg-white border border-black/[0.06] p-1.5 flex items-center gap-1 overflow-x-auto"
       >
         {SCREENER_TABS.map((tab) => (
           <button
@@ -1467,10 +1469,10 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
             aria-selected={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              'h-9 px-4 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors border',
+              'h-9 px-4 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors',
               activeTab === tab.id
-                ? 'bg-[#1d1d1f] text-white border-[#1d1d1f] font-semibold'
-                : 'bg-white/70 border-black/[0.08] text-[#52525b] hover:text-[#1d1d1f] hover:border-black/20'
+                ? 'bg-[#1d1d1f] text-white font-semibold'
+                : 'text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#f5f5f7]'
             )}
           >
             {tab.label}
@@ -1518,13 +1520,13 @@ export default function ResearchDeskHub({ initialSymbol = 'RELIANCE' }) {
         <div className="space-y-6">
           <nav
             aria-label="Full report reading order"
-            className="py-2.5 border-b border-black/[0.08] flex items-center gap-2 overflow-x-auto"
+            className="rounded-2xl bg-white border border-black/[0.06] px-4 py-2.5 flex items-center gap-1.5 overflow-x-auto"
           >
             {navSections.map((sec) => (
               <a
                 key={sec.id}
                 href={`#${sec.id}`}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#6e6e73] hover:text-[#1d1d1f] hover:underline whitespace-nowrap shrink-0 transition-colors"
+                className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] whitespace-nowrap shrink-0 transition-colors"
               >
                 {sec.label}
               </a>

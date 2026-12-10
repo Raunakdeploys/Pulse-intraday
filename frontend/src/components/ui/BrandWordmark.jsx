@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 
-export function BrandWordmark({ size = 'md', dark = false, className }) {
+export function BrandWordmark({ size = 'md', className }) {
   return (
     <span
       className={cn(
@@ -9,8 +9,8 @@ export function BrandWordmark({ size = 'md', dark = false, className }) {
         className
       )}
     >
-      <span className={cn('brand-wordmark-pulse', dark && '!text-white')}>pulse</span>
-      <span className={cn('brand-wordmark-intraday', dark && '!text-[#2997ff]')}>intraday</span>
+      <span className="brand-wordmark-pulse">pulse</span>
+      <span className="brand-wordmark-intraday">intraday</span>
     </span>
   );
 }

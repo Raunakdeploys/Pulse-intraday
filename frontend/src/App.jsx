@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, LogOut, Menu, Plus, X } from 'lucide-react';
+import { LogOut, Menu, Plus, X } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { AuthCardContent, AuthModal, InlineWorkspaceGate } from '@/components/AuthGatePanel';
-import ProductLandingIntro from '@/components/ProductLandingIntro';
 import ScrollStoryShowcase from '@/components/ScrollStoryShowcase';
 import { ImportReviewModal, LegalModal, LogTradeModal, TradeInspectorDrawer } from '@/components/TradeOverlays';
 import { AiAnalyzerView, AlertsView, JournalView, OverviewView, SettingsView } from '@/components/WorkspaceViews';
 import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { Button } from '@/components/ui/button';
 import { getStoredToken, pulseApi, setStoredToken } from '@/lib/api';
+import {
+  computeSyncPayloadIfNeeded,
+  recordBackupDelete,
+  recordBackupUpsert,
+  saveJournalBackup,
+} from '@/lib/journalBackup';
 import { cn } from '@/lib/utils';
 
 const queryClient = new QueryClient({
@@ -21,13 +26,6 @@ const queryClient = new QueryClient({
     },
   },
 });
-
-const INTRO_LINKS = [
-  { id: 'why-pulse', label: 'Why Pulse' },
-  { id: 'nse-data', label: 'NSE Data' },
-  { id: 'ai-debate', label: 'AI Debate' },
-  { id: 'verdict', label: 'Verdict' },
-];
 
 const SHOWCASE_LINKS = [
   { id: 'story', label: 'Story' },
@@ -75,7 +73,6 @@ function PulseAppShell() {
   const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
 
   const hasToken = Boolean(getStoredToken());
-  const isLandingRoute = location.pathname === '/';
   const isWorkspaceRoute = location.pathname.startsWith('/workspace');
 
   // Session query
@@ -120,19 +117,58 @@ function PulseAppShell() {
   const trades = tradesData?.trades || [];
   const alerts = alertsData?.alerts || [];
 
+  // Reconcile server journal with browser localStorage backup across page refreshes / ephemeral serverless containers
+  useEffect(() => {
+    if (!isAuthenticated || !user?.email || !tradesData?.trades) return;
+    let cancelled = false;
+    const syncPayload = computeSyncPayloadIfNeeded(user.email, tradesData.trades);
+    if (!syncPayload) return;
+
+    pulseApi
+      .syncTrades(syncPayload)
+      .then((res) => {
+        if (cancelled || !Array.isArray(res?.trades)) return;
+        saveJournalBackup(user.email, res.trades, []);
+        qc.setQueryData(['pulse-trades'], { trades: res.trades });
+      })
+      .catch(() => {
+        // Keep current view cleanly if offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, user?.email, tradesData?.trades, qc]);
+
   const createTradeMut = useMutation({
     mutationFn: (payload) => pulseApi.createTrade(payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pulse-trades'] }),
+    onSuccess: (res) => {
+      if (user?.email && res?.trade) {
+        recordBackupUpsert(user.email, res.trade);
+      }
+      qc.invalidateQueries({ queryKey: ['pulse-trades'] });
+    },
   });
 
   const updateTradeMut = useMutation({
     mutationFn: ({ id, payload }) => pulseApi.updateTrade(id, payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pulse-trades'] }),
+    onSuccess: (res) => {
+      if (user?.email && res?.trade) {
+        recordBackupUpsert(user.email, res.trade);
+      }
+      setInspectedTrade((cur) => (cur && res?.trade && cur.id === res.trade.id ? res.trade : cur));
+      qc.invalidateQueries({ queryKey: ['pulse-trades'] });
+    },
   });
 
   const deleteTradeMut = useMutation({
     mutationFn: (id) => pulseApi.deleteTrade(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pulse-trades'] }),
+    onSuccess: (_, id) => {
+      if (user?.email && id) {
+        recordBackupDelete(user.email, id);
+      }
+      setInspectedTrade((cur) => (cur && cur.id === id ? null : cur));
+      qc.invalidateQueries({ queryKey: ['pulse-trades'] });
+    },
   });
 
   const createAlertMut = useMutation({
@@ -199,13 +235,6 @@ function PulseAppShell() {
     if (id === 'workspace') {
       if (isAuthenticated) {
         navigate('/workspace/overview');
-      } else if (location.pathname !== '/home') {
-        navigate('/home');
-        window.setTimeout(() => {
-          document.getElementById('workspace-gate')?.scrollIntoView({
-            behavior: reducedMotion ? 'auto' : 'smooth',
-          });
-        }, 80);
       } else {
         document.getElementById('workspace-gate')?.scrollIntoView({
           behavior: reducedMotion ? 'auto' : 'smooth',
@@ -213,28 +242,14 @@ function PulseAppShell() {
       }
       return;
     }
-    if (location.pathname !== '/home') {
-      navigate('/home');
+    if (location.pathname !== '/') {
+      navigate('/');
       window.setTimeout(() => {
         document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
-      }, 80);
+      }, 60);
     } else {
       document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
     }
-  };
-
-  const handleIntroLink = (id) => {
-    setMobileMenuOpen(false);
-    document.getElementById(id)?.scrollIntoView({
-      behavior: reducedMotion ? 'auto' : 'smooth',
-      block: 'center',
-    });
-  };
-
-  const handleEnterHome = () => {
-    setMobileMenuOpen(false);
-    navigate('/home');
-    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleWorkspaceLink = (path) => {
@@ -243,21 +258,35 @@ function PulseAppShell() {
   };
 
   const handleCreateBatch = async (rows) => {
-    for (const row of rows) {
-      await pulseApi.createTrade(row);
+    const res = await pulseApi.importTrades(rows);
+    if (user?.email && Array.isArray(res?.trades)) {
+      saveJournalBackup(user.email, res.trades, []);
+      qc.setQueryData(['pulse-trades'], { trades: res.trades });
+    } else {
+      await qc.invalidateQueries({ queryKey: ['pulse-trades'] });
     }
-    await qc.invalidateQueries({ queryKey: ['pulse-trades'] });
+    return res;
   };
 
-  const navItems = isWorkspaceRoute ? WORKSPACE_LINKS : isLandingRoute ? INTRO_LINKS : SHOWCASE_LINKS;
+  const handleQuickDemo = async () => {
+    if (isAuthenticated) {
+      navigate('/workspace/overview');
+      return;
+    }
+    try {
+      const res = await pulseApi.demoLogin();
+      setStoredToken(res.token);
+      toast.success('Demo Trader workspace ready.');
+      await handleAuthenticated(res.user);
+    } catch (err) {
+      toast.error(err.message || 'Could not start demo session.');
+    }
+  };
+
+  const navItems = isWorkspaceRoute ? WORKSPACE_LINKS : SHOWCASE_LINKS;
 
   return (
-    <div
-      className={cn(
-        'min-h-screen flex flex-col',
-        isLandingRoute ? 'bg-white text-[#09090b]' : 'bg-[#f5f5f7] text-[#1d1d1f]'
-      )}
-    >
+    <div className="min-h-screen flex flex-col bg-[#f5f5f7] text-[#1d1d1f]">
       {/* TOP STICKY 3-ZONE FROSTED NAVBAR */}
       <header className="sticky top-0 z-40 border-b border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
         <div className="mx-auto max-w-[1280px] h-14 px-6 lg:px-10 flex items-center justify-between gap-4">
@@ -266,12 +295,8 @@ function PulseAppShell() {
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
-              if (isLandingRoute) {
-                window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-              } else {
-                navigate('/home');
-                window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
-              }
+              navigate('/');
+              window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
             }}
             aria-label="pulse intraday home"
             className="group inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
@@ -279,7 +304,7 @@ function PulseAppShell() {
             <BrandWordmark size="md" />
           </button>
 
-          {/* Center: 4-5 clean single-line text links */}
+          {/* Center: 5 clean single-line text links */}
           <nav className="hidden md:flex items-center gap-7" aria-label="Primary navigation">
             {isWorkspaceRoute
               ? WORKSPACE_LINKS.map((item) => {
@@ -298,37 +323,21 @@ function PulseAppShell() {
                     </button>
                   );
                 })
-              : isLandingRoute
-                ? INTRO_LINKS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleIntroLink(item.id)}
-                      className="text-xs font-medium text-[#52525b] hover:text-[#09090b] whitespace-nowrap transition-colors cursor-pointer"
-                    >
-                      {item.label}
-                    </button>
-                  ))
-                : SHOWCASE_LINKS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleShowcaseLink(item.id)}
-                      className="text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] whitespace-nowrap transition-colors cursor-pointer"
-                    >
-                      {item.label}
-                    </button>
-                  ))}
+              : SHOWCASE_LINKS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleShowcaseLink(item.id)}
+                    className="text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    {item.label}
+                  </button>
+                ))}
           </nav>
 
-          {/* Right: Route-aware CTAs + Mobile Toggle */}
+          {/* Right: Auth / Workspace CTAs + Mobile Toggle */}
           <div className="flex items-center gap-2.5">
-            {isLandingRoute ? (
-              <Button variant="primary" size="sm" onClick={handleEnterHome}>
-                Enter home
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
-            ) : isAuthenticated ? (
+            {isAuthenticated ? (
               <>
                 {!isWorkspaceRoute && (
                   <Button
@@ -392,13 +401,7 @@ function PulseAppShell() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() =>
-                  isWorkspaceRoute
-                    ? handleWorkspaceLink(item.path)
-                    : isLandingRoute
-                      ? handleIntroLink(item.id)
-                      : handleShowcaseLink(item.id)
-                }
+                onClick={() => (isWorkspaceRoute ? handleWorkspaceLink(item.path) : handleShowcaseLink(item.id))}
                 className="glass-btn h-8 px-3.5 rounded-full bg-white/80 border border-black/10 text-xs font-medium text-[#1d1d1f] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {item.label}
@@ -423,20 +426,6 @@ function PulseAppShell() {
           <Route
             path="/"
             element={
-              <ProductLandingIntro
-                selectedSymbol={selectedSymbol}
-                onSelectSymbol={setSelectedSymbol}
-                intradayPayload={intradayPayload}
-                intradayLoading={intradayLoading}
-                reducedMotion={reducedMotion}
-                onEnterHome={handleEnterHome}
-              />
-            }
-          />
-
-          <Route
-            path="/home"
-            element={
               <ScrollStoryShowcase
                 selectedSymbol={selectedSymbol}
                 onSelectSymbol={setSelectedSymbol}
@@ -445,6 +434,7 @@ function PulseAppShell() {
                 reducedMotion={reducedMotion}
                 isAuthenticated={isAuthenticated}
                 onEnterWorkspace={() => navigate('/workspace/overview')}
+                onQuickDemo={handleQuickDemo}
                 onLaunchAnalyzer={handleLaunchAnalyzer}
                 launchingAnalyzer={launchingAnalyzer}
                 onOpenAuth={(mode) => {
@@ -465,7 +455,7 @@ function PulseAppShell() {
                               Your intraday ledger is live.
                             </h2>
                             <p className="mt-1 text-sm text-[#6e6e73]">
-                              Jump back into Overview, Journal, Alerts, or the Gemini AI Analyzer Hub.
+                              Jump back into Overview, Journal, Alerts, or the AI Stock Analyzer.
                             </p>
                           </div>
                           <Button variant="primary" size="lg" onClick={() => navigate('/workspace/overview')}>
@@ -507,6 +497,8 @@ function PulseAppShell() {
                   user={user}
                   analyzerSeedTrade={analyzerSeedTrade}
                   onSelectTrade={setInspectedTrade}
+                  onDeleteTrade={(id) => deleteTradeMut.mutateAsync(id)}
+                  onCreateBatch={handleCreateBatch}
                   onOpenLogModal={() => setLogModalOpen(true)}
                   onOpenImportModal={() => setImportModalOpen(true)}
                   onCreateAlert={(p) => createAlertMut.mutateAsync(p)}
@@ -522,39 +514,68 @@ function PulseAppShell() {
         </Routes>
       </main>
 
-      {/* QUIET FOOTER (hidden on / scroll-entry gate so bottom completion runs cleanly into /home) */}
-      {!isLandingRoute && (
-        <footer className="border-t border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
-          <div className="mx-auto max-w-[1280px] px-6 py-8 lg:px-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* QUIET FOOTER */}
+      <footer className="border-t border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
+        <div className="mx-auto max-w-[1280px] px-6 py-8 lg:px-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-3">
               <BrandWordmark size="sm" />
-              <span className="text-xs text-[#86868b]">Minimalist Indian equities journal &amp; live NSE workspace</span>
+              <span className="text-xs text-[#86868b]">Minimalist Indian equities journal & live NSE workspace</span>
             </div>
-            <div className="flex flex-wrap items-center gap-5 text-xs text-[#6e6e73]">
-              <button
-                type="button"
-                onClick={() => {
-                  navigate('/');
-                  window.scrollTo({ top: 0, behavior: 'auto' });
-                }}
-                className="hover:text-[#1d1d1f] transition-colors cursor-pointer"
-              >
-                Product tour
-              </button>
-              {['privacy', 'terms', 'cookies', 'support'].map((topic) => (
-                <button
-                  key={topic}
-                  type="button"
-                  onClick={() => setLegalTopic(topic)}
-                  className="capitalize hover:text-[#1d1d1f] transition-colors cursor-pointer"
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#86868b]">
+              <span>Powered by</span>
+              <span className="inline-flex items-center gap-1.5 font-semibold tracking-tight text-[#1d1d1f]">
+                <svg
+                  className="h-3.5 w-3.5 shrink-0 text-[#76b900]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
                 >
-                  {topic}
-                </button>
-              ))}
+                  <path
+                    d="M10.5 6.2C6.2 6.6 2.8 9.9 2.2 12c.9 2.6 4.1 5.6 8.3 5.8v-2.1c-2.9-.2-5.1-2-5.9-3.7.7-1.4 2.7-3.4 5.9-3.7V6.2Zm0 4c-1.8.3-3.1 1.4-3.6 2.1.6.9 1.8 1.9 3.6 2.1v-1.7c-.8-.1-1.3-.5-1.6-.8.3-.4.8-.8 1.6-.9v-.8Zm1.5-5.7v2c4.9.3 8.4 3.4 9.5 5.5-1.1 2.2-4.4 5.4-9.5 5.7v2.1c6.2-.3 10.6-4.4 11.8-7.8-1.2-3.4-5.7-7.2-11.8-7.5Zm0 4v1.9c2.2.2 3.8 1.5 4.4 2.6-.6 1.1-2.2 2.4-4.4 2.6v1.9c3.4-.2 5.9-2.2 6.8-4.5-.9-2.2-3.4-4.3-6.8-4.5Z"
+                    fill="currentColor"
+                  />
+                </svg>
+                <span>NVIDIA</span>
+              </span>
+              <span className="text-[#c7c7cc]" aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1.5 font-semibold tracking-tight text-[#1d1d1f]">
+                <svg
+                  className="h-3.5 w-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="pulse-gemini-mark" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stopColor="#1c7ed6" />
+                      <stop offset="55%" stopColor="#0071e3" />
+                      <stop offset="100%" stopColor="#6366f1" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M12 2.5C12.7 7.6 16.4 11.3 21.5 12C16.4 12.7 12.7 16.4 12 21.5C11.3 16.4 7.6 12.7 2.5 12C7.6 11.3 11.3 7.6 12 2.5Z"
+                    fill="url(#pulse-gemini-mark)"
+                  />
+                </svg>
+                <span>Gemini</span>
+              </span>
             </div>
           </div>
-        </footer>
-      )}
+          <div className="flex flex-wrap items-center gap-5 text-xs text-[#6e6e73]">
+            {['privacy', 'terms', 'cookies', 'support'].map((topic) => (
+              <button
+                key={topic}
+                type="button"
+                onClick={() => setLegalTopic(topic)}
+                className="capitalize hover:text-[#1d1d1f] transition-colors cursor-pointer"
+              >
+                {topic}
+              </button>
+            ))}
+          </div>
+        </div>
+      </footer>
 
       {/* OVERLAYS */}
       <AuthModal
@@ -600,6 +621,8 @@ function WorkspaceRouteRouter({
   user,
   analyzerSeedTrade,
   onSelectTrade,
+  onDeleteTrade,
+  onCreateBatch,
   onOpenLogModal,
   onOpenImportModal,
   onCreateAlert,
@@ -619,6 +642,7 @@ function WorkspaceRouteRouter({
           trades={trades}
           compactRows={compactRows}
           onSelectTrade={onSelectTrade}
+          onDeleteTrade={onDeleteTrade}
           onOpenLogModal={onOpenLogModal}
           onOpenImportModal={onOpenImportModal}
         />
@@ -632,13 +656,19 @@ function WorkspaceRouteRouter({
       ) : tab === 'analyzer' ? (
         <AiAnalyzerView key={analyzerSeedTrade?.id || 'default'} seedTrade={analyzerSeedTrade} />
       ) : tab === 'settings' ? (
-        <SettingsView user={user} onUpdatePreferences={onUpdatePreferences} />
+        <SettingsView
+          user={user}
+          onUpdatePreferences={onUpdatePreferences}
+          onOpenImportModal={onOpenImportModal}
+        />
       ) : (
         <OverviewView
           trades={trades}
           alerts={alerts}
           compactRows={compactRows}
           onSelectTrade={onSelectTrade}
+          onDeleteTrade={onDeleteTrade}
+          onCreateBatch={onCreateBatch}
           onOpenLogModal={onOpenLogModal}
           onOpenImportModal={onOpenImportModal}
           onNavigate={(nextTab) => navigate(`/workspace/${nextTab}`)}

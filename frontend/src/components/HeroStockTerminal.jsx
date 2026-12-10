@@ -18,6 +18,243 @@ const TIMEFRAMES = [
   { id: '3M', label: '3M', count: 90 },
 ];
 
+const ABBR_END_RE = /\b(?:Rs|Dr|Mr|Mrs|Ms|Vs|vs|Approx|approx|No|Fig|Ltd|Inc|Pvt|Co|e\.g|i\.e)\.$/;
+
+function escapeRegExp(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function splitSummaryBeats(text) {
+  const clean = String(text || '').trim().replace(/\s+/g, ' ');
+  if (!clean) return [];
+
+  const sentences = [];
+  let start = 0;
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
+    if (ch !== '.' && ch !== '!' && ch !== '?' && ch !== '।') continue;
+    const next = clean[i + 1];
+    if (next !== ' ') continue;
+    const slice = clean.slice(start, i + 1).trim();
+    if (!slice) continue;
+    // Skip decimal numbers (shouldn't have trailing space, but guard) and common abbreviations
+    if (ch === '.' && ABBR_END_RE.test(slice)) continue;
+    const afterSpace = clean[i + 2] || '';
+    if (!/[A-Z0-9₹\u0900-\u097F]/.test(afterSpace)) continue;
+    sentences.push(slice);
+    start = i + 2;
+  }
+  const tail = clean.slice(start).trim();
+  if (tail) sentences.push(tail);
+
+  if (sentences.length <= 1) return [clean];
+  if (sentences.length <= 3) return sentences;
+
+  // Group into at most 3 calm visual beats for effortless scanning
+  return [
+    sentences.slice(0, 2).join(' '),
+    sentences.slice(2, -1).join(' '),
+    sentences[sentences.length - 1],
+  ].filter(Boolean);
+}
+
+const POSITIVE_PHRASES = [
+  'solid relative momentum',
+  'strong relative momentum',
+  'positive relative momentum',
+  'short-term trend remains positive',
+  'trend remains positive',
+  'remains positive',
+  'beaten the broader market benchmark',
+  'beaten the broader market',
+  'outperformed the broader market',
+  'outperformed NIFTY 50',
+  'outperforming',
+  'outperformed',
+  'ahead of NIFTY 50',
+  'fresh defense contract wins',
+  'contract wins',
+  'strong technical indicators',
+  'strong technical',
+  'technical strength',
+  'moderately confident bullish stance',
+  'bullish stance',
+  'bullish momentum',
+  'positive momentum',
+  'healthy momentum',
+  'upward momentum',
+  'constructive setup',
+  'paper buy eligible',
+  'paper buy',
+  'favorable risk-reward',
+  'buying interest',
+  'buying pressure',
+  'supportive volume',
+  'volume expansion',
+  'steady growth',
+  'earnings growth',
+  'strong support',
+  'above SMA-20',
+  'above key moving averages',
+  'upside potential',
+  'uptrend',
+  'bullish',
+];
+
+const CAUTION_PHRASES = [
+  'nearing overbought levels',
+  'overbought levels',
+  'overbought territory',
+  'overheated zone',
+  'overbought',
+  'overheated',
+  'overstretched',
+  'valuation scrutiny',
+  'high valuation',
+  'execution risks',
+  'execution risk',
+  'execution speeds',
+  'execution speed',
+  'bearish posture',
+  'bearish stance',
+  'bearish momentum',
+  'bearish',
+  'below SMA-20',
+  'downside risk',
+  'elevated risk',
+  'pullback risk',
+  'high volatility',
+  'sharp drawdown',
+  'drawdown',
+  'pullback',
+  'stop-loss',
+  'stop floor',
+  'insufficient evidence',
+  'insufficient data',
+  'avoid entry',
+  'stay in cash',
+  'wait in cash',
+  'withheld',
+  'risk cap',
+  'disclosure gap',
+  'data gaps',
+  'data gap',
+  'missing audited',
+  'not available',
+  'unverified',
+  'quarantined',
+  'underperforming',
+  'underperformed',
+  'downtrend',
+  'selling pressure',
+  'mixed signals',
+  'headwinds',
+  'headwind',
+  'uncertainty',
+  'caution',
+  'volatility',
+  'risks',
+  'risk',
+];
+
+const HINDI_POSITIVE = [
+  'मजबूत गति',
+  'मजबूत',
+  'सकारात्मक रुख',
+  'सकारात्मक',
+  'बेहतर प्रदर्शन',
+  'पेपर खरीदारी',
+  'तेज़ी',
+  'तेजी',
+  'बढ़त',
+  'अनुकूल',
+];
+
+const HINDI_CAUTION = [
+  'अधिक खरीदा',
+  'नकदी में प्रतीक्षा',
+  'अपर्याप्त डेटा',
+  'मूल्यांकन चिंता',
+  'रोका गया',
+  'सावधानी',
+  'जोखिम',
+  'गिरावट',
+  'मंदी',
+];
+
+function buildSummaryHighlighterRegex(symbol) {
+  const posPattern = POSITIVE_PHRASES.map(escapeRegExp).join('|');
+  const cautPattern = CAUTION_PHRASES.map(escapeRegExp).join('|');
+  const hiPosPattern = HINDI_POSITIVE.map(escapeRegExp).join('|');
+  const hiCautPattern = HINDI_CAUTION.map(escapeRegExp).join('|');
+  const symPattern = symbol ? `|\\b${escapeRegExp(symbol)}\\b` : '';
+
+  const metricPattern = [
+    '₹\\s?[\\d,]+(?:\\.\\d+)?',
+    '[+-]?\\d+(?:\\.\\d+)?%',
+    '\\b\\d+(?:\\.\\d+)?×',
+    '\\b\\d+\\s+(?:trading\\s+sessions?|sessions?|weeks?|days?|months?|qty|shares?|सत्र)\\b',
+    '\\b(?:NIFTY\\s?50|RSI-14|RSI|MACD|SMA-20|SMA-50|EMA-20|P\\/E|P\\/B|ROE|ROCE|GNPA|4-week|20-day|52-week)\\b',
+  ].join('|');
+
+  return new RegExp(
+    `(\\b(?:${posPattern})\\b|${hiPosPattern})|(\\b(?:${cautPattern})\\b|${hiCautPattern})|(${metricPattern}${symPattern})`,
+    'gi'
+  );
+}
+
+function renderHighlightedParagraph(text, regex, beatKey) {
+  if (!text) return null;
+  const nodes = [];
+  let lastIndex = 0;
+  regex.lastIndex = 0;
+
+  let match;
+  let partIdx = 0;
+  while ((match = regex.exec(text)) !== null) {
+    if (!match[0]) break;
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    const [full, posHit, cautHit] = match;
+    if (posHit) {
+      nodes.push(
+        <mark
+          key={`${beatKey}-${partIdx}`}
+          className="bg-[#16a34a]/[0.10] text-[#14532d] font-semibold px-1 py-px rounded-[5px]"
+        >
+          {full}
+        </mark>
+      );
+    } else if (cautHit) {
+      nodes.push(
+        <mark
+          key={`${beatKey}-${partIdx}`}
+          className="bg-[#d97706]/[0.12] text-[#92400e] font-semibold px-1 py-px rounded-[5px]"
+        >
+          {full}
+        </mark>
+      );
+    } else {
+      nodes.push(
+        <strong
+          key={`${beatKey}-${partIdx}`}
+          className="font-semibold text-[#1d1d1f] tabular-nums"
+        >
+          {full}
+        </strong>
+      );
+    }
+    lastIndex = match.index + full.length;
+    partIdx += 1;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes;
+}
+
 export default function HeroStockTerminal({
   symbol,
   instrument,
@@ -172,15 +409,73 @@ export default function HeroStockTerminal({
   const actionDecision = decisionCard?.actionSummary?.yesNoDecision || null;
   const highestPeak = decisionCard?.actionSummary?.highestPeak || null;
   const suggestedQty = decisionCard?.riskPlan?.suggestedPosition?.quantity || 0;
-  const postureLabel =
-    actionDecision?.badge ||
-    (suggestedQty > 0
-      ? `YES — PAPER BUY (${suggestedQty} qty)`
-      : stance === 'bearish'
-        ? 'NO — AVOID / CASH'
-        : forecast
-          ? 'HOLD / WAIT IN CASH'
-          : 'READY TO ANALYZE');
+
+  const isBuyVerdict = actionDecision?.verdict === 'YES' || suggestedQty > 0;
+  const isNoVerdict = actionDecision?.verdict === 'NO' || stance === 'bearish' || stance === 'insufficient_evidence';
+  const isWithheldVerdict =
+    stance === 'insufficient_evidence' || /withheld|insufficient/i.test(actionDecision?.badge || '');
+
+  const verdictCode = !forecast && !decisionCard
+    ? null
+    : isBuyVerdict
+      ? 'YES'
+      : isNoVerdict
+        ? 'NO'
+        : 'HOLD';
+
+  const verdictActionText = !forecast && !decisionCard
+    ? 'Ready to Analyze'
+    : isBuyVerdict
+      ? suggestedQty > 0
+        ? `Paper Buy (${suggestedQty} qty)`
+        : 'Paper Buy Eligible'
+      : isWithheldVerdict
+        ? 'Withheld (Low Data)'
+        : isNoVerdict
+          ? 'Avoid · Stay in Cash'
+          : /risk cap/i.test(actionDecision?.badge || '')
+            ? 'Risk Cap Blocked'
+            : 'Wait in Cash';
+
+  const oddsInterpreter =
+    probPct === null
+      ? 'Awaiting run'
+      : probPct >= 60
+        ? 'Favorable edge vs index'
+        : probPct >= 52
+          ? 'Modest edge vs index'
+          : probPct >= 48
+            ? 'Near coin-flip'
+            : 'Trails index odds';
+
+  const stopPrice = decisionCard?.downsideScenario?.indicativeStopPrice ?? null;
+  const targetPrice = decisionCard?.upsideScenario?.indicativeTargetPrice ?? null;
+  const peakPrice = highestPeak?.observedPeak ?? high52 ?? null;
+
+  const stopDeltaPct =
+    stopPrice && lastClose ? ((stopPrice - lastClose) / lastClose) * 100 : null;
+  const targetDeltaPct =
+    targetPrice && lastClose ? ((targetPrice - lastClose) / lastClose) * 100 : null;
+  const peakDeltaPct =
+    highestPeak?.pctFromPeak !== null && highestPeak?.pctFromPeak !== undefined
+      ? highestPeak.pctFromPeak
+      : peakPrice && lastClose
+        ? ((lastClose - peakPrice) / peakPrice) * 100
+        : null;
+
+  const summaryRawText = useMemo(() => {
+    if (!forecast) return '';
+    if (summaryLang === 'hi') {
+      return (
+        forecast.judge_reasoning?.plain_language_hindi ||
+        `${symbol}: संभावित आउटपरफॉर्मेंस ${probPct !== null ? `${probPct}%` : 'रोका गया'}। यह केवल शैक्षिक पेपर रिसर्च है।`
+      );
+    }
+    return forecast.plain_language_summary || forecast.thesis || '';
+  }, [forecast, summaryLang, symbol, probPct]);
+
+  const summaryBeats = useMemo(() => splitSummaryBeats(summaryRawText), [summaryRawText]);
+  const summaryHighlighter = useMemo(() => buildSummaryHighlighterRegex(symbol), [symbol]);
 
   const strokeColor = chart?.isPositive !== false ? '#16a34a' : '#dc2626';
 
@@ -205,8 +500,9 @@ export default function HeroStockTerminal({
         : null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch pt-2 pb-4">
-      <div className="lg:col-span-8 flex flex-col justify-between gap-6">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      {/* LEFT 8 COLS: GROWW + SCREENER HERO STOCK TERMINAL */}
+      <div className="lg:col-span-8 rounded-3xl bg-white border border-black/[0.06] p-6 sm:p-7 flex flex-col justify-between gap-6">
         {/* 1. Stock Name + Live Price + Up/Down */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="space-y-2 min-w-0">
@@ -444,14 +740,16 @@ export default function HeroStockTerminal({
               </svg>
             </div>
           ) : (
-            <div className="h-56 border-y border-black/[0.08] flex items-center justify-center text-xs text-[#6e6e73]">
+            <div className="h-56 rounded-2xl bg-[#f5f5f7] flex items-center justify-center text-xs text-[#6e6e73]">
               {overviewLoading ? 'Loading live NSE price history…' : 'Price history chart unavailable for this ticker.'}
             </div>
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-black/[0.08] tabular-nums">
-          <div className="py-1 space-y-2.5">
+        {/* 3. HIGHLIGHTED BIG-LETTER HIGHEST & LOWEST PRICE + KEY STATS */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-black/[0.06] tabular-nums">
+          {/* Today's High & Low Highlight */}
+          <div className="rounded-2xl bg-[#fafafa] border border-black/[0.06] p-4 space-y-2.5">
             <div className="flex items-center justify-between text-xs font-medium text-[#6e6e73]">
               <span>Today’s Price Range</span>
               {quote?.open && <span>Open {formatInr(quote.open)}</span>}
@@ -481,7 +779,8 @@ export default function HeroStockTerminal({
             )}
           </div>
 
-          <div className="py-1 md:border-l md:border-black/[0.08] md:pl-6 space-y-2.5">
+          {/* 52-Week High & Low Highlight */}
+          <div className="rounded-2xl bg-[#fafafa] border border-black/[0.06] p-4 space-y-2.5">
             <div className="flex items-center justify-between text-xs font-medium text-[#6e6e73]">
               <span>52-Week (1-Year) Range</span>
               {pos52Pct !== null && <span>{pos52Pct.toFixed(0)}% from 1Y low</span>}
@@ -515,11 +814,12 @@ export default function HeroStockTerminal({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 border-y border-black/[0.08] divide-y sm:divide-y-0 sm:divide-x divide-black/[0.08] text-xs tabular-nums">
+        {/* 4. Compact Screener-Style Interactive Strip (Click any metric to inspect 4 questions) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 border border-black/[0.06] rounded-2xl divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] bg-white text-xs tabular-nums overflow-hidden">
           <button
             type="button"
             onClick={() => onInspectMetric?.('benchmark_outperformance')}
-            className="p-3.5 text-left hover:bg-black/[0.03] transition-colors cursor-pointer"
+            className="p-3.5 text-left hover:bg-[#f5f5f7]/70 transition-colors cursor-pointer"
           >
             <span className="text-[11px] text-[#6e6e73] block">1M vs NIFTY 50</span>
             <span className={cn('text-base font-bold mt-0.5 block', (excess20 ?? 0) >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
@@ -530,7 +830,7 @@ export default function HeroStockTerminal({
           <button
             type="button"
             onClick={() => onInspectMetric?.('rsi_14')}
-            className="p-3.5 text-left hover:bg-black/[0.03] transition-colors cursor-pointer"
+            className="p-3.5 text-left hover:bg-[#f5f5f7]/70 transition-colors cursor-pointer"
           >
             <span className="text-[11px] text-[#6e6e73] block">RSI-14 Momentum</span>
             <span className="text-base font-bold text-[#1d1d1f] mt-0.5 block">
@@ -541,7 +841,7 @@ export default function HeroStockTerminal({
           <button
             type="button"
             onClick={() => onInspectMetric?.('volatility_20d')}
-            className="p-3.5 text-left hover:bg-black/[0.03] transition-colors cursor-pointer"
+            className="p-3.5 text-left hover:bg-[#f5f5f7]/70 transition-colors cursor-pointer"
           >
             <span className="text-[11px] text-[#6e6e73] block">20D Volatility</span>
             <span className="text-base font-bold text-[#1d1d1f] mt-0.5 block">
@@ -552,7 +852,7 @@ export default function HeroStockTerminal({
           <button
             type="button"
             onClick={() => onInspectMetric?.('beta')}
-            className="p-3.5 text-left hover:bg-black/[0.03] transition-colors cursor-pointer"
+            className="p-3.5 text-left hover:bg-[#f5f5f7]/70 transition-colors cursor-pointer"
           >
             <span className="text-[11px] text-[#6e6e73] block">Market Beta</span>
             <span className="text-base font-bold text-[#1d1d1f] mt-0.5 block">
@@ -562,8 +862,10 @@ export default function HeroStockTerminal({
         </div>
       </div>
 
-      <div className="lg:col-span-4 lg:border-l lg:border-black/[0.08] lg:pl-8 flex flex-col justify-between gap-5">
-        <div className="space-y-5">
+      {/* RIGHT 4 COLS: CALM INSTITUTIONAL VERDICT & PLAIN-ENGLISH RESEARCH BRIEF */}
+      <div className="lg:col-span-4 rounded-3xl bg-white border border-black/[0.06] p-6 flex flex-col justify-between gap-5">
+        <div className="space-y-4">
+          {/* Primary Run Action */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#0071e3]">AI Research Verdict</span>
@@ -573,12 +875,12 @@ export default function HeroStockTerminal({
                     type="button"
                     onClick={() => onOpenQualityScorecard?.()}
                     className={cn(
-                      'px-2 py-0.5 rounded-md border text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-85',
+                      'px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-85 whitespace-nowrap shrink-0',
                       qualityGate.criticalFailureOverride
-                        ? 'border-[#dc2626]/30 text-[#dc2626]'
+                        ? 'bg-[#dc2626]/12 text-[#dc2626]'
                         : qualityGate.finalScore >= 90
-                          ? 'border-[#16a34a]/30 text-[#16a34a]'
-                          : 'border-[#d97706]/30 text-[#92400e]'
+                          ? 'bg-[#16a34a]/12 text-[#16a34a]'
+                          : 'bg-[#d97706]/12 text-[#92400e]'
                     )}
                     title="Inspect 100-point Quality Gate Scorecard"
                   >
@@ -586,8 +888,8 @@ export default function HeroStockTerminal({
                   </button>
                 )}
                 {forecast && (
-                  <span className="text-[11px] text-[#6e6e73]">
-                    {forecast.confidence} confidence · {forecast.judge_reasoning?.evidence_strength || 'weak'} evidence
+                  <span className="text-[11px] text-[#6e6e73] whitespace-nowrap">
+                    {forecast.confidence} conf. · {forecast.judge_reasoning?.evidence_strength || 'weak'} evidence
                   </span>
                 )}
               </div>
@@ -624,93 +926,170 @@ export default function HeroStockTerminal({
             )}
           </div>
 
-          <div className="py-4 border-y border-black/[0.08] space-y-3 tabular-nums">
-            <div className="flex items-baseline justify-between gap-2">
-              <div>
-                <GlossaryTerm
-                  term="Benchmark outperformance"
-                  label="4-Week Beat-Market Odds"
-                  currentValue={probPct !== null ? `${probPct}%` : 'Pending'}
-                  className="text-[11px] font-medium text-[#6e6e73]"
-                />
-                <div className="text-3xl font-bold text-[#1d1d1f] mt-0.5">
-                  {probPct !== null ? `${probPct}%` : '—'}
-                </div>
+          {/* 1. CLEAN INSTITUTIONAL DECISION & BEAT-MARKET ODDS SHEET (NO CANDY PILLS OR RAINBOW CAPS) */}
+          <div className="rounded-2xl bg-[#fbfbfd] border border-black/[0.06] overflow-hidden tabular-nums">
+            {/* Band A: Unboxed Editorial Verdict Header */}
+            <div className="px-4 pt-3.5 pb-3 border-b border-black/[0.06]">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-[#6e6e73]">
+                <span>Decision Verdict</span>
+                <span>20-session horizon</span>
               </div>
 
-              <div className="text-right">
-                <span className="text-[11px] text-[#6e6e73] block">Decision Verdict</span>
+              <div className="mt-1.5 flex items-center gap-2">
                 <span
+                  aria-hidden="true"
                   className={cn(
-                    'inline-block mt-1 text-xs font-bold uppercase tracking-wide',
-                    actionDecision?.verdict === 'YES' || suggestedQty > 0
-                      ? 'text-[#16a34a]'
-                      : actionDecision?.verdict === 'NO' || stance === 'bearish'
-                        ? 'text-[#dc2626]'
-                        : forecast
-                          ? 'text-[#d97706]'
-                          : 'text-[#1d1d1f]'
+                    'w-2 h-2 rounded-full shrink-0',
+                    verdictCode === 'YES'
+                      ? 'bg-[#16a34a]'
+                      : verdictCode === 'NO'
+                        ? 'bg-[#dc2626]'
+                        : verdictCode === 'HOLD'
+                          ? 'bg-[#d97706]'
+                          : 'bg-[#9ca3af]'
                   )}
-                >
-                  {postureLabel}
-                </span>
+                />
+                <div className="text-[15px] sm:text-base font-bold tracking-[-0.015em] text-[#1d1d1f] leading-snug">
+                  {verdictCode && (
+                    <>
+                      <span
+                        className={cn(
+                          verdictCode === 'YES'
+                            ? 'text-[#15803d]'
+                            : verdictCode === 'NO'
+                              ? 'text-[#dc2626]'
+                              : 'text-[#b45309]'
+                        )}
+                      >
+                        {verdictCode}
+                      </span>
+                      <span className="mx-1.5 text-black/20 font-normal">·</span>
+                    </>
+                  )}
+                  <span>{verdictActionText}</span>
+                </div>
               </div>
             </div>
 
-            {probPct !== null && (
-              <div className="h-2 rounded-full bg-[#e5e7eb] overflow-hidden relative">
-                <div
-                  className={cn(
-                    'h-full rounded-full',
-                    probPct >= 55 ? 'bg-[#16a34a]' : probPct >= 50 ? 'bg-[#0071e3]' : 'bg-[#d97706]'
-                  )}
-                  style={{ width: `${probPct}%` }}
+            {/* Band B: Calibrated Probability vs 50% Coin-Flip Benchmark */}
+            <div className="px-4 py-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <GlossaryTerm
+                  term="Benchmark outperformance"
+                  label="4W Beat-NIFTY Odds"
+                  currentValue={probPct !== null ? `${probPct}%` : 'Pending'}
+                  className="text-xs font-medium text-[#52525b] whitespace-nowrap"
                 />
+                <span
+                  className={cn(
+                    'text-[11px] font-medium whitespace-nowrap',
+                    probPct === null
+                      ? 'text-[#86868b]'
+                      : probPct >= 55
+                        ? 'text-[#15803d]'
+                        : probPct >= 50
+                          ? 'text-[#0071e3]'
+                          : 'text-[#b45309]'
+                  )}
+                >
+                  {oddsInterpreter}
+                </span>
               </div>
-            )}
 
-            {/* Key Guardrail Numbers (Target Band / Volatility Stop / Highest Peak) */}
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[28px] leading-none font-bold tracking-[-0.03em] text-[#1d1d1f]">
+                  {probPct !== null ? `${probPct}%` : '—'}
+                </span>
+                <span className="text-[11px] text-[#6e6e73]">
+                  vs 50% coin-flip
+                </span>
+              </div>
+
+              {probPct !== null && (
+                <div className="space-y-1">
+                  <div className="relative h-1.5 rounded-full bg-black/[0.07]">
+                    <div
+                      className={cn(
+                        'h-full rounded-full transition-all duration-300',
+                        probPct >= 55 ? 'bg-[#16a34a]' : probPct >= 50 ? 'bg-[#0071e3]' : 'bg-[#d97706]'
+                      )}
+                      style={{ width: `${Math.max(3, Math.min(100, probPct))}%` }}
+                    />
+                    <span
+                      aria-hidden="true"
+                      title="50% Coin-Flip Benchmark"
+                      className="absolute left-1/2 -top-0.5 -bottom-0.5 w-px bg-[#1d1d1f]/30"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-[#86868b]">
+                    <span>0%</span>
+                    <span>50% benchmark</span>
+                    <span>100%</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Band C: Hairline-Divided Key Price Guardrails */}
             {decisionCard && (
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-black/[0.06] text-xs">
-                <div>
-                  <span className="text-[10px] text-[#dc2626] font-semibold block">STOP FLOOR</span>
-                  <span className="font-bold text-[#1d1d1f]">
-                    {decisionCard.downsideScenario?.indicativeStopPrice
-                      ? formatInr(decisionCard.downsideScenario.indicativeStopPrice)
-                      : '—'}
+              <div className="grid grid-cols-3 border-t border-black/[0.06] divide-x divide-black/[0.06] bg-white">
+                <div className="px-3 py-3 text-left min-w-0">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6e6e73] whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#dc2626] shrink-0" />
+                    Stop floor
+                  </span>
+                  <span className="text-[13px] sm:text-sm font-bold text-[#1d1d1f] block mt-0.5 truncate">
+                    {stopPrice ? formatInr(stopPrice) : '—'}
+                  </span>
+                  <span className="text-[10px] text-[#dc2626]/85 block mt-0.5 truncate">
+                    {stopDeltaPct !== null ? `${stopDeltaPct.toFixed(1)}% risk cap` : 'Downside exit'}
                   </span>
                 </div>
-                <div className="text-center">
-                  <span className="text-[10px] text-[#16a34a] font-semibold block">4W UPSIDE BAND</span>
-                  <span className="font-bold text-[#1d1d1f]">
-                    {decisionCard.upsideScenario?.indicativeTargetPrice
-                      ? formatInr(decisionCard.upsideScenario.indicativeTargetPrice)
-                      : '—'}
+
+                <div className="px-3 py-3 text-left min-w-0">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6e6e73] whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a] shrink-0" />
+                    4W target
+                  </span>
+                  <span className="text-[13px] sm:text-sm font-bold text-[#1d1d1f] block mt-0.5 truncate">
+                    {targetPrice ? formatInr(targetPrice) : '—'}
+                  </span>
+                  <span className="text-[10px] text-[#15803d] block mt-0.5 truncate">
+                    {targetDeltaPct !== null ? `${targetDeltaPct >= 0 ? '+' : ''}${targetDeltaPct.toFixed(1)}% upside` : 'Bull scenario'}
                   </span>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-[#0071e3] font-semibold block">HIGHEST PEAK</span>
-                  <span className="font-bold text-[#1d1d1f]">
-                    {highestPeak?.observedPeak ? formatInr(highestPeak.observedPeak) : high52 ? formatInr(high52) : '—'}
+
+                <div className="px-3 py-3 text-left min-w-0">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6e6e73] whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#0071e3] shrink-0" />
+                    Prior peak
+                  </span>
+                  <span className="text-[13px] sm:text-sm font-bold text-[#1d1d1f] block mt-0.5 truncate">
+                    {peakPrice ? formatInr(peakPrice) : '—'}
+                  </span>
+                  <span className="text-[10px] text-[#6e6e73] block mt-0.5 truncate">
+                    {peakDeltaPct !== null ? `${peakDeltaPct >= 0 ? '+' : ''}${peakDeltaPct.toFixed(1)}% vs peak` : 'Observed high'}
                   </span>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Plain-English Bottom Line + EN/HI Voice */}
+          {/* 2. HIGHLIGHTED "IN SIMPLE WORDS" BRIEF WITH SMART INLINE KEY-PHRASE EMPHASIS */}
           {forecast ? (
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#1d1d1f]">In Simple Words</span>
-                <div className="flex items-center gap-1.5">
-                  <div className="inline-flex rounded-lg bg-[#f5f5f7] p-0.5 text-[11px] font-medium">
+            <div className="rounded-2xl bg-[#f5f7fb] border border-[#0071e3]/[0.12] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-black/[0.06]">
+                <span className="text-xs font-bold text-[#1d1d1f] tracking-[-0.01em] whitespace-nowrap">
+                  In Simple Words
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="inline-flex rounded-lg bg-white border border-black/[0.06] p-0.5 text-[11px] font-medium">
                     <button
                       type="button"
                       onClick={() => onChangeSummaryLang('en')}
                       className={cn(
-                        'px-2 py-0.5 rounded-md cursor-pointer',
-                        summaryLang === 'en' ? 'bg-white text-[#1d1d1f] shadow-xs font-semibold' : 'text-[#6e6e73]'
+                        'px-2 py-0.5 rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0',
+                        summaryLang === 'en' ? 'bg-[#1d1d1f] text-white font-semibold' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
                       )}
                     >
                       EN
@@ -719,8 +1098,8 @@ export default function HeroStockTerminal({
                       type="button"
                       onClick={() => onChangeSummaryLang('hi')}
                       className={cn(
-                        'px-2 py-0.5 rounded-md cursor-pointer',
-                        summaryLang === 'hi' ? 'bg-white text-[#1d1d1f] shadow-xs font-semibold' : 'text-[#6e6e73]'
+                        'px-2 py-0.5 rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0',
+                        summaryLang === 'hi' ? 'bg-[#1d1d1f] text-white font-semibold' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
                       )}
                     >
                       हिन्दी
@@ -735,7 +1114,7 @@ export default function HeroStockTerminal({
                           : forecast.plain_language_summary || forecast.thesis;
                       onSpeakSummary(txt, summaryLang === 'hi' ? 'hi-IN' : 'en-IN');
                     }}
-                    className="h-7 px-2.5 rounded-lg bg-[#f5f5f7] hover:bg-[#e8e8ed] text-[11px] font-medium text-[#1d1d1f] inline-flex items-center gap-1 cursor-pointer"
+                    className="h-7 px-2.5 rounded-lg bg-white border border-black/[0.06] hover:bg-[#eef1f6] text-[11px] font-medium text-[#1d1d1f] inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
                   >
                     {speaking ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
                     {speaking ? 'Stop' : 'Listen'}
@@ -743,17 +1122,16 @@ export default function HeroStockTerminal({
                 </div>
               </div>
 
-              <p className="text-xs sm:text-sm text-[#1d1d1f] leading-relaxed">
-                {summaryLang === 'hi'
-                  ? forecast.judge_reasoning?.plain_language_hindi ||
-                    `${symbol}: संभावित आउटपरफॉर्मेंस ${probPct !== null ? `${probPct}%` : 'रोका गया'}। यह केवल शैक्षिक पेपर रिसर्च है।`
-                  : forecast.plain_language_summary || forecast.thesis}
-              </p>
+              <div className="space-y-2 text-[13px] sm:text-sm text-[#2c2c2e] leading-[1.65]">
+                {summaryBeats.map((beat, idx) => (
+                  <p key={idx}>{renderHighlightedParagraph(beat, summaryHighlighter, `beat-${idx}`)}</p>
+                ))}
+              </div>
             </div>
           ) : (
-            <p className="pt-2 border-t border-black/[0.08] text-xs text-[#6e6e73] leading-relaxed">
+            <div className="rounded-2xl border border-dashed border-black/[0.12] p-4 text-xs text-[#6e6e73] leading-relaxed">
               Click <strong className="text-[#1d1d1f]">Analyze {symbol} Now</strong> above to launch 6 independent specialist AI analysts, a 2-round Bull vs Bear debate, and a paper-portfolio risk check.
-            </p>
+            </div>
           )}
         </div>
 

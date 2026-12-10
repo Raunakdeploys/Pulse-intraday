@@ -267,9 +267,9 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
         </form>
       ) : (
         <form onSubmit={handleVerifyOtp} className="space-y-4">
-          <div className="py-3 border-y border-black/[0.08] space-y-1.5">
+          <div className="rounded-2xl bg-[#f5f5f7] p-4 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#52525b] flex items-center gap-1.5">
+              <span className="text-[#6e6e73] flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#0071e3]" />
                 Code sent to <strong className="text-[#1d1d1f]">{email}</strong>
               </span>
@@ -278,7 +278,7 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
               </span>
             </div>
             {sandboxHint && (
-              <p className="text-[11px] text-[#52525b] tabular-nums">
+              <p className="text-[11px] text-[#6e6e73] tabular-nums">
                 Sandbox verification code: <strong className="text-[#0071e3]">{sandboxHint}</strong>
               </p>
             )}
@@ -331,35 +331,35 @@ export function InlineWorkspaceGate({ onAuthenticated }) {
   return (
     <section id="workspace-gate" className="bg-transparent pb-24">
       <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
-        <div className="border-t border-black/[0.08] pt-12 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="rounded-3xl bg-white/84 backdrop-blur-md border border-black/[0.06] p-8 sm:p-12 shadow-[0_2px_16px_rgba(0,0,0,0.04)] grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-4">
             <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
-              Authenticated Journal Workspace
+              Free Educational Workspace
             </p>
             <h2 className="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-[#1d1d1f] leading-[1.1]">
               Step inside the pulse intraday desk.
             </h2>
-            <p className="text-sm sm:text-base leading-relaxed text-[#52525b] max-w-lg">
-              Manage open and closed Indian equity trades, set live NSE threshold alerts, and run server-side Gemini trade audits—all inside a crisp, zero-clutter workspace.
+            <p className="text-sm sm:text-base leading-relaxed text-[#6e6e73] max-w-lg">
+              No brokerage account or real money needed. Open the interactive demo in one click to log trades, set NSE alerts, export backups, and test AI stock audits.
             </p>
-            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-black/[0.08] tabular-nums">
+            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-black/[0.06] tabular-nums">
               <div>
-                <p className="text-xl font-semibold text-[#1d1d1f]">5</p>
-                <p className="text-xs text-[#52525b]">Focused views</p>
+                <p className="text-xl font-semibold text-[#1d1d1f]">Journal</p>
+                <p className="text-xs text-[#6e6e73]">Log, edit &amp; delete</p>
               </div>
               <div>
-                <p className="text-xl font-semibold text-[#1d1d1f]">NSE MCP</p>
-                <p className="text-xs text-[#52525b]">Live equity feed</p>
+                <p className="text-xl font-semibold text-[#1d1d1f]">NSE Live</p>
+                <p className="text-xs text-[#6e6e73]">Real stock quotes</p>
               </div>
               <div>
                 <p className="text-xl font-semibold text-[#1d1d1f]">1-Click</p>
-                <p className="text-xs text-[#52525b]">Demo & CSV export</p>
+                <p className="text-xs text-[#6e6e73]">Demo &amp; CSV/JSON</p>
               </div>
             </div>
           </div>
 
           <div className="lg:col-span-6">
-            <div className="mx-auto max-w-md lg:border-l lg:border-black/[0.08] lg:pl-10">
+            <div className="mx-auto max-w-md rounded-3xl border border-black/[0.06] bg-white p-7 shadow-[0_6px_24px_rgba(0,0,0,0.04)]">
               <AuthCardContent initialMode="signin" onAuthenticated={onAuthenticated} />
             </div>
           </div>

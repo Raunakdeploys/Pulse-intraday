@@ -25,7 +25,8 @@ export function ensurePulseSchema(customDb = null) {
       pnl_pct REAL NOT NULL DEFAULT 0,
       session_date TEXT NOT NULL,
       notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      updated_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS price_alerts (
@@ -59,9 +60,18 @@ export function ensurePulseSchema(customDb = null) {
     );
   `);
 
+  const tradeCols = db.prepare('PRAGMA table_info(journal_trades)').all().map((c) => c.name);
+  if (!tradeCols.includes('updated_at')) {
+    db.exec('ALTER TABLE journal_trades ADD COLUMN updated_at TEXT;');
+  }
+  db.exec('UPDATE journal_trades SET updated_at = created_at WHERE updated_at IS NULL;');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_journal_user_created ON journal_trades(user_email, created_at DESC);');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_user_created ON price_alerts(user_email, created_at DESC);');
+
   const countRow = db.prepare('SELECT COUNT(*) AS count FROM journal_trades').get();
   if (countRow.count === 0) {
-    const now = new Date().toISOString();
+    const baseMs = Date.now();
+    const now = new Date(baseMs).toISOString();
     const today = now.slice(0, 10);
     const seedTrades = [
       {
@@ -79,6 +89,7 @@ export function ensurePulseSchema(customDb = null) {
         pnl_pct: 1.1,
         session_date: today,
         notes: 'Held morning VWAP reclaim with strong institutional volume delta.',
+        offsetMinutes: 185,
       },
       {
         symbol: 'INFY',
@@ -95,6 +106,7 @@ export function ensurePulseSchema(customDb = null) {
         pnl_pct: 1.44,
         session_date: today,
         notes: '15-minute opening range breakout above prior day high.',
+        offsetMinutes: 140,
       },
       {
         symbol: 'TCS',
@@ -111,6 +123,7 @@ export function ensurePulseSchema(customDb = null) {
         pnl_pct: -0.51,
         session_date: today,
         notes: 'Faded extension too early before NIFTY IT momentum peaked.',
+        offsetMinutes: 95,
       },
       {
         symbol: 'HDFCBANK',
@@ -127,6 +140,7 @@ export function ensurePulseSchema(customDb = null) {
         pnl_pct: 0.48,
         session_date: today,
         notes: 'Tracking Bank Nifty relative strength; trailing stop below higher low.',
+        offsetMinutes: 45,
       },
       {
         symbol: 'ICICIBANK',
@@ -143,6 +157,7 @@ export function ensurePulseSchema(customDb = null) {
         pnl_pct: 0.89,
         session_date: today,
         notes: 'Clean bounce off intraday demand shelf at 11:20 IST.',
+        offsetMinutes: 15,
       },
     ];
 
@@ -150,11 +165,12 @@ export function ensurePulseSchema(customDb = null) {
       INSERT INTO journal_trades (
         id, user_email, symbol, company_name, side, setup, quantity,
         entry_price, exit_price, stop_loss, target_price, status,
-        pnl, pnl_pct, session_date, notes, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        pnl, pnl_pct, session_date, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     for (const t of seedTrades) {
+      const ts = new Date(baseMs - (t.offsetMinutes || 0) * 60_000).toISOString();
       insertTrade.run(
         createId('trd'),
         'demo@pulseintraday.in',
@@ -172,7 +188,8 @@ export function ensurePulseSchema(customDb = null) {
         t.pnl_pct,
         t.session_date,
         t.notes,
-        now
+        ts,
+        ts
       );
     }
 

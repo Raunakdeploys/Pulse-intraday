@@ -159,21 +159,6 @@
     0 6px 18px rgba(0, 113, 227, 0.2);
 }
 
-@keyframes wt-marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-.wt-marquee-track {
-  display: flex;
-  width: max-content;
-  animation: wt-marquee 38s linear infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

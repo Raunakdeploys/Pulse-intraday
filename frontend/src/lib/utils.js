@@ -33,3 +33,24 @@ export function formatDelay(seconds) {
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m delay`;
   return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m delay`;
 }
+
+export function formatSavedDateTime(isoString, fallbackDate = '') {
+  if (!isoString) return fallbackDate || '—';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return fallbackDate || '—';
+  try {
+    const dayMonth = date.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+    });
+    const timePart = date.toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+    return `${dayMonth} · ${timePart}`;
+  } catch {
+    return fallbackDate || isoString.slice(0, 16).replace('T', ' ');
+  }
+}
+

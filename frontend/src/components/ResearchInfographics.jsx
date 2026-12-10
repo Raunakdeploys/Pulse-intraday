@@ -13,16 +13,16 @@ import { buildEvidenceQualityStats, unwrapMetricNumber } from '@/lib/financialEx
 import { cn, formatInr } from '@/lib/utils';
 
 const EPISTEMIC_BADGE_STYLE = {
-  VERIFIED: 'text-[#16a34a]',
-  'VERIFIED FACT': 'text-[#16a34a]',
-  CALCULATED: 'text-[#0071e3]',
-  'VERIFIED CALCULATION': 'text-[#0071e3]',
-  'SUPPORTED INFERENCE': 'text-[#0284c7]',
-  UNVERIFIED: 'text-[#92400e]',
-  UNSUPPORTED: 'text-[#92400e]',
-  CONTESTED: 'text-[#dc2626]',
-  UNAVAILABLE: 'text-[#6e6e73]',
-  UNVERIFIABLE: 'text-[#6e6e73]',
+  VERIFIED: 'bg-[#16a34a]/10 text-[#16a34a]',
+  'VERIFIED FACT': 'bg-[#16a34a]/10 text-[#16a34a]',
+  CALCULATED: 'bg-[#0071e3]/10 text-[#0071e3]',
+  'VERIFIED CALCULATION': 'bg-[#0071e3]/10 text-[#0071e3]',
+  'SUPPORTED INFERENCE': 'bg-[#0ea5e9]/10 text-[#0284c7]',
+  UNVERIFIED: 'bg-[#d97706]/12 text-[#92400e]',
+  UNSUPPORTED: 'bg-[#d97706]/12 text-[#92400e]',
+  CONTESTED: 'bg-[#dc2626]/10 text-[#dc2626]',
+  UNAVAILABLE: 'bg-[#e5e7eb] text-[#6e6e73]',
+  UNVERIFIABLE: 'bg-[#e5e7eb] text-[#6e6e73]',
 };
 
 const EPISTEMIC_DISPLAY = {
@@ -38,7 +38,7 @@ export function EpistemicBadge({ label }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center text-[10px] font-bold tracking-[0.06em] uppercase shrink-0',
+        'inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wide uppercase shrink-0',
         EPISTEMIC_BADGE_STYLE[raw] || EPISTEMIC_BADGE_STYLE[display] || EPISTEMIC_BADGE_STYLE.UNAVAILABLE
       )}
     >
@@ -115,8 +115,19 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
 
   return (
     <div className="space-y-6">
-      <div className="space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+      {/* BIG HIGHLIGHTED BENCHMARK HERO CANVAS */}
+      <div
+        className={cn(
+          'rounded-3xl p-6 sm:p-8 border space-y-6',
+          excess20 === null
+            ? 'bg-[#fafafa] border-black/[0.06]'
+            : isAhead
+              ? 'bg-gradient-to-br from-[#f0fdf4] via-white to-[#f8fafc] border-[#16a34a]/20'
+              : 'bg-gradient-to-br from-[#fef2f2] via-white to-[#f8fafc] border-[#dc2626]/20'
+        )}
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          {/* Left Hero Story */}
           <div className="lg:col-span-5 space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#6e6e73]">
               <GlossaryTerm term="Relative strength" label="4-Week Market Race" className="font-semibold text-[#0071e3]" />
@@ -147,14 +158,16 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
             </p>
           </div>
 
-          <div className="lg:col-span-7 lg:border-l lg:border-black/[0.08] lg:pl-8 space-y-5 tabular-nums">
+          {/* Right Visual Head-to-Head Return & Market Breadth Bars */}
+          <div className="lg:col-span-7 space-y-4 tabular-nums">
             {stock20Pct !== null && nifty20Pct !== null && (
-              <div className="space-y-3.5">
+              <div className="rounded-2xl bg-white/90 border border-black/[0.06] p-5 space-y-3.5">
                 <div className="flex items-center justify-between text-xs font-semibold text-[#1d1d1f]">
                   <span>20-Session Return Comparison</span>
                   <span className="text-[#6e6e73] font-normal">Identical trading dates</span>
                 </div>
 
+                {/* Stock bar */}
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs">
                     <span className="font-semibold text-[#1d1d1f]">{symbol}</span>
@@ -171,6 +184,7 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
                   </div>
                 </div>
 
+                {/* Benchmark bar */}
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs">
                     <span className="font-medium text-[#6e6e73]">NIFTY 50 Benchmark</span>
@@ -190,7 +204,7 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
             )}
 
             {advPct !== null && (
-              <div className="pt-4 border-t border-black/[0.08] space-y-2">
+              <div className="rounded-2xl bg-white/90 border border-black/[0.06] px-5 py-3.5 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-[#1d1d1f]">Today’s NIFTY 50 Market Mood</span>
                   <span className="text-[#6e6e73]">
@@ -206,7 +220,8 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
           </div>
         </div>
 
-        <div className="pt-5 border-t border-black/[0.08] space-y-3">
+        {/* Integrated Large Indexed Growth Chart (₹100 Investment Comparison) */}
+        <div className="pt-4 border-t border-black/[0.07] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-[#1d1d1f]">
@@ -218,7 +233,7 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
             </div>
 
             {activePoint && (
-              <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+              <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums bg-white border border-black/[0.06] px-3.5 py-2 rounded-xl">
                 <span className="font-medium text-[#6e6e73]">{activePoint.date}</span>
                 <span className="text-[#0071e3] font-bold">
                   {symbol}: ₹{activePoint.stockIndexed?.toFixed(1)}
@@ -320,7 +335,7 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
               </svg>
             </div>
           ) : (
-            <div className="py-8 border-y border-black/[0.08] text-center text-sm text-[#6e6e73]">
+            <div className="rounded-2xl bg-[#f5f5f7] p-8 text-center text-sm text-[#6e6e73]">
               Aligned historical closing bars are currently unavailable to plot the relative performance chart.
             </div>
           )}
@@ -339,6 +354,7 @@ export function MarketOverviewInfographic({ symbol, bench, analytics, marketBrea
   );
 }
 
+/* 2. FUNDAMENTAL HEALTH: Big Highlighted Financial Scorecard & Clean Revenue/Profit Visuals */
 export function FundamentalHealthInfographic({
   symbol,
   sector,
@@ -360,9 +376,9 @@ export function FundamentalHealthInfographic({
   const maxRev = Math.max(1, ...revTrend.map((f) => Math.max(Number(f.revenue || 0), Number(f.netProfit || 0))));
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {sectorAudit && (
-        <div className="pb-5 border-b border-black/[0.08] space-y-3">
+        <div className="rounded-3xl bg-white border border-black/[0.06] p-5 sm:p-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#0071e3] block">
@@ -374,10 +390,12 @@ export function FundamentalHealthInfographic({
             </div>
             <EpistemicBadge label={sectorAudit.availableCount >= 4 ? 'VERIFIED' : sectorAudit.availableCount > 0 ? 'UNVERIFIED' : 'UNAVAILABLE'} />
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 pt-3 border-t border-black/[0.06] tabular-nums">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-2 border-t border-black/[0.05] tabular-nums">
             {(sectorAudit.checklist || []).map((item) => (
               <div key={item.metric} className="space-y-1">
-                <span className="text-[11px] text-[#6e6e73] block truncate">{item.metric}</span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] text-[#6e6e73] truncate">{item.metric}</span>
+                </div>
                 <div className="flex items-center justify-between gap-1.5">
                   <span className="text-sm font-bold text-[#1d1d1f]">
                     {item.value !== null && item.value !== undefined ? item.value : '—'}
@@ -394,8 +412,9 @@ export function FundamentalHealthInfographic({
       )}
 
       {hasStructured ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 pb-6 border-b border-black/[0.08] tabular-nums">
+        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-6 sm:p-8 space-y-6">
+          {/* Open Highlighted Valuation & Profitability Band (No cramped sub-cards) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 pb-6 border-b border-black/[0.07] tabular-nums">
             <div>
               <GlossaryTerm term="P/E" label="P/E Ratio" currentValue={fundamentals.peRatio ?? 'N/A'} className="text-xs font-medium text-[#6e6e73]" />
               <p className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight text-[#1d1d1f]">{fundamentals.peRatio ?? '—'}</p>
@@ -465,7 +484,7 @@ export function FundamentalHealthInfographic({
               )}
             </div>
 
-            <div className="lg:col-span-5 lg:border-l lg:border-black/[0.08] lg:pl-8 space-y-3 text-sm tabular-nums">
+            <div className="lg:col-span-5 rounded-2xl bg-white border border-black/[0.06] p-5 space-y-3 text-sm tabular-nums">
               <span className="font-bold text-[#1d1d1f] block">
                 {isBank ? 'Banking Quality & Margins' : 'Margins & Debt Check'}
               </span>
@@ -507,7 +526,8 @@ export function FundamentalHealthInfographic({
           </ReadMoreDisclosure>
         </div>
       ) : (
-        <div className="py-6 border-y border-[#d97706]/35 space-y-5">
+        /* HIGHLIGHTED HONEST MISSING-DATA CANVAS (Zero fabricated P/E or revenue) */
+        <div className="rounded-3xl border border-[#d97706]/30 bg-gradient-to-br from-[#fffbeb] to-white p-6 sm:p-8 space-y-5">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-6 h-6 text-[#d97706] shrink-0 mt-0.5" />
             <div className="space-y-2 max-w-3xl">
@@ -523,7 +543,7 @@ export function FundamentalHealthInfographic({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-[#d97706]/20 text-sm tabular-nums">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-[#d97706]/15 text-sm tabular-nums">
             <div>
               <span className="text-xs text-[#6e6e73] block">Valuation & Profitability Ratios</span>
               <span className="font-bold text-[#d97706] mt-0.5 block">Awaiting audited filing dataset</span>
@@ -650,8 +670,9 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
   const activeBar = hoverIdx !== null && series[hoverIdx] ? series[hoverIdx] : series[series.length - 1];
 
   return (
-    <div className="space-y-8">
-      <div className="pb-6 border-b border-black/[0.08] space-y-4">
+    <div className="space-y-6">
+      {/* FULL-WIDTH MOVING AVERAGES + SUPPORT/RESISTANCE HERO CHART */}
+      <div className="rounded-3xl bg-[#fafafa] border border-black/[0.06] p-6 sm:p-7 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-lg font-bold text-[#1d1d1f]">
@@ -670,7 +691,7 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
           </div>
 
           {activeBar && (
-            <div className="text-xs tabular-nums flex flex-wrap gap-3">
+            <div className="rounded-xl bg-white border border-black/[0.06] px-4 py-2 text-xs tabular-nums flex flex-wrap gap-3">
               <span className="font-medium text-[#6e6e73]">{activeBar.date}</span>
               <span>Close: <strong className="text-[#1d1d1f]">{formatInr(activeBar.close)}</strong></span>
               {activeBar.sma20 && <span className="text-[#0071e3] font-medium">SMA-20: {formatInr(activeBar.sma20)}</span>}
@@ -767,8 +788,10 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <div className="space-y-4">
+      {/* TWO SPACIOUS HIGHLIGHTED VISUAL PANELS (INSTEAD OF 3 CRAMPED MICRO-CARDS) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Panel A: RSI Momentum Visual Meter + MACD */}
+        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-6 space-y-4">
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <GlossaryTerm term="RSI" label="Momentum Health (RSI-14)" currentValue={rsi14 !== null ? rsi14.toFixed(1) : 'Insufficient'} className="text-xs font-semibold text-[#0071e3]" />
@@ -823,7 +846,8 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
                     : `Momentum is balanced — neither buyers nor sellers have pushed prices to an extreme.`}
           </p>
 
-          <div className="py-3 border-y border-black/[0.08] space-y-1.5 tabular-nums">
+          {/* MACD (12,26,9) Clear Trend Indicator */}
+          <div className="rounded-2xl bg-white/90 border border-black/[0.06] p-4 space-y-1.5 tabular-nums">
             <div className="flex items-center justify-between gap-2">
               <GlossaryTerm term="MACD" label="MACD (12, 26, 9)" currentValue={macdVal ? `${macdVal.macdLine}` : 'Pending'} className="text-xs font-bold text-[#1d1d1f]" />
               <EpistemicBadge label={macdVal ? 'CALCULATED' : 'UNAVAILABLE'} />
@@ -852,7 +876,8 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
           </ReadMoreDisclosure>
         </div>
 
-        <div className="lg:border-l lg:border-black/[0.08] lg:pl-8 space-y-4 tabular-nums">
+        {/* Panel B: Volume Crowd Strength & Support/Resistance Ladder + Confirmation Rule */}
+        <div className="rounded-3xl bg-gradient-to-br from-[#f8fafc] to-[#f1f5f9] border border-black/[0.06] p-6 space-y-4 tabular-nums">
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <GlossaryTerm term="Relative volume" label="Volume Crowd Participation" currentValue={volRatio !== null ? `${volRatio.toFixed(2)}×` : 'Insufficient'} className="text-xs font-semibold text-[#0071e3]" />
@@ -918,7 +943,7 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
           </div>
 
           {(sr?.methodology || sr?.confirmationRule) && (
-            <div className="pt-3 border-t border-black/[0.08] text-xs text-[#424245] space-y-1">
+            <div className="rounded-xl bg-white/90 border border-black/[0.05] px-3.5 py-2.5 text-xs text-[#424245] space-y-1">
               {sr.methodology && (
                 <p><strong className="text-[#1d1d1f]">Methodology:</strong> {sr.methodology}</p>
               )}
@@ -953,6 +978,9 @@ export function TechnicalHealthInfographics({ symbol, analytics, quote }) {
 export function DebateInfographic({
   bullReport,
   bearReport,
+  nvidiaDebateReport = null,
+  nvidiaReasoningReport = null,
+  nvidiaConfigured = false,
   debateRecord,
   forecast,
   analystReports = [],
@@ -961,15 +989,18 @@ export function DebateInfographic({
 }) {
   const bullConf = bullReport ? Math.round(Number(bullReport.confidence || 0) * 100) : null;
   const bearConf = bearReport ? Math.round(Number(bearReport.confidence || 0) * 100) : null;
+  const nvDebateConf = nvidiaDebateReport ? Math.round(Number(nvidiaDebateReport.confidence || 0) * 100) : null;
+  const nvAdvisorConf = nvidiaReasoningReport ? Math.round(Number(nvidiaReasoningReport.confidence || 0) * 100) : null;
 
   const bullCount = analystReports.filter((r) => r.stance === 'bullish').length;
   const bearCount = analystReports.filter((r) => r.stance === 'bearish').length;
   const neutralCount = analystReports.filter((r) => ['neutral', 'mixed', 'insufficient_evidence'].includes(r.stance)).length;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
+      {/* BIG HIGHLIGHTED ANALYST VOTE SPLIT METER */}
       {analystReports.length > 0 && (
-        <div className="pb-5 border-b border-black/[0.08] space-y-3 tabular-nums">
+        <div className="rounded-3xl bg-[#fafafa] border border-black/[0.06] p-6 space-y-3 tabular-nums">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-base font-bold text-[#1d1d1f]">
               6 Independent Analyst Vote Split
@@ -988,8 +1019,9 @@ export function DebateInfographic({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        <div className="pt-4 border-t-2 border-[#16a34a]/50 space-y-4">
+      {/* Side-by-Side Bull vs Bear Highlights */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="rounded-3xl border border-[#16a34a]/25 bg-[#f0fdf4]/70 p-6 space-y-4">
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <span className="text-base font-bold text-[#16a34a] block">Bull Case (Why It Could Win)</span>
@@ -1025,7 +1057,7 @@ export function DebateInfographic({
                         const found = evidenceById?.get(evId);
                         if (found && onSelectEvidence) onSelectEvidence(found);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-white/80 border border-[#16a34a]/30 text-xs font-medium text-[#16a34a] hover:bg-[#16a34a]/10 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-white border border-[#16a34a]/30 text-xs font-medium text-[#16a34a] hover:bg-[#16a34a]/10 cursor-pointer"
                     >
                       Source [{evId.slice(0, 8)}]
                     </button>
@@ -1036,7 +1068,7 @@ export function DebateInfographic({
           )}
         </div>
 
-        <div className="pt-4 border-t-2 border-[#dc2626]/50 space-y-4">
+        <div className="rounded-3xl border border-[#dc2626]/25 bg-[#fef2f2]/70 p-6 space-y-4">
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <span className="text-base font-bold text-[#dc2626] block">Bear Case (Risks & Why It Could Lag)</span>
@@ -1072,7 +1104,7 @@ export function DebateInfographic({
                         const found = evidenceById?.get(evId);
                         if (found && onSelectEvidence) onSelectEvidence(found);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-white/80 border border-[#dc2626]/30 text-xs font-medium text-[#dc2626] hover:bg-[#dc2626]/10 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-white border border-[#dc2626]/30 text-xs font-medium text-[#dc2626] hover:bg-[#dc2626]/10 cursor-pointer"
                     >
                       Source [{evId.slice(0, 8)}]
                     </button>
@@ -1084,8 +1116,114 @@ export function DebateInfographic({
         </div>
       </div>
 
+      {/* Additive Live NVIDIA NIM 3rd Debate Seat & Reasoning Advisor */}
+      {(nvidiaDebateReport || nvidiaReasoningReport) ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {nvidiaDebateReport && (
+            <div className="rounded-3xl border border-[#76b900]/30 bg-[#f7fee7]/70 p-6 space-y-4">
+              <div className="flex items-baseline justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#4d7c0f] block">
+                    Extra Debate Model · NVIDIA NIM
+                  </span>
+                  <span className="text-base font-bold text-[#365314] block">NVIDIA Debate Challenger</span>
+                  <span className="text-xs text-[#6e6e73]">
+                    {nvidiaDebateReport.model_name} · Stance: <strong className="capitalize">{nvidiaDebateReport.stance}</strong>
+                  </span>
+                </div>
+                {nvDebateConf !== null && <span className="text-xl font-bold tabular-nums text-[#4d7c0f]">{nvDebateConf}%</span>}
+              </div>
+
+              <p className="text-sm sm:text-base text-[#1d1d1f] leading-relaxed">{nvidiaDebateReport.summary}</p>
+
+              {(nvidiaDebateReport.supporting_arguments || []).length > 0 && (
+                <ul className="space-y-1.5 text-xs sm:text-sm text-[#424245]">
+                  {nvidiaDebateReport.supporting_arguments.slice(0, 3).map((arg, i) => (
+                    <li key={i}>• {arg}</li>
+                  ))}
+                </ul>
+              )}
+
+              {(nvidiaDebateReport.token_usage?.reasoningTrace || (nvidiaDebateReport.evidence_ids || []).length > 0) && (
+                <ReadMoreDisclosure label="Read more: NVIDIA reasoning trace & source citations">
+                  {nvidiaDebateReport.token_usage?.reasoningTrace && (
+                    <pre className="whitespace-pre-wrap rounded-xl bg-white/85 border border-black/[0.06] p-3 text-[11px] leading-relaxed text-[#424245] max-h-52 overflow-y-auto">
+                      {nvidiaDebateReport.token_usage.reasoningTrace}
+                    </pre>
+                  )}
+                  {(nvidiaDebateReport.evidence_ids || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {nvidiaDebateReport.evidence_ids.slice(0, 4).map((evId) => (
+                        <button
+                          key={evId}
+                          type="button"
+                          onClick={() => {
+                            const found = evidenceById?.get(evId);
+                            if (found && onSelectEvidence) onSelectEvidence(found);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-[#76b900]/35 text-xs font-medium text-[#365314] hover:bg-[#76b900]/10 cursor-pointer"
+                        >
+                          Source [{evId.slice(0, 8)}]
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </ReadMoreDisclosure>
+              )}
+            </div>
+          )}
+
+          {nvidiaReasoningReport && (
+            <div className="rounded-3xl border border-[#0071e3]/25 bg-[#f0f7ff]/70 p-6 space-y-4">
+              <div className="flex items-baseline justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#0071e3] block">
+                    Independent Reasoning Suggestions · NVIDIA NIM
+                  </span>
+                  <span className="text-base font-bold text-[#1d1d1f] block">NVIDIA Reasoning Advisor</span>
+                  <span className="text-xs text-[#6e6e73]">
+                    {nvidiaReasoningReport.model_name} · Posture: <strong className="capitalize">{nvidiaReasoningReport.stance}</strong>
+                  </span>
+                </div>
+                {nvAdvisorConf !== null && <span className="text-xl font-bold tabular-nums text-[#0071e3]">{nvAdvisorConf}%</span>}
+              </div>
+
+              <p className="text-sm sm:text-base text-[#1d1d1f] leading-relaxed">{nvidiaReasoningReport.summary}</p>
+
+              {(nvidiaReasoningReport.supporting_arguments || []).length > 0 && (
+                <ul className="space-y-1.5 text-xs sm:text-sm text-[#424245]">
+                  {nvidiaReasoningReport.supporting_arguments.slice(0, 3).map((arg, i) => (
+                    <li key={i}>• {arg}</li>
+                  ))}
+                </ul>
+              )}
+
+              {(nvidiaReasoningReport.token_usage?.reasoningTrace || (nvidiaReasoningReport.invalidation_conditions || []).length > 0) && (
+                <ReadMoreDisclosure label="Read more: NVIDIA reasoning trace & invalidation triggers">
+                  {(nvidiaReasoningReport.invalidation_conditions || []).length > 0 && (
+                    <p className="text-xs text-[#424245]">
+                      <strong>Invalidation:</strong> {nvidiaReasoningReport.invalidation_conditions.join(' · ')}
+                    </p>
+                  )}
+                  {nvidiaReasoningReport.token_usage?.reasoningTrace && (
+                    <pre className="whitespace-pre-wrap rounded-xl bg-white/85 border border-black/[0.06] p-3 text-[11px] leading-relaxed text-[#424245] max-h-52 overflow-y-auto">
+                      {nvidiaReasoningReport.token_usage.reasoningTrace}
+                    </pre>
+                  )}
+                </ReadMoreDisclosure>
+              )}
+            </div>
+          )}
+        </div>
+      ) : !nvidiaConfigured ? (
+        <div className="rounded-2xl border border-black/[0.06] bg-[#f5f5f7] px-5 py-3.5 text-xs text-[#6e6e73]">
+          <strong className="text-[#1d1d1f]">NVIDIA NIM Side-by-Side Debate & Reasoning:</strong> Set <code className="text-[#1d1d1f]">NVIDIA_API_KEY</code> in Vercel Environment Variables and redeploy to activate the live 3rd NVIDIA debate voice and reasoning advisor alongside Gemini.
+        </div>
+      ) : null}
+
+      {/* Why Agents Disagreed + Judge Resolution */}
       {(debateRecord || forecast?.judge_reasoning) && (
-        <div className="pt-6 border-t border-black/[0.08] space-y-5">
+        <div className="rounded-3xl border border-black/[0.06] bg-[#fafafa] p-6 space-y-5">
           <div className="flex items-center gap-2">
             <Scale className="w-5 h-5 text-[#0071e3]" />
             <h3 className="text-base font-bold text-[#1d1d1f]">Why Agents Disagreed & How the Independent Judge Decided</h3>
@@ -1095,7 +1233,7 @@ export function DebateInfographic({
             <p className="text-sm sm:text-base text-[#1d1d1f] leading-relaxed">{debateRecord.moderatorSummary}</p>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-3 border-t border-black/[0.06] text-xs sm:text-sm">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 border-t border-black/[0.06] text-xs sm:text-sm">
             <div className="space-y-2">
               <span className="font-bold text-[#16a34a] flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4" /> Accepted by Judge
@@ -1125,7 +1263,7 @@ export function DebateInfographic({
 
           {(forecast?.judge_reasoning?.unresolved_disagreements?.length > 0 ||
             (debateRecord?.disputedClaims || []).length > 0) && (
-            <div className="pt-4 border-t border-[#d97706]/35 space-y-2">
+            <div className="rounded-2xl bg-white border border-[#d97706]/25 p-4 space-y-2">
               <span className="text-xs font-bold text-[#92400e] flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-[#d97706]" />
                 Preserved Unresolved Disagreements (Not Flattened into Fake Consensus)
@@ -1145,9 +1283,9 @@ export function DebateInfographic({
 
           {(debateRecord?.disputedClaims || []).length > 0 && (
             <ReadMoreDisclosure label={`Read more: Inspect ${debateRecord.disputedClaims.length} specific disputed topic(s)`}>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
                 {debateRecord.disputedClaims.map((d, idx) => (
-                  <div key={idx} className="pt-3 border-t border-black/[0.08] space-y-1.5 text-xs">
+                  <div key={idx} className="rounded-2xl bg-white border border-black/[0.06] p-4 space-y-1.5 text-xs">
                     <span className="font-bold text-[#0071e3] block">{d.topic}</span>
                     <p className="text-[#16a34a]"><strong>Bull:</strong> {d.bullPosition}</p>
                     <p className="text-[#dc2626]"><strong>Bear:</strong> {d.bearPosition}</p>
@@ -1175,7 +1313,7 @@ export function ForecastInfographic({ symbol, forecast, priorForecast, history =
 
   return (
     <div className="space-y-6">
-      <div className="py-2 space-y-5 tabular-nums">
+      <div className="rounded-3xl border border-[#0071e3]/15 bg-gradient-to-br from-[#eff6ff] via-white to-[#f8fafc] p-6 sm:p-8 space-y-5 tabular-nums">
         <div className="flex flex-wrap items-baseline justify-between gap-4">
           <div>
             <GlossaryTerm
@@ -1208,7 +1346,7 @@ export function ForecastInfographic({ symbol, forecast, priorForecast, history =
         </div>
 
         <div className="space-y-2">
-          <div className="relative h-5 rounded-full bg-black/[0.08] overflow-hidden">
+          <div className="relative h-5 rounded-full bg-[#e5e7eb] overflow-hidden">
             {probPct !== null && (
               <div
                 className={cn(
@@ -1229,8 +1367,8 @@ export function ForecastInfographic({ symbol, forecast, priorForecast, history =
         </div>
 
         {/* Benchmark Outperformance vs Standalone Absolute Return Separation */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-black/[0.08]">
-          <div className="space-y-1.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+          <div className="rounded-2xl bg-white border border-black/[0.06] p-4 space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wide text-[#0071e3]">
                 1. Benchmark Relative Forecast (vs NIFTY 50)
@@ -1246,7 +1384,7 @@ export function ForecastInfographic({ symbol, forecast, priorForecast, history =
             </p>
           </div>
 
-          <div className="md:border-l md:border-black/[0.08] md:pl-6 space-y-1.5">
+          <div className="rounded-2xl bg-white border border-black/[0.06] p-4 space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wide text-[#1d1d1f]">
                 2. Absolute Return & Downside Scenario
@@ -1335,7 +1473,7 @@ export function PortfolioRiskInfographic({ riskData, analytics, decisionCard }) 
 
   return (
     <div className="space-y-6">
-      <div className="py-2 space-y-6 tabular-nums">
+      <div className="rounded-3xl bg-[#fafafa] border border-black/[0.06] p-6 sm:p-8 space-y-6 tabular-nums">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Capital Allocation */}
           <div className="space-y-2.5">
@@ -1343,7 +1481,7 @@ export function PortfolioRiskInfographic({ riskData, analytics, decisionCard }) 
               <span className="font-bold text-[#1d1d1f]">Virtual Capital Safety Split</span>
               <span className="text-[#6e6e73]">{formatInr(capital)}</span>
             </div>
-            <div className="h-4 rounded-full bg-black/[0.08] overflow-hidden flex">
+            <div className="h-4 rounded-full bg-[#e5e7eb] overflow-hidden flex">
               <div className="bg-[#0071e3] h-full" style={{ width: `${Math.min(100, investedPct)}%` }} />
               <div className="bg-[#16a34a]/55 h-full" style={{ width: `${Math.min(100, cashPct)}%` }} />
             </div>
@@ -1361,7 +1499,7 @@ export function PortfolioRiskInfographic({ riskData, analytics, decisionCard }) 
                 {stressDdPct.toFixed(2)}% / {maxDdLimitPct.toFixed(0)}% cap
               </span>
             </div>
-            <div className="h-4 rounded-full bg-black/[0.08] overflow-hidden">
+            <div className="h-4 rounded-full bg-[#e5e7eb] overflow-hidden">
               <div
                 className={cn('h-full rounded-full', stressDdPct >= maxDdLimitPct ? 'bg-[#dc2626]' : 'bg-[#16a34a]')}
                 style={{ width: `${Math.min(100, (stressDdPct / maxDdLimitPct) * 100)}%` }}
@@ -1391,7 +1529,7 @@ export function PortfolioRiskInfographic({ riskData, analytics, decisionCard }) 
                         <span className="text-[#1d1d1f] truncate">{sec}</span>
                         <span className="font-semibold">{pct.toFixed(1)}%</span>
                       </div>
-                      <div className="h-2.5 rounded-full bg-black/[0.08] overflow-hidden">
+                      <div className="h-2.5 rounded-full bg-[#e5e7eb] overflow-hidden">
                         <div
                           className={cn('h-full rounded-full', pct >= maxSectorLimitPct ? 'bg-[#dc2626]' : 'bg-[#0071e3]')}
                           style={{ width: `${Math.min(100, (pct / maxSectorLimitPct) * 100)}%` }}
@@ -1415,7 +1553,7 @@ export function PortfolioRiskInfographic({ riskData, analytics, decisionCard }) 
       </div>
 
       {(allocDecision || riskFlags.length > 0 || decisionCard?.humanReviewEscalation?.requiresHumanReview) && (
-        <div className="border-t border-black/[0.08] pt-5 space-y-2 text-xs sm:text-sm">
+        <div className="rounded-2xl border border-black/[0.06] bg-white p-5 space-y-2 text-xs sm:text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-bold text-[#1d1d1f]">
               Paper Portfolio Decision:{' '}
@@ -1431,7 +1569,7 @@ export function PortfolioRiskInfographic({ riskData, analytics, decisionCard }) 
             <p key={i} className="text-[#6e6e73]">• {r}</p>
           ))}
           {decisionCard?.humanReviewEscalation?.requiresHumanReview && (
-            <div className="border-l-2 border-[#d97706] pl-3 py-1 text-xs text-[#92400e] flex items-start gap-2">
+            <div className="rounded-xl bg-[#d97706]/10 px-4 py-2.5 text-xs text-[#92400e] flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#d97706]" />
               <span>
                 <strong>Human Review Required:</strong> {(decisionCard.humanReviewEscalation.reasons || []).join(' ')}
@@ -1462,7 +1600,7 @@ export function EvidenceQualityInfographic({ evidence = [], analystReports = [],
   const total = Math.max(1, stats.totalItems);
 
   return (
-    <div className="py-2 space-y-4 tabular-nums">
+    <div className="rounded-3xl border border-black/[0.06] bg-[#fafafa] p-6 space-y-4 tabular-nums">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-bold text-[#1d1d1f] flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-[#16a34a]" />
@@ -1471,7 +1609,7 @@ export function EvidenceQualityInfographic({ evidence = [], analystReports = [],
         <span className="text-xs text-[#6e6e73]">{stats.totalItems} audited records & claims</span>
       </div>
 
-      <div className="h-4 rounded-full bg-black/[0.08] overflow-hidden flex gap-0.5">
+      <div className="h-4 rounded-full bg-[#e5e7eb] overflow-hidden flex gap-0.5">
         {buckets.map((b) =>
           b.count > 0 ? (
             <div
@@ -1509,7 +1647,7 @@ export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence
       key: 'positive',
       title: 'Verified Positive News',
       badge: 'VERIFIED',
-      tone: 'border-[#16a34a]',
+      tone: 'border-[#16a34a]/20 bg-[#f0fdf4]/60',
       titleColor: 'text-[#16a34a]',
       items: newsAudit.verifiedPositive || [],
       empty: 'No verified positive news or company announcements in current feed.',
@@ -1518,7 +1656,7 @@ export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence
       key: 'negative',
       title: 'Verified Negative / Risk News',
       badge: 'VERIFIED',
-      tone: 'border-[#dc2626]',
+      tone: 'border-[#dc2626]/20 bg-[#fef2f2]/60',
       titleColor: 'text-[#dc2626]',
       items: newsAudit.verifiedNegative || [],
       empty: 'No verified negative news alerts in current feed.',
@@ -1527,7 +1665,7 @@ export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence
       key: 'quarantined',
       title: 'Unverified / Quarantined',
       badge: 'CONTESTED',
-      tone: 'border-[#d97706]',
+      tone: 'border-[#d97706]/25 bg-[#fffbeb]/70',
       titleColor: 'text-[#92400e]',
       items: newsAudit.unverifiedOrQuarantined || [],
       empty: 'Zero unverified rumours or injection attempts flagged.',
@@ -1535,8 +1673,8 @@ export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence
   ];
 
   return (
-    <div className="py-2 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-black/[0.08]">
+    <div className="rounded-3xl border border-black/[0.06] bg-white p-6 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Newspaper className="w-5 h-5 text-[#0071e3]" />
           <div>
@@ -1551,9 +1689,9 @@ export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence
         </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {groups.map((grp) => (
-          <div key={grp.key} className={cn('border-t-2 pt-3 space-y-3', grp.tone)}>
+          <div key={grp.key} className={cn('rounded-2xl border p-4 space-y-3', grp.tone)}>
             <div className="flex items-center justify-between gap-2">
               <span className={cn('text-xs font-bold', grp.titleColor)}>
                 {grp.title} ({grp.items.length})
@@ -1562,7 +1700,7 @@ export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence
             </div>
 
             {grp.items.length > 0 ? (
-              <div className="divide-y divide-black/[0.06]">
+              <div className="space-y-2.5">
                 {grp.items.slice(0, 4).map((item) => (
                   <button
                     key={item.id}
@@ -1571,7 +1709,7 @@ export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence
                       const found = evidenceById?.get(item.id);
                       if (found && onSelectEvidence) onSelectEvidence(found);
                     }}
-                    className="w-full text-left py-2.5 space-y-1 hover:text-[#0071e3] transition-colors cursor-pointer group"
+                    className="w-full text-left rounded-xl bg-white/95 border border-black/[0.06] p-3 space-y-1 hover:border-[#0071e3]/40 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[#6e6e73]">
                       <span className="uppercase text-[#0071e3]">
@@ -1579,7 +1717,7 @@ export function NewsAuditInfographic({ newsAudit, evidenceById, onSelectEvidence
                       </span>
                       <span className="tabular-nums">{item.publishedAt ? String(item.publishedAt).slice(0, 10) : 'Recent'}</span>
                     </div>
-                    <p className="text-xs font-semibold text-[#1d1d1f] group-hover:text-[#0071e3] line-clamp-2">{item.title}</p>
+                    <p className="text-xs font-semibold text-[#1d1d1f] line-clamp-2">{item.title}</p>
                     <p className="text-[11px] text-[#6e6e73] truncate">{item.publisher || 'Source vault'}</p>
                   </button>
                 ))}
@@ -1609,7 +1747,7 @@ export function QualityGateScorecard({ qualityGate }) {
 
   if (!qualityGate) {
     return (
-      <div className="py-6 text-center text-xs text-[#6e6e73] border-y border-black/[0.08]">
+      <div className="rounded-3xl border border-black/[0.06] bg-[#fafafa] p-6 text-center text-xs text-[#6e6e73]">
         Run the multi-agent research pipeline above to audit the report against the 100-point Chief Research Editor Quality Gate.
       </div>
     );
@@ -1621,19 +1759,19 @@ export function QualityGateScorecard({ qualityGate }) {
   const activeChain = chains[selectedChainKey] || Object.values(chains)[0] || null;
   const repairLog = qualityGate.repairLog || [];
 
-  const bandAccent = qualityGate.criticalFailureOverride
-    ? 'border-[#dc2626]'
+  const bandColor = qualityGate.criticalFailureOverride
+    ? 'border-[#dc2626]/30 bg-gradient-to-br from-[#fef2f2] to-white'
     : score >= 90
-      ? 'border-[#16a34a]'
+      ? 'border-[#16a34a]/25 bg-gradient-to-br from-[#f0fdf4] via-white to-[#f8fafc]'
       : score >= 80
-        ? 'border-[#0071e3]'
-        : 'border-[#d97706]';
+        ? 'border-[#0071e3]/25 bg-gradient-to-br from-[#eff6ff] via-white to-[#f8fafc]'
+        : 'border-[#d97706]/30 bg-gradient-to-br from-[#fffbeb] to-white';
 
   return (
     <div className="space-y-6">
       {/* Critical Failure Override Banner */}
       {qualityGate.criticalFailureOverride && (
-        <div className="border-l-2 border-[#dc2626] pl-4 py-1 flex items-start gap-3">
+        <div className="rounded-2xl border border-[#dc2626]/35 bg-[#fef2f2] p-5 flex items-start gap-3">
           <ShieldAlert className="w-5 h-5 text-[#dc2626] shrink-0 mt-0.5" />
           <div className="space-y-1">
             <h4 className="text-sm font-bold text-[#991b1b]">
@@ -1647,8 +1785,8 @@ export function QualityGateScorecard({ qualityGate }) {
       )}
 
       {/* Main 100-Point Scorecard Canvas */}
-      <div className={cn('border-t-2 pt-5 space-y-6 tabular-nums', bandAccent)}>
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-black/[0.08]">
+      <div className={cn('rounded-3xl border p-6 sm:p-8 space-y-6 tabular-nums', bandColor)}>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-black/[0.06]">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0071e3]">
               <Award className="w-4 h-4" />
@@ -1694,7 +1832,7 @@ export function QualityGateScorecard({ qualityGate }) {
                     {item.score} / {item.max}
                   </span>
                 </div>
-                <div className="h-2.5 rounded-full bg-black/[0.08] overflow-hidden">
+                <div className="h-2.5 rounded-full bg-[#e5e7eb] overflow-hidden">
                   <div
                     className={cn(
                       'h-full rounded-full transition-all',
@@ -1727,21 +1865,19 @@ export function QualityGateScorecard({ qualityGate }) {
             </div>
 
             {repairLog.length > 0 && (
-              <div className="space-y-2 pt-3 border-t border-black/[0.08]">
+              <div className="space-y-1.5 pt-2 border-t border-black/[0.06]">
                 <strong className="text-[#1d1d1f] block">Auto-Repair Cycle History (Max 2):</strong>
-                <div className="divide-y divide-black/[0.06]">
-                  {repairLog.map((entry) => (
-                    <div key={entry.cycle} className="py-2 space-y-1">
-                      <div className="flex items-center justify-between font-semibold text-[#1d1d1f]">
-                        <span>{entry.cycle === 0 ? 'Initial Draft Audit' : `Repair Cycle ${entry.cycle}`}</span>
-                        <span>Score {entry.score}/100 ({entry.band})</span>
-                      </div>
-                      {(entry.actions || []).length > 0 && (
-                        <p className="text-[#0071e3]">Actions: {entry.actions.join(' · ')}</p>
-                      )}
+                {repairLog.map((entry) => (
+                  <div key={entry.cycle} className="rounded-xl bg-white border border-black/[0.05] p-3 space-y-1">
+                    <div className="flex items-center justify-between font-semibold text-[#1d1d1f]">
+                      <span>{entry.cycle === 0 ? 'Initial Draft Audit' : `Repair Cycle ${entry.cycle}`}</span>
+                      <span>Score {entry.score}/100 ({entry.band})</span>
                     </div>
-                  ))}
-                </div>
+                    {(entry.actions || []).length > 0 && (
+                      <p className="text-[#0071e3]">Actions: {entry.actions.join(' · ')}</p>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -1750,7 +1886,7 @@ export function QualityGateScorecard({ qualityGate }) {
 
       {/* Forced 5-Step Reasoning Chains Explorer */}
       {Object.keys(chains).length > 0 && (
-        <div className="border-t border-black/[0.08] pt-6 space-y-4">
+        <div className="rounded-3xl border border-black/[0.06] bg-white p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#0071e3] block">
@@ -1773,7 +1909,7 @@ export function QualityGateScorecard({ qualityGate }) {
                   'px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-colors border',
                   selectedChainKey === key
                     ? 'bg-[#1d1d1f] text-white border-[#1d1d1f] font-semibold'
-                    : 'bg-transparent text-[#52525b] border-black/[0.12] hover:border-black/30 hover:text-[#1d1d1f]'
+                    : 'bg-[#f5f5f7] text-[#52525b] border-transparent hover:bg-[#e8e8ed]'
                 )}
               >
                 {PILLAR_LABELS[key] || key}
@@ -1782,7 +1918,7 @@ export function QualityGateScorecard({ qualityGate }) {
           </div>
 
           {activeChain && (
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-4 pt-2 border-t border-black/[0.06]">
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-3 pt-2">
               {[
                 { num: '1. Observation', val: activeChain.observation },
                 { num: '2. Evidence', val: activeChain.evidence },
@@ -1790,7 +1926,7 @@ export function QualityGateScorecard({ qualityGate }) {
                 { num: '4. Limitation', val: activeChain.limitation },
                 { num: '5. Implication', val: activeChain.implication },
               ].map((step) => (
-                <div key={step.num} className="pt-2 md:border-l md:first:border-l-0 md:first:pl-0 md:pl-4 border-black/[0.06] space-y-1.5">
+                <div key={step.num} className="rounded-2xl bg-[#fafafa] border border-black/[0.05] p-3.5 space-y-1.5">
                   <span className="text-[11px] font-bold text-[#0071e3] block">{step.num}</span>
                   <p className="text-xs text-[#1d1d1f] leading-relaxed">{step.val}</p>
                 </div>
@@ -1813,19 +1949,19 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
   const verdictStyle =
     yesNoDecision?.verdict === 'YES'
       ? {
-          wrap: 'border-[#16a34a]',
-          badge: 'text-[#15803d]',
+          wrap: 'border-[#16a34a]/30 bg-gradient-to-br from-[#f0fdf4] via-white to-[#f8fafc]',
+          badge: 'bg-[#16a34a] text-white',
           title: 'text-[#15803d]',
         }
       : yesNoDecision?.verdict === 'NO'
         ? {
-            wrap: 'border-[#dc2626]',
-            badge: 'text-[#b91c1c]',
+            wrap: 'border-[#dc2626]/30 bg-gradient-to-br from-[#fef2f2] via-white to-[#f8fafc]',
+            badge: 'bg-[#dc2626] text-white',
             title: 'text-[#b91c1c]',
           }
         : {
-            wrap: 'border-[#d97706]',
-            badge: 'text-[#92400e]',
+            wrap: 'border-[#d97706]/30 bg-gradient-to-br from-[#fffbeb] via-white to-[#f8fafc]',
+            badge: 'bg-[#d97706] text-white',
             title: 'text-[#92400e]',
           };
 
@@ -1840,14 +1976,14 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
   const posPct = (v) => (typeof v === 'number' ? Math.max(2, Math.min(98, ((v - minScale) / spanScale) * 100)) : null);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* A. YES / HOLD / NO DIRECT DECISION & WHEN-TO-BUY / HOLD-OR-EXIT RULES */}
       {yesNoDecision && (
-        <div className={cn('border-t-2 pt-5 space-y-5', verdictStyle.wrap)}>
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-black/[0.08]">
+        <div className={cn('rounded-3xl border p-6 sm:p-7 space-y-5', verdictStyle.wrap)}>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-black/[0.06]">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className={cn('text-xs font-bold tracking-wider uppercase', verdictStyle.badge)}>
+                <span className={cn('px-3 py-1 rounded-xl text-xs font-bold tracking-wide uppercase', verdictStyle.badge)}>
                   {yesNoDecision.badge}
                 </span>
                 <span className="text-xs font-medium text-[#6e6e73]">
@@ -1861,8 +1997,8 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
             <EpistemicBadge label="SUPPORTED INFERENCE" />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="border-l-2 border-[#16a34a] pl-4 space-y-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="rounded-2xl bg-white/95 border border-[#16a34a]/20 p-5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wide text-[#16a34a]">
                   When to Buy (Paper Entry Checklist)
@@ -1876,7 +2012,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
               </ul>
             </div>
 
-            <div className="border-l-2 border-[#dc2626] pl-4 space-y-2.5">
+            <div className="rounded-2xl bg-white/95 border border-[#dc2626]/20 p-5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wide text-[#dc2626]">
                   When to Hold or Exit (Risk Discipline)
@@ -1895,7 +2031,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
 
       {/* B. VERIFIED HIGHEST PEAK & EXPECTED 4-WEEK SCENARIO BANDS */}
       {(highestPeak || expected4WeekScenarios) && (
-        <div className="border-t border-black/[0.08] pt-6 space-y-6 tabular-nums">
+        <div className="rounded-3xl border border-black/[0.06] bg-white p-6 sm:p-7 space-y-6 tabular-nums">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
               <h3 className="text-base sm:text-lg font-bold text-[#1d1d1f]">
@@ -1910,7 +2046,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
 
           {/* Highlighted Peak Strip */}
           {highestPeak && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-black/[0.08]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 rounded-2xl bg-[#fafafa] border border-black/[0.06] p-4">
               <div>
                 <span className="text-[11px] font-medium text-[#6e6e73] block">
                   {highestPeak.peakSourceLabel || 'Highest Peak'}
@@ -1951,10 +2087,10 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
           {/* Visual Horizontal Price Map (Stop -> Current -> Bull -> Highest Peak) */}
           {scaleNums.length >= 2 && (
             <div className="space-y-2 pt-1">
-              <div className="relative h-7 rounded-full bg-black/[0.06] overflow-visible">
+              <div className="relative h-8 rounded-2xl bg-[#f5f5f7] border border-black/[0.06] overflow-visible">
                 {stopP && bullP && (
                   <div
-                    className="absolute top-1.5 bottom-1.5 rounded-full bg-gradient-to-r from-[#dc2626]/25 via-[#0071e3]/25 to-[#16a34a]/30"
+                    className="absolute top-2 bottom-2 rounded-full bg-gradient-to-r from-[#dc2626]/25 via-[#0071e3]/25 to-[#16a34a]/30"
                     style={{
                       left: `${posPct(stopP)}%`,
                       width: `${Math.max(4, (posPct(bullP) || 50) - (posPct(stopP) || 10))}%`,
@@ -1988,10 +2124,10 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
             </div>
           )}
 
-          {/* 3 Expected 4-Week Scenario Columns */}
+          {/* 3 Expected 4-Week Scenario Cards */}
           {expected4WeekScenarios && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
-              <div className="border-t-2 border-[#dc2626] pt-3 space-y-1.5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="rounded-2xl border border-[#dc2626]/20 bg-[#fef2f2]/60 p-4 space-y-1.5">
                 <span className="text-[11px] font-bold uppercase text-[#dc2626]">
                   {expected4WeekScenarios.bearCase?.label}
                 </span>
@@ -2004,7 +2140,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
                 <p className="text-xs text-[#424245] leading-relaxed">{expected4WeekScenarios.bearCase?.condition}</p>
               </div>
 
-              <div className="border-t-2 border-[#0071e3] pt-3 space-y-1.5">
+              <div className="rounded-2xl border border-black/[0.08] bg-[#fafafa] p-4 space-y-1.5">
                 <span className="text-[11px] font-bold uppercase text-[#0071e3]">
                   {expected4WeekScenarios.baseCase?.label}
                 </span>
@@ -2016,7 +2152,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
                 <p className="text-xs text-[#424245] leading-relaxed">{expected4WeekScenarios.baseCase?.condition}</p>
               </div>
 
-              <div className="border-t-2 border-[#16a34a] pt-3 space-y-1.5">
+              <div className="rounded-2xl border border-[#16a34a]/20 bg-[#f0fdf4]/60 p-4 space-y-1.5">
                 <span className="text-[11px] font-bold uppercase text-[#16a34a]">
                   {expected4WeekScenarios.bullCase?.label}
                 </span>
@@ -2035,8 +2171,8 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
 
       {/* C. EVIDENCE-GROUNDED PROS VS CONS */}
       {(pros.length > 0 || cons.length > 0) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 border-t border-black/[0.08] pt-6">
-          <div className="border-l-2 border-[#16a34a] pl-4 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="rounded-3xl border border-[#16a34a]/20 bg-[#f0fdf4]/50 p-6 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-[#16a34a] flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4" /> Verified Strengths (Pros)
@@ -2052,7 +2188,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
             </ul>
           </div>
 
-          <div className="border-l-2 border-[#dc2626] pl-4 space-y-3">
+          <div className="rounded-3xl border border-[#dc2626]/20 bg-[#fef2f2]/50 p-6 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-bold text-[#dc2626] flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4" /> Risks & Data Gaps (Cons)
@@ -2072,7 +2208,7 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
 
       {/* D. REAL-TIME QUANT ALGORITHMS USED */}
       {algorithmsUsed.length > 0 && (
-        <div className="border-t border-black/[0.08] pt-6 space-y-4">
+        <div className="rounded-3xl border border-black/[0.06] bg-white p-6 sm:p-7 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-bold text-[#1d1d1f]">
@@ -2085,15 +2221,15 @@ export function ActionAndScenariosInfographic({ symbol, quote, actionSummary }) 
             <EpistemicBadge label="CALCULATED" />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 tabular-nums">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 tabular-nums">
             {algorithmsUsed.map((alg) => (
-              <div key={alg.id} className="border-t border-black/[0.08] pt-3 space-y-1.5">
+              <div key={alg.id} className="rounded-2xl border border-black/[0.06] bg-[#fafafa] p-4 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#1d1d1f]">{alg.name}</span>
                   <EpistemicBadge label={alg.status} />
                 </div>
                 <p className="text-sm font-bold text-[#0071e3]">{alg.liveValue}</p>
-                <p className="text-[11px] font-mono text-[#52525b] py-0.5">
+                <p className="text-[11px] font-mono text-[#6e6e73] bg-white rounded-lg px-2.5 py-1 border border-black/[0.04]">
                   {alg.formula}
                 </p>
                 <p className="text-xs text-[#424245] leading-relaxed">{alg.simpleMeaning}</p>
