@@ -46,12 +46,15 @@ export const pulseApi = {
   getIntraday: (symbol = 'NIFTY 50') =>
     request(`/api/pulse/intraday?symbol=${encodeURIComponent(symbol)}`),
   getHealth: () => request('/api/health'),
-  demoLogin: () => request('/api/auth/demo', { method: 'POST' }),
-  googleDemoLogin: () => request('/api/auth/google-demo', { method: 'POST' }),
-  requestOtp: (payload) =>
-    request('/api/auth/request-otp', { method: 'POST', body: JSON.stringify(payload) }),
-  verifyOtp: (payload) =>
-    request('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify(payload) }),
+  getAuthDiagnostics: () => request('/api/auth/diagnostics'),
+  requestRegistrationOtp: (payload) =>
+    request('/api/auth/register/request-otp', { method: 'POST', body: JSON.stringify(payload) }),
+  verifyRegistrationOtp: (payload) =>
+    request('/api/auth/register/verify-otp', { method: 'POST', body: JSON.stringify(payload) }),
+  completeRegistration: (payload) =>
+    request('/api/auth/register/complete', { method: 'POST', body: JSON.stringify(payload) }),
+  exchangeFirebaseSession: (payload) =>
+    request('/api/auth/firebase-session', { method: 'POST', body: JSON.stringify(payload) }),
   getMe: () => request('/api/auth/me'),
   updatePreferences: (prefs) =>
     request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(prefs) }),

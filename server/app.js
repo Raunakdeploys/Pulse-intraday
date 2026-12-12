@@ -19,6 +19,12 @@ export function createExpressApp() {
 
   const app = express();
   app.set('trust proxy', true);
+  app.use((req, res, next) => {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
   app.use(express.json({ limit: '512kb' }));
 
   const db = getDb();

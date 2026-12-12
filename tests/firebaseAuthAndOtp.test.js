@@ -1,0 +1,371 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import test from 'node:test';
+import express from 'express';
+import { initDatabase } from '../server/db/database.js';
+import { createPulseRouter } from '../server/routes/pulseApi.js';
+import {
+  OTP_MAX_ATTEMPTS,
+  consumeVerificationGrant,
+  requestRegistrationOtp,
+  validateEmailAddress,
+  validatePasswordStrength,
+  verifyRegistrationOtp,
+} from '../server/services/emailOtpService.js';
+import { ensurePulseSchema } from '../server/db/pulseStore.js';
+
+function startAuthTestServer({ sendEmailFn = null, verifyIdTokenFn = null } = {}) {
+  const db = ensurePulseSchema(initDatabase(':memory:'));
+  const app = express();
+  app.use(express.json());
+  app.use(
+    '/api',
+    createPulseRouter({
+      marketAdapter: { getHealthStatus: () => ({}) },
+      db,
+      sendEmailFn,
+      verifyIdTokenFn,
+    })
+  );
+  const server = http.createServer(app);
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, baseUrl: `http://127.0.0.1:${addr.port}`, db });
+    });
+  });
+}
+
+async function apiJson(baseUrl, path, { method = 'GET', token = '', body, headers = {} } = {}) {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const text = await res.text();
+  let json = {};
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    json = { rawText: text };
+  }
+  return { status: res.status, json };
+}
+
+test('Validation helpers enforce email format and all 5 password strength rules', () => {
+  assert.equal(validateEmailAddress('trader@example.com'), true);
+  assert.equal(validateEmailAddress('bad-email@'), false);
+  assert.equal(validateEmailAddress(''), false);
+
+  assert.equal(validatePasswordStrength('Ab1!').valid, false); // too short (<6)
+  assert.equal(validatePasswordStrength('abcdef1!').valid, false); // missing uppercase
+  assert.equal(validatePasswordStrength('ABCDEF1!').valid, false); // missing lowercase
+  assert.equal(validatePasswordStrength('Abcdef!@').valid, false); // missing number
+  assert.equal(validatePasswordStrength('Abcdef12').valid, false); // missing special
+  assert.equal(validatePasswordStrength('Strong#1').valid, true);
+});
+
+test('OTP endpoint fails cleanly with 503 when RESEND_API_KEY is missing and never leaks plaintext OTPs', async () => {
+  const prevResend = process.env.RESEND_API_KEY;
+  delete process.env.RESEND_API_KEY;
+  const { server, baseUrl } = await startAuthTestServer();
+  try {
+    const res = await apiJson(baseUrl, '/api/auth/register/request-otp', {
+      method: 'POST',
+      body: { fullName: 'Aarav Mehta', email: 'aarav@example.com' },
+    });
+    assert.equal(res.status, 503);
+    assert.equal(res.json.code, 'EMAIL_PROVIDER_NOT_CONFIGURED');
+    assert.equal(res.json.code?.match(/^\d{6}$/), null);
+    assert.equal(res.json.sandboxPreviewCode, undefined);
+  } finally {
+    if (prevResend !== undefined) process.env.RESEND_API_KEY = prevResend;
+    server.close();
+  }
+});
+
+test('Registration OTP lifecycle: CSPRNG issuance without response leak, cooldown, 5-attempt lockout, single-use replay protection, and Firebase completion', async () => {
+  const sentEmails = [];
+  const { server, baseUrl, db } = await startAuthTestServer({
+    sendEmailFn: async (payload) => {
+      sentEmails.push(payload);
+      return { messageId: `mock_${sentEmails.length}` };
+    },
+    verifyIdTokenFn: async (idToken) => {
+      if (idToken === 'valid-firebase-token-aarav') {
+        return {
+          uid: 'uid_aarav_1',
+          email: 'aarav@example.com',
+          emailVerified: false,
+          displayName: 'Aarav Mehta',
+          photoURL: '',
+          signInProvider: 'password',
+        };
+      }
+      if (idToken === 'valid-google-token-priya') {
+        return {
+          uid: 'uid_priya_1',
+          email: 'priya@example.com',
+          emailVerified: true,
+          displayName: 'Priya Nair',
+          photoURL: 'https://lh3.googleusercontent.com/photo.jpg',
+          signInProvider: 'google.com',
+        };
+      }
+      const err = new Error('Invalid Firebase ID token.');
+      err.status = 401;
+      throw err;
+    },
+  });
+
+  try {
+    // 1. Unauthenticated protected route fails with 401
+    const unauthTrades = await apiJson(baseUrl, '/api/trades');
+    assert.equal(unauthTrades.status, 401);
+
+    // 2. Diagnostics reports Vercel-aware host and Firebase config
+    const diag = await apiJson(baseUrl, '/api/auth/diagnostics', {
+      headers: { 'x-forwarded-host': 'pulse-app.vercel.app', 'x-forwarded-proto': 'https' },
+    });
+    assert.equal(diag.status, 200);
+    assert.equal(diag.json.hostname, 'pulse-app.vercel.app');
+    assert.equal(diag.json.firebaseConfigured, true);
+    assert.equal(diag.json.environment, 'vercel');
+
+    // 3. Request OTP dispatches via Resend adapter and never leaks code in JSON
+    const req1 = await apiJson(baseUrl, '/api/auth/register/request-otp', {
+      method: 'POST',
+      body: { fullName: 'Aarav Mehta', email: 'Aarav@Example.com' },
+    });
+    assert.equal(req1.status, 200);
+    assert.equal(req1.json.email, 'aarav@example.com');
+    assert.ok(req1.json.challengeId);
+    assert.ok(req1.json.challengeToken);
+    assert.equal(sentEmails.length, 1);
+    const issuedCode = sentEmails[0].code;
+    assert.match(issuedCode, /^\d{6}$/);
+    assert.equal(JSON.stringify(req1.json).includes(issuedCode), false);
+
+    // 4. Cooldown blocks immediate resend within 60 seconds
+    const resendTooFast = await apiJson(baseUrl, '/api/auth/register/request-otp', {
+      method: 'POST',
+      body: { fullName: 'Aarav Mehta', email: 'aarav@example.com' },
+    });
+    assert.equal(resendTooFast.status, 429);
+    assert.equal(resendTooFast.json.code, 'OTP_COOLDOWN_ACTIVE');
+
+    // 5. Wrong OTP attempts decrement remainingAttempts and lock on attempt #5
+    const badCode = issuedCode === '000000' ? '999999' : '000000';
+    for (let i = 1; i < OTP_MAX_ATTEMPTS; i += 1) {
+      const badTry = await apiJson(baseUrl, '/api/auth/register/verify-otp', {
+        method: 'POST',
+        body: {
+          challengeId: req1.json.challengeId,
+          email: 'aarav@example.com',
+          code: badCode,
+        },
+      });
+      assert.equal(badTry.status, 401);
+      assert.equal(badTry.json.remainingAttempts, OTP_MAX_ATTEMPTS - i);
+    }
+    const lockedTry = await apiJson(baseUrl, '/api/auth/register/verify-otp', {
+      method: 'POST',
+      body: {
+        challengeId: req1.json.challengeId,
+        email: 'aarav@example.com',
+        code: badCode,
+      },
+    });
+    assert.equal(lockedTry.status, 429);
+    assert.equal(lockedTry.json.code, 'OTP_MAX_ATTEMPTS');
+
+    // Even the real code must fail once max attempts reached
+    const afterLockCorrect = await apiJson(baseUrl, '/api/auth/register/verify-otp', {
+      method: 'POST',
+      body: {
+        challengeId: req1.json.challengeId,
+        email: 'aarav@example.com',
+        code: issuedCode,
+      },
+    });
+    assert.equal(afterLockCorrect.status, 429);
+
+    // 6. Advance timestamp on old challenge past cooldown, request fresh OTP, ensure old challenge superseded
+    db.prepare('UPDATE otp_challenges SET created_at = ? WHERE id = ?').run(
+      new Date(Date.now() - 120_000).toISOString(),
+      req1.json.challengeId
+    );
+    const req2 = await apiJson(baseUrl, '/api/auth/register/request-otp', {
+      method: 'POST',
+      body: { fullName: 'Aarav Mehta', email: 'aarav@example.com' },
+    });
+    assert.equal(req2.status, 200);
+    const secondCode = sentEmails[1].code;
+
+    const oldChallengeSuperseded = await apiJson(baseUrl, '/api/auth/register/verify-otp', {
+      method: 'POST',
+      body: {
+        challengeId: req1.json.challengeId,
+        email: 'aarav@example.com',
+        code: issuedCode,
+      },
+    });
+    assert.equal(oldChallengeSuperseded.status, 410);
+    assert.equal(oldChallengeSuperseded.json.code, 'OTP_SUPERSEDED');
+
+    // 7. Verify fresh OTP atomically and guard against OTP replay
+    const okVerify = await apiJson(baseUrl, '/api/auth/register/verify-otp', {
+      method: 'POST',
+      body: {
+        challengeId: req2.json.challengeId,
+        email: 'aarav@example.com',
+        code: secondCode,
+      },
+    });
+    assert.equal(okVerify.status, 200);
+    assert.equal(okVerify.json.verified, true);
+    assert.ok(okVerify.json.verificationToken);
+
+    const replayOtp = await apiJson(baseUrl, '/api/auth/register/verify-otp', {
+      method: 'POST',
+      body: {
+        challengeId: req2.json.challengeId,
+        email: 'aarav@example.com',
+        code: secondCode,
+      },
+    });
+    assert.equal(replayOtp.status, 409);
+    assert.equal(replayOtp.json.code, 'OTP_ALREADY_USED');
+
+    // 8. Complete registration with verified Firebase ID token + OTP verification grant
+    const completeRes = await apiJson(baseUrl, '/api/auth/register/complete', {
+      method: 'POST',
+      body: {
+        idToken: 'valid-firebase-token-aarav',
+        verificationToken: okVerify.json.verificationToken,
+        fullName: 'Aarav Mehta',
+      },
+    });
+    assert.equal(completeRes.status, 201);
+    assert.equal(completeRes.json.otpVerified, true);
+    assert.equal(completeRes.json.user.uid, 'uid_aarav_1');
+    assert.ok(completeRes.json.token);
+
+    // 9. Replaying verificationToken must fail with 409
+    const replayGrant = await apiJson(baseUrl, '/api/auth/register/complete', {
+      method: 'POST',
+      body: {
+        idToken: 'valid-firebase-token-aarav',
+        verificationToken: okVerify.json.verificationToken,
+        fullName: 'Aarav Mehta',
+      },
+    });
+    assert.equal(replayGrant.status, 409);
+
+    // 10. Duplicate email registration request must be rejected cleanly with 409
+    const dupOtpReq = await apiJson(baseUrl, '/api/auth/register/request-otp', {
+      method: 'POST',
+      body: { fullName: 'Aarav Mehta', email: 'aarav@example.com' },
+    });
+    assert.equal(dupOtpReq.status, 409);
+    assert.equal(dupOtpReq.json.code, 'EMAIL_ALREADY_REGISTERED');
+
+    // 11. Google Firebase session exchange issues verified session and accepts /api/auth/me
+    const googleSession = await apiJson(baseUrl, '/api/auth/firebase-session', {
+      method: 'POST',
+      body: { idToken: 'valid-google-token-priya' },
+    });
+    assert.equal(googleSession.status, 200);
+    assert.equal(googleSession.json.user.authMode, 'google');
+    assert.equal(googleSession.json.user.emailVerified, true);
+    assert.equal(googleSession.json.user.photoURL, 'https://lh3.googleusercontent.com/photo.jpg');
+
+    const meRes = await apiJson(baseUrl, '/api/auth/me', { token: googleSession.json.token });
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.json.user.email, 'priya@example.com');
+
+    // 12. Invalid Firebase token rejected with 401
+    const badFirebase = await apiJson(baseUrl, '/api/auth/firebase-session', {
+      method: 'POST',
+      body: { idToken: 'forged-token' },
+    });
+    assert.equal(badFirebase.status, 401);
+  } finally {
+    server.close();
+  }
+});
+
+test('OTP expiration check rejects challenges after 5 minutes', async () => {
+  const db = ensurePulseSchema(initDatabase(':memory:'));
+  let capturedCode = '';
+  const issued = await requestRegistrationOtp(db, {
+    fullName: 'Rohan Kulkarni',
+    email: 'rohan@example.com',
+    clientIp: '127.0.0.1',
+    sendEmailFn: async ({ code }) => {
+      capturedCode = code;
+      return { messageId: 'ok' };
+    },
+  });
+
+  assert.throws(
+    () =>
+      verifyRegistrationOtp(db, {
+        challengeId: issued.challengeId,
+        challengeToken: issued.challengeToken,
+        email: 'rohan@example.com',
+        code: capturedCode,
+        nowMs: Date.now() + 301_000,
+      }),
+    (err) => err.status === 410 && err.code === 'OTP_EXPIRED'
+  );
+});
+
+test('Grant consumption enforces exact email binding', async () => {
+  const db = ensurePulseSchema(initDatabase(':memory:'));
+  let capturedCode = '';
+  const issued = await requestRegistrationOtp(db, {
+    fullName: 'Meera Kapoor',
+    email: 'meera@example.com',
+    clientIp: '127.0.0.1',
+    sendEmailFn: async ({ code }) => {
+      capturedCode = code;
+      return { messageId: 'ok' };
+    },
+  });
+  const verified = verifyRegistrationOtp(db, {
+    challengeId: issued.challengeId,
+    challengeToken: issued.challengeToken,
+    email: 'meera@example.com',
+    code: capturedCode,
+  });
+
+  assert.throws(
+    () =>
+      consumeVerificationGrant(db, {
+        verificationToken: verified.verificationToken,
+        email: 'attacker@example.com',
+      }),
+    (err) => err.status === 403 && err.code === 'VERIFICATION_EMAIL_MISMATCH'
+  );
+});
+
+test('Demo auth routes refuse requests in production / VERCEL runtime', async () => {
+  const prevEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  const { server, baseUrl } = await startAuthTestServer();
+  try {
+    const demoRes = await apiJson(baseUrl, '/api/auth/demo', { method: 'POST' });
+    const gDemoRes = await apiJson(baseUrl, '/api/auth/google-demo', { method: 'POST' });
+    assert.equal(demoRes.status, 403);
+    assert.equal(gDemoRes.status, 403);
+  } finally {
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
+    server.close();
+  }
+});

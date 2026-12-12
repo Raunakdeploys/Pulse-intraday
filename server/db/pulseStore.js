@@ -44,21 +44,67 @@ export function ensurePulseSchema(customDb = null) {
     CREATE TABLE IF NOT EXISTS otp_challenges (
       id TEXT PRIMARY KEY,
       email TEXT NOT NULL,
+      full_name TEXT NOT NULL DEFAULT '',
       code_hash TEXT NOT NULL,
       expires_at TEXT NOT NULL,
       attempts INTEGER NOT NULL DEFAULT 0,
+      used_at TEXT,
+      superseded_at TEXT,
+      created_ip TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS otp_verified_grants (
+      token_hash TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      full_name TEXT NOT NULL DEFAULT '',
+      challenge_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS registered_accounts (
+      email TEXT PRIMARY KEY,
+      uid TEXT,
+      display_name TEXT NOT NULL DEFAULT '',
+      provider_id TEXT NOT NULL DEFAULT 'password',
+      otp_verified INTEGER NOT NULL DEFAULT 0,
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS otp_rate_limits (
+      bucket_key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 0,
+      window_start INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS user_sessions (
       token TEXT PRIMARY KEY,
+      uid TEXT,
       email TEXT NOT NULL,
       display_name TEXT NOT NULL,
       auth_mode TEXT NOT NULL,
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      photo_url TEXT NOT NULL DEFAULT '',
       preferences_json TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
   `);
+
+  const otpCols = db.prepare('PRAGMA table_info(otp_challenges)').all().map((c) => c.name);
+  if (!otpCols.includes('full_name')) db.exec("ALTER TABLE otp_challenges ADD COLUMN full_name TEXT NOT NULL DEFAULT '';");
+  if (!otpCols.includes('used_at')) db.exec('ALTER TABLE otp_challenges ADD COLUMN used_at TEXT;');
+  if (!otpCols.includes('superseded_at')) db.exec('ALTER TABLE otp_challenges ADD COLUMN superseded_at TEXT;');
+  if (!otpCols.includes('created_ip')) db.exec("ALTER TABLE otp_challenges ADD COLUMN created_ip TEXT NOT NULL DEFAULT '';");
+
+  const sessCols = db.prepare('PRAGMA table_info(user_sessions)').all().map((c) => c.name);
+  if (!sessCols.includes('uid')) db.exec('ALTER TABLE user_sessions ADD COLUMN uid TEXT;');
+  if (!sessCols.includes('email_verified')) db.exec('ALTER TABLE user_sessions ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0;');
+  if (!sessCols.includes('photo_url')) db.exec("ALTER TABLE user_sessions ADD COLUMN photo_url TEXT NOT NULL DEFAULT '';");
+  db.exec('CREATE INDEX IF NOT EXISTS idx_otp_email_created ON otp_challenges(email, created_at DESC);');
 
   const tradeCols = db.prepare('PRAGMA table_info(journal_trades)').all().map((c) => c.name);
   if (!tradeCols.includes('updated_at')) {
@@ -206,8 +252,15 @@ export function ensurePulseSchema(customDb = null) {
   return db;
 }
 
+const PROCESS_FALLBACK_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+const PROCESS_FALLBACK_OTP_SECRET = crypto.randomBytes(32).toString('hex');
+
 function getSessionSecret() {
-  return process.env.SESSION_SECRET || process.env.GEMINI_API_KEY || 'pulse_intraday_default_hmac_key_v1';
+  return process.env.SESSION_SECRET || process.env.OTP_SECRET || process.env.GEMINI_API_KEY || PROCESS_FALLBACK_SESSION_SECRET;
+}
+
+export function getOtpSecret() {
+  return process.env.OTP_SECRET || process.env.SESSION_SECRET || process.env.GEMINI_API_KEY || PROCESS_FALLBACK_OTP_SECRET;
 }
 
 function signSessionPayload(payload) {
@@ -234,7 +287,7 @@ function verifySignedSessionToken(token) {
   }
 }
 
-export function createSession(db, { email, displayName, authMode }) {
+export function createSession(db, { uid = null, email, displayName, authMode, emailVerified = false, photoURL = '' }) {
   const defaultPrefs = {
     compactRows: false,
     autoRefreshQuotes: true,
@@ -242,24 +295,48 @@ export function createSession(db, { email, displayName, authMode }) {
     defaultRiskPct: 1.0,
     theme: 'light-editorial',
   };
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(displayName || 'Trader').trim();
+  const cleanPhoto = String(photoURL || '').trim();
+  const verifiedFlag = Boolean(emailVerified);
   const now = new Date().toISOString();
+
   const token = signSessionPayload({
-    email,
-    displayName,
+    uid: uid || null,
+    email: cleanEmail,
+    displayName: cleanName,
     authMode,
+    emailVerified: verifiedFlag,
+    photoURL: cleanPhoto,
     iat: Date.now(),
     jti: crypto.randomBytes(8).toString('hex'),
   });
+
   db.prepare(`
-    INSERT OR REPLACE INTO user_sessions (token, email, display_name, auth_mode, preferences_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(token, email, displayName, authMode, JSON.stringify(defaultPrefs), now);
+    INSERT OR REPLACE INTO user_sessions (
+      token, uid, email, display_name, auth_mode, email_verified, photo_url, preferences_json, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    token,
+    uid || null,
+    cleanEmail,
+    cleanName,
+    authMode,
+    verifiedFlag ? 1 : 0,
+    cleanPhoto,
+    JSON.stringify(defaultPrefs),
+    now
+  );
+
   return {
     token,
     user: {
-      email,
-      displayName,
+      uid: uid || null,
+      email: cleanEmail,
+      displayName: cleanName,
       authMode,
+      emailVerified: verifiedFlag,
+      photoURL: cleanPhoto,
       preferences: defaultPrefs,
     },
   };
@@ -271,9 +348,12 @@ export function getSessionByToken(db, token) {
   if (row) {
     return {
       token: row.token,
+      uid: row.uid || null,
       email: row.email,
       displayName: row.display_name,
       authMode: row.auth_mode,
+      emailVerified: Boolean(row.email_verified),
+      photoURL: row.photo_url || '',
       preferences: JSON.parse(row.preferences_json || '{}'),
     };
   }
@@ -289,15 +369,29 @@ export function getSessionByToken(db, token) {
     theme: 'light-editorial',
   };
   db.prepare(`
-    INSERT OR IGNORE INTO user_sessions (token, email, display_name, auth_mode, preferences_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(token, verified.email, verified.displayName || 'Trader', verified.authMode || 'demo', JSON.stringify(defaultPrefs), new Date().toISOString());
+    INSERT OR IGNORE INTO user_sessions (
+      token, uid, email, display_name, auth_mode, email_verified, photo_url, preferences_json, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    token,
+    verified.uid || null,
+    verified.email,
+    verified.displayName || 'Trader',
+    verified.authMode || 'firebase',
+    verified.emailVerified ? 1 : 0,
+    verified.photoURL || '',
+    JSON.stringify(defaultPrefs),
+    new Date().toISOString()
+  );
 
   return {
     token,
+    uid: verified.uid || null,
     email: verified.email,
     displayName: verified.displayName || 'Trader',
-    authMode: verified.authMode || 'demo',
+    authMode: verified.authMode || 'firebase',
+    emailVerified: Boolean(verified.emailVerified),
+    photoURL: verified.photoURL || '',
     preferences: defaultPrefs,
   };
 }

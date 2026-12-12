@@ -10,13 +10,16 @@ import { ImportReviewModal, LegalModal, LogTradeModal, TradeInspectorDrawer } fr
 import { AiAnalyzerView, AlertsView, JournalView, OverviewView, SettingsView } from '@/components/WorkspaceViews';
 import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { Button } from '@/components/ui/button';
-import { getStoredToken, pulseApi, setStoredToken } from '@/lib/api';
+import { updateFirestorePreferences } from '@/firebase/firestore';
+import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import { pulseApi } from '@/lib/api';
 import {
   computeSyncPayloadIfNeeded,
   recordBackupDelete,
   recordBackupUpsert,
   saveJournalBackup,
 } from '@/lib/journalBackup';
+import { resendFirebaseVerificationLink } from '@/services/authService';
 import { cn } from '@/lib/utils';
 
 const queryClient = new QueryClient({
@@ -80,27 +83,24 @@ function PulseAppShell() {
   const [postAuthRedirect, setPostAuthRedirect] = useState('/workspace/overview');
   const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
 
-  const hasToken = Boolean(getStoredToken());
+  const {
+    authReady,
+    isAuthenticated,
+    user,
+    authError,
+    setUser,
+    refreshVerification,
+    signOut,
+  } = useAuth();
+
   const isIntroRoute = location.pathname === '/';
   const isWorkspaceRoute = location.pathname.startsWith('/workspace');
 
-  // Session query
-  const { data: meData, isError: meError } = useQuery({
-    queryKey: ['pulse-me'],
-    queryFn: () => pulseApi.getMe(),
-    enabled: hasToken,
-    retry: false,
-  });
-
   useEffect(() => {
-    if (meError && hasToken) {
-      setStoredToken('');
-      qc.removeQueries({ queryKey: ['pulse-me'] });
+    if (authError) {
+      toast.error(authError);
     }
-  }, [meError, hasToken, qc]);
-
-  const user = meData?.user || null;
-  const isAuthenticated = Boolean(user);
+  }, [authError]);
 
   // Live NSE MCP intraday data for hero 3D graph
   const { data: intradayPayload, isLoading: intradayLoading } = useQuery({
@@ -197,16 +197,31 @@ function PulseAppShell() {
 
   const updatePrefsMut = useMutation({
     mutationFn: (prefs) => pulseApi.updatePreferences(prefs),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pulse-me'] }),
+    onSuccess: (res, prefs) => {
+      if (user) {
+        const nextUser = {
+          ...user,
+          preferences: res?.preferences || { ...user.preferences, ...prefs },
+        };
+        setUser(nextUser);
+        if (user.uid && user.emailVerified) {
+          updateFirestorePreferences(user.uid, nextUser.preferences).catch(() => {});
+        }
+      }
+    },
   });
 
   const handleAuthenticated = async (loggedInUser) => {
-    const nextRoute = postAuthRedirect || '/workspace/overview';
+    const requestedFrom = location.state?.from;
+    const nextRoute =
+      typeof requestedFrom === 'string' && requestedFrom.startsWith('/workspace')
+        ? requestedFrom
+        : postAuthRedirect || '/workspace/overview';
     setPostAuthRedirect('/workspace/overview');
-    qc.setQueryData(['pulse-me'], { user: loggedInUser });
+    if (loggedInUser) setUser(loggedInUser);
     await qc.invalidateQueries({ queryKey: ['pulse-trades'] });
     await qc.invalidateQueries({ queryKey: ['pulse-alerts'] });
-    navigate(nextRoute);
+    navigate(nextRoute, { replace: true });
   };
 
   const handleLaunchAnalyzer = () => {
@@ -220,19 +235,13 @@ function PulseAppShell() {
       } else {
         setPostAuthRedirect('/workspace/analyzer');
         setAuthModalState({ open: true, mode: 'signin' });
-        toast.info('Sign in or continue as Demo Trader to open the AI Analyzer.');
+        toast.info('Sign in with Google or email to open the AI Analyzer.');
       }
     }, delay);
   };
 
   const handleLogout = async () => {
-    try {
-      await pulseApi.logout();
-    } catch {
-      // Ignore network errors during logout
-    }
-    setStoredToken('');
-    qc.removeQueries({ queryKey: ['pulse-me'] });
+    await signOut();
     qc.removeQueries({ queryKey: ['pulse-trades'] });
     qc.removeQueries({ queryKey: ['pulse-alerts'] });
     toast.success('Signed out cleanly.');
@@ -296,19 +305,13 @@ function PulseAppShell() {
     return res;
   };
 
-  const handleQuickDemo = async () => {
+  const handleQuickDemo = () => {
     if (isAuthenticated) {
       navigate('/workspace/overview');
       return;
     }
-    try {
-      const res = await pulseApi.demoLogin();
-      setStoredToken(res.token);
-      toast.success('Demo Trader workspace ready.');
-      await handleAuthenticated(res.user);
-    } catch (err) {
-      toast.error(err.message || 'Could not start demo session.');
-    }
+    setPostAuthRedirect('/workspace/overview');
+    setAuthModalState({ open: true, mode: 'signin' });
   };
 
   const navItems = isWorkspaceRoute ? WORKSPACE_LINKS : isIntroRoute ? INTRO_LINKS : SHOWCASE_LINKS;
@@ -559,6 +562,52 @@ function PulseAppShell() {
           />
 
           <Route
+            path="/login"
+            element={
+              !authReady ? (
+                <AuthLoadingGuard label="Verifying your session..." />
+              ) : isAuthenticated ? (
+                <Navigate to="/workspace/overview" replace />
+              ) : (
+                <div className="mx-auto max-w-md px-4 sm:px-6 py-10 sm:py-16">
+                  <div className="rounded-3xl bg-white border border-black/[0.06] p-5 sm:p-7 shadow-[0_4px_24px_rgba(0,0,0,0.05)]">
+                    <h1 className="text-xl font-semibold tracking-[-0.025em] text-[#1d1d1f] mb-1">
+                      Sign in to <span className="brand-wordmark">pulse intraday</span>
+                    </h1>
+                    <p className="text-xs text-[#6e6e73] mb-5">
+                      Use Google Sign-In or your email and password to open your trading workspace.
+                    </p>
+                    <AuthCardContent initialMode="signin" onAuthenticated={handleAuthenticated} />
+                  </div>
+                </div>
+              )
+            }
+          />
+
+          <Route
+            path="/register"
+            element={
+              !authReady ? (
+                <AuthLoadingGuard label="Verifying your session..." />
+              ) : isAuthenticated ? (
+                <Navigate to="/workspace/overview" replace />
+              ) : (
+                <div className="mx-auto max-w-md px-4 sm:px-6 py-10 sm:py-16">
+                  <div className="rounded-3xl bg-white border border-black/[0.06] p-5 sm:p-7 shadow-[0_4px_24px_rgba(0,0,0,0.05)]">
+                    <h1 className="text-xl font-semibold tracking-[-0.025em] text-[#1d1d1f] mb-1">
+                      Create <span className="brand-wordmark">pulse intraday</span> account
+                    </h1>
+                    <p className="text-xs text-[#6e6e73] mb-5">
+                      Verify your email with a 6-digit OTP or sign in directly with Google.
+                    </p>
+                    <AuthCardContent initialMode="signup" onAuthenticated={handleAuthenticated} />
+                  </div>
+                </div>
+              )
+            }
+          />
+
+          <Route
             path="/workspace"
             element={<Navigate to="/workspace/overview" replace />}
           />
@@ -566,18 +615,10 @@ function PulseAppShell() {
           <Route
             path="/workspace/:tab"
             element={
-              !isAuthenticated ? (
-                <div className="mx-auto max-w-md px-4 sm:px-6 py-10 sm:py-16">
-                  <div className="rounded-3xl bg-white p-5 sm:p-7 shadow-[0_4px_24px_rgba(0,0,0,0.05)]">
-                    <h1 className="text-xl font-semibold tracking-[-0.025em] text-[#1d1d1f] mb-1">
-                      Sign in to <span className="brand-wordmark">pulse intraday</span>
-                    </h1>
-                    <p className="text-xs text-[#6e6e73] mb-5">
-                      Use one-click Demo Trader access or verify with a 6-digit email OTP.
-                    </p>
-                    <AuthCardContent initialMode="signin" onAuthenticated={handleAuthenticated} />
-                  </div>
-                </div>
+              !authReady ? (
+                <AuthLoadingGuard label="Checking authentication..." />
+              ) : !isAuthenticated ? (
+                <Navigate to="/login" state={{ from: location.pathname }} replace />
               ) : (
                 <WorkspaceRouteRouter
                   trades={trades}
@@ -598,6 +639,7 @@ function PulseAppShell() {
                   onToggleAlert={(id, active) => toggleAlertMut.mutateAsync({ id, active })}
                   onDeleteAlert={(id) => deleteAlertMut.mutateAsync(id)}
                   onUpdatePreferences={(prefs) => updatePrefsMut.mutateAsync(prefs)}
+                  onRefreshVerification={refreshVerification}
                 />
               )
             }
@@ -708,6 +750,69 @@ function PulseAppShell() {
   );
 }
 
+function AuthLoadingGuard({ label = 'Checking authentication...' }) {
+  return (
+    <div className="mx-auto max-w-md px-4 sm:px-6 py-16">
+      <div className="rounded-3xl bg-white border border-black/[0.06] p-8 text-center space-y-3 shadow-[0_4px_24px_rgba(0,0,0,0.04)]">
+        <div className="mx-auto h-6 w-6 rounded-full border-2 border-[#0071e3] border-t-transparent animate-spin" />
+        <p className="text-sm font-medium text-[#1d1d1f]">{label}</p>
+        <p className="text-xs text-[#6e6e73]">Securing your Firebase session before loading workspace data.</p>
+      </div>
+    </div>
+  );
+}
+
+function EmailVerificationNotice({ user, onRefreshVerification }) {
+  const [busy, setBusy] = useState(false);
+
+  if (!user || user.emailVerified || user.authMode !== 'password') return null;
+
+  const handleResend = async () => {
+    setBusy(true);
+    try {
+      await resendFirebaseVerificationLink();
+      toast.success(`Verification email re-sent to ${user.email}.`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not resend Firebase verification link.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCheckStatus = async () => {
+    setBusy(true);
+    try {
+      const updated = await onRefreshVerification?.();
+      if (updated?.emailVerified) {
+        toast.success('Firebase email verification confirmed. Profile synced to Firestore.');
+      } else {
+        toast.info('Verification link still pending. Click the link in your inbox first.');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Could not refresh verification status.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mb-6 rounded-2xl border border-[#0071e3]/20 bg-[#eff6ff] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+      <div className="text-[#1e3a8a]">
+        <strong className="font-semibold">Confirm your Firebase email link:</strong> We verified your 6-digit OTP; click the link sent to{' '}
+        <span className="font-semibold">{user.email}</span> to enable Firestore profile sync.
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={handleResend}>
+          Resend link
+        </Button>
+        <Button type="button" variant="primary" size="sm" disabled={busy} onClick={handleCheckStatus}>
+          I&apos;ve verified
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function WorkspaceRouteRouter({
   trades,
   alerts,
@@ -724,6 +829,7 @@ function WorkspaceRouteRouter({
   onToggleAlert,
   onDeleteAlert,
   onUpdatePreferences,
+  onRefreshVerification,
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -732,6 +838,7 @@ function WorkspaceRouteRouter({
 
   return (
     <div className="mx-auto max-w-[1280px] px-4 py-5 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
+      <EmailVerificationNotice user={user} onRefreshVerification={onRefreshVerification} />
       {tab === 'journal' ? (
         <JournalView
           trades={trades}
@@ -780,8 +887,10 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <PulseAppShell />
-        <Toaster richColors position="bottom-right" />
+        <AuthProvider>
+          <PulseAppShell />
+          <Toaster richColors position="bottom-right" />
+        </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>
   );

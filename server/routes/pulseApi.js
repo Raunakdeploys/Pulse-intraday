@@ -3,10 +3,17 @@ import express from 'express';
 import { ThinkingLevel, Type } from '@google/genai';
 import { buildDefaultInvokeModelFn, createAiClient, getModelConfig } from '../agents/researchDesk.js';
 import { createId, ensureInstrument } from '../db/database.js';
-import { createSession, ensurePulseSchema, getSessionByToken, hashOtp } from '../db/pulseStore.js';
+import { createSession, ensurePulseSchema, getSessionByToken } from '../db/pulseStore.js';
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
 import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
 import { reconcileBarsWithQuote, resolveQuickAlias } from '../providers/marketData.js';
+import {
+  consumeVerificationGrant,
+  requestRegistrationOtp,
+  upsertRegisteredAccount,
+  verifyRegistrationOtp,
+} from '../services/emailOtpService.js';
+import { getAuthDiagnostics, verifyFirebaseIdToken } from '../services/firebaseAuthAdmin.js';
 import {
   formatNvidiaSafeError,
   getNvidiaModelConfig,
@@ -222,9 +229,12 @@ export function createPulseRouter({
   db: injectedDb = null,
   invokeModelFn: injectedInvokeModelFn = null,
   nvidiaRunner: injectedNvidiaRunner = null,
+  sendEmailFn = null,
+  verifyIdTokenFn = null,
 }) {
   const db = ensurePulseSchema(injectedDb || undefined);
   const router = express.Router();
+  const verifyFirebaseToken = verifyIdTokenFn || verifyFirebaseIdToken;
 
   function extractToken(req) {
     const auth = req.headers.authorization || '';
@@ -232,13 +242,43 @@ export function createPulseRouter({
     return null;
   }
 
-  function requireSession(req, res, next) {
-    const session = getSessionByToken(db, extractToken(req));
-    if (!session) {
-      return res.status(401).json({ error: 'Authentication required. Sign in or use one-click demo access.' });
+  function getClientIp(req) {
+    const fwd = req.headers['x-forwarded-for'];
+    if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
+    return req.ip || req.socket?.remoteAddress || 'unknown';
+  }
+
+  async function requireSession(req, res, next) {
+    const token = extractToken(req);
+    if (!token) {
+      return res.status(401).json({ error: 'Authentication required. Sign in to access this workspace.' });
     }
-    req.session = session;
-    next();
+    const session = getSessionByToken(db, token);
+    if (session) {
+      req.session = session;
+      return next();
+    }
+    // Fallback: accept a live Firebase ID token directly if sent as Bearer token
+    if (!token.startsWith('pulse_v1.')) {
+      try {
+        const verified = await verifyFirebaseToken(token);
+        if (verified?.email) {
+          const issued = createSession(db, {
+            uid: verified.uid,
+            email: verified.email,
+            displayName: verified.displayName || verified.email.split('@')[0],
+            authMode: verified.signInProvider === 'google.com' ? 'google' : 'firebase',
+            emailVerified: verified.emailVerified,
+            photoURL: verified.photoURL,
+          });
+          req.session = { token: issued.token, ...issued.user };
+          return next();
+        }
+      } catch {
+        // Fall through to 401
+      }
+    }
+    return res.status(401).json({ error: 'Authentication required or session expired. Please sign in again.' });
   }
 
   // Only used as last-resort index visual anchor for hero 3D NIFTY 50 canvas if all upstream index feeds are unreachable.
@@ -346,8 +386,18 @@ export function createPulseRouter({
     }
   });
 
-  // 2. Auth Gate Routes (Instant Demo + Email 6-Digit OTP + Logout)
+  // 2. Production Auth & Server-Side OTP Verification Routes
+  router.get('/auth/diagnostics', (req, res) => {
+    res.json(getAuthDiagnostics(req));
+  });
+
+  // Disabled in production; retained only for isolated local/CI test harnesses
   router.post('/auth/demo', (req, res) => {
+    if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+      return res.status(403).json({
+        error: 'Simulated demo access is disabled in production. Sign in with Google or email.',
+      });
+    }
     const sess = createSession(db, {
       email: 'demo@pulseintraday.in',
       displayName: 'Demo Trader',
@@ -357,6 +407,11 @@ export function createPulseRouter({
   });
 
   router.post('/auth/google-demo', (req, res) => {
+    if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+      return res.status(403).json({
+        error: 'Simulated Google login is disabled in production. Use official Google Sign-In.',
+      });
+    }
     const sess = createSession(db, {
       email: 'trader@pulseintraday.in',
       displayName: 'Google Workspace Trader',
@@ -365,64 +420,122 @@ export function createPulseRouter({
     res.json(sess);
   });
 
-  router.post('/auth/request-otp', (req, res) => {
-    const email = String(req.body?.email || '').trim().toLowerCase();
-    const mode = req.body?.mode === 'signup' ? 'signup' : 'signin';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return res.status(400).json({ error: 'Enter a valid email address.' });
+  // Step 1-2: Request cryptographic 6-digit OTP via Resend email delivery
+  router.post('/auth/register/request-otp', async (req, res) => {
+    try {
+      const { fullName, email } = req.body || {};
+      const result = await requestRegistrationOtp(db, {
+        fullName,
+        email,
+        clientIp: getClientIp(req),
+        sendEmailFn,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      const payload = { error: err.message, code: err.code || 'OTP_REQUEST_FAILED' };
+      if (err.retryAfterSeconds) payload.retryAfterSeconds = err.retryAfterSeconds;
+      if (err.code === 'EMAIL_PROVIDER_NOT_CONFIGURED') {
+        payload.missingEnvVars = ['RESEND_API_KEY'];
+      }
+      res.status(err.status || 400).json(payload);
     }
-    const code = String(crypto.randomInt(100000, 999999));
-    const challengeId = createId('otp');
-    const now = Date.now();
-    const expiresAt = new Date(now + 5 * 60 * 1000).toISOString();
-
-    db.prepare(`
-      INSERT INTO otp_challenges (id, email, code_hash, expires_at, attempts, created_at)
-      VALUES (?, ?, ?, ?, 0, ?)
-    `).run(challengeId, email, hashOtp(email, code), expiresAt, new Date(now).toISOString());
-
-    res.json({
-      challengeId,
-      email,
-      mode,
-      expiresAt,
-      cooldownSeconds: 60,
-      sandboxPreviewCode: code,
-    });
   });
 
-  router.post('/auth/verify-otp', (req, res) => {
-    const { challengeId, email, code, displayName } = req.body || {};
-    const cleanEmail = String(email || '').trim().toLowerCase();
-    const cleanCode = String(code || '').trim();
-    if (!challengeId || !cleanEmail || !/^\d{6}$/.test(cleanCode)) {
-      return res.status(400).json({ error: 'Enter the 6-digit verification code.' });
+  // Step 2b: Verify 6-digit OTP atomically (max 5 attempts, 5-min TTL, single-use grant)
+  router.post('/auth/register/verify-otp', (req, res) => {
+    try {
+      const { challengeId, challengeToken, email, code } = req.body || {};
+      const result = verifyRegistrationOtp(db, {
+        challengeId,
+        challengeToken,
+        email,
+        code,
+      });
+      res.json(result);
+    } catch (err) {
+      const payload = { error: err.message, code: err.code || 'OTP_VERIFY_FAILED' };
+      if (err.remainingAttempts !== undefined) payload.remainingAttempts = err.remainingAttempts;
+      res.status(err.status || 400).json(payload);
     }
+  });
 
-    const row = db.prepare('SELECT * FROM otp_challenges WHERE id = ? AND email = ?').get(challengeId, cleanEmail);
-    if (!row) {
-      return res.status(404).json({ error: 'Verification challenge not found. Request a new code.' });
-    }
-    if (Date.now() > Date.parse(row.expires_at)) {
-      return res.status(410).json({ error: 'Verification code expired. Request a new code.' });
-    }
-    if (row.attempts >= 5) {
-      return res.status(429).json({ error: 'Too many incorrect attempts. Request a new code.' });
-    }
+  // Step 3-4: Verify Firebase ID Token + consume OTP verification grant + issue verified session
+  router.post('/auth/register/complete', async (req, res) => {
+    try {
+      const { idToken, verificationToken, fullName } = req.body || {};
+      const verified = await verifyFirebaseToken(idToken);
+      if (!verified.email) {
+        return res.status(400).json({ error: 'Verified Firebase account is missing an email address.' });
+      }
+      const consumed = consumeVerificationGrant(db, {
+        verificationToken,
+        email: verified.email,
+      });
+      const resolvedName = String(fullName || consumed.fullName || verified.displayName || verified.email.split('@')[0]).trim();
 
-    if (row.code_hash !== hashOtp(cleanEmail, cleanCode)) {
-      db.prepare('UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = ?').run(row.id);
-      return res.status(401).json({ error: 'Invalid 6-digit verification code.' });
-    }
+      upsertRegisteredAccount(db, {
+        email: verified.email,
+        uid: verified.uid,
+        displayName: resolvedName,
+        providerId: verified.signInProvider || 'password',
+        otpVerified: true,
+        emailVerified: verified.emailVerified,
+      });
 
-    db.prepare('DELETE FROM otp_challenges WHERE id = ?').run(row.id);
-    const derivedName = displayName?.trim() || cleanEmail.split('@')[0].replace(/[._]/g, ' ');
-    const sess = createSession(db, {
-      email: cleanEmail,
-      displayName: derivedName,
-      authMode: 'otp',
-    });
-    res.json(sess);
+      const sess = createSession(db, {
+        uid: verified.uid,
+        email: verified.email,
+        displayName: resolvedName,
+        authMode: 'password',
+        emailVerified: verified.emailVerified,
+        photoURL: verified.photoURL,
+      });
+      res.status(201).json({ ...sess, otpVerified: true });
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message, code: err.code || 'REGISTRATION_COMPLETE_FAILED' });
+    }
+  });
+
+  // Exchange Firebase ID Token (Google Sign-In or Email/Password Sign-In) for verified backend session
+  router.post('/auth/firebase-session', async (req, res) => {
+    try {
+      const { idToken, displayName } = req.body || {};
+      const verified = await verifyFirebaseToken(idToken);
+      if (!verified.email) {
+        return res.status(400).json({ error: 'Firebase account does not expose a verified email address.' });
+      }
+      const existingAcc = db
+        .prepare('SELECT display_name, otp_verified FROM registered_accounts WHERE email = ?')
+        .get(verified.email);
+
+      const resolvedName = String(
+        displayName || verified.displayName || existingAcc?.display_name || verified.email.split('@')[0]
+      ).trim();
+
+      upsertRegisteredAccount(db, {
+        email: verified.email,
+        uid: verified.uid,
+        displayName: resolvedName,
+        providerId: verified.signInProvider || 'firebase',
+        otpVerified: Boolean(existingAcc?.otp_verified),
+        emailVerified: verified.emailVerified,
+      });
+
+      const sess = createSession(db, {
+        uid: verified.uid,
+        email: verified.email,
+        displayName: resolvedName,
+        authMode: verified.signInProvider === 'google.com' ? 'google' : 'password',
+        emailVerified: verified.emailVerified,
+        photoURL: verified.photoURL,
+      });
+      res.json({
+        ...sess,
+        otpVerified: Boolean(existingAcc?.otp_verified),
+      });
+    } catch (err) {
+      res.status(err.status || 401).json({ error: err.message, code: err.code || 'FIREBASE_SESSION_FAILED' });
+    }
   });
 
   router.get('/auth/me', requireSession, (req, res) => {
