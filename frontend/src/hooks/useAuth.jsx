@@ -20,11 +20,13 @@ export function AuthProvider({ children }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState(null);
   const [user, setUser] = useState(null);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState('');
   const [authError, setAuthError] = useState('');
   const [diagnostics, setDiagnostics] = useState(() => getFirebaseClientDiagnostics());
 
   const applyAuthenticatedUser = useCallback((nextUser) => {
     setUser(nextUser || null);
+    if (nextUser) setPendingVerificationEmail('');
     setAuthError('');
   }, []);
 
@@ -63,6 +65,7 @@ export function AuthProvider({ children }) {
         const redirectOutcome = await consumePendingGoogleRedirect();
         if (mounted && redirectOutcome?.user) {
           redirectHandled = true;
+          setPendingVerificationEmail('');
           setUser(redirectOutcome.user);
         }
       } catch (err) {
@@ -108,6 +111,7 @@ export function AuthProvider({ children }) {
           if (mounted) {
             setStoredToken('');
             setUser(null);
+            setPendingVerificationEmail('');
             setAuthReady(true);
           }
           return;
@@ -119,6 +123,7 @@ export function AuthProvider({ children }) {
           try {
             const me = await pulseApi.getMe();
             if (mounted && me?.user && me.user.email === String(fbUser.email || '').toLowerCase()) {
+              setPendingVerificationEmail('');
               setUser({
                 ...me.user,
                 uid: fbUser.uid,
@@ -135,7 +140,14 @@ export function AuthProvider({ children }) {
 
         try {
           const exchanged = await exchangeFirebaseUserSession(fbUser);
-          if (mounted) {
+          if (!mounted) return;
+          const isPasswordProvider = fbUser.providerData?.some((p) => p?.providerId === 'password');
+          if (isPasswordProvider && !fbUser.emailVerified && !exchanged?.user?.otpVerified) {
+            setStoredToken('');
+            setUser(null);
+            setPendingVerificationEmail(fbUser.email || '');
+          } else {
+            setPendingVerificationEmail('');
             setUser(exchanged.user);
           }
         } catch (err) {
@@ -166,6 +178,7 @@ export function AuthProvider({ children }) {
   const refreshVerification = useCallback(async () => {
     const res = await refreshFirebaseVerificationStatus();
     if (res?.user) {
+      setPendingVerificationEmail('');
       setUser(res.user);
     }
     return res?.user || null;
@@ -175,6 +188,7 @@ export function AuthProvider({ children }) {
     await signOutAllSessions();
     setFirebaseUser(null);
     setUser(null);
+    setPendingVerificationEmail('');
     setAuthError('');
   }, []);
 
@@ -183,6 +197,8 @@ export function AuthProvider({ children }) {
     isAuthenticated: Boolean(user),
     user,
     firebaseUser,
+    pendingVerificationEmail,
+    setPendingVerificationEmail,
     authError,
     diagnostics,
     setUser: applyAuthenticatedUser,

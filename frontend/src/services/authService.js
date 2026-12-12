@@ -335,7 +335,15 @@ export async function signInWithEmailPassword({ email, password }) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   try {
     const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
-    return await exchangeFirebaseUserSession(credential.user);
+    const exchanged = await exchangeFirebaseUserSession(credential.user);
+    if (!credential.user.emailVerified && !exchanged?.user?.otpVerified) {
+      setStoredToken('');
+      return {
+        verificationPending: true,
+        email: credential.user.email || cleanEmail,
+      };
+    }
+    return exchanged;
   } catch (err) {
     throw mapFirebaseAuthError(err, 'password');
   }
@@ -370,6 +378,84 @@ export async function resendFirebaseVerificationLink() {
   } catch (err) {
     throw mapFirebaseAuthError(err, 'password');
   }
+}
+
+export async function startFirebaseEmailLinkRegistration({ fullName, email, password }) {
+  await ensureFirebaseAuthReady();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(fullName || '').trim();
+  if (cleanName.length < 2) {
+    throw new Error('Enter your full name (at least 2 characters).');
+  }
+  if (!validateEmailFormat(cleanEmail)) {
+    throw new Error('Enter a valid email address.');
+  }
+  const policy = validatePasswordPolicy(password);
+  if (!policy.valid) {
+    throw new Error(
+      'Password must be at least 6 characters with uppercase, lowercase, number, and special character.'
+    );
+  }
+
+  let credential;
+  try {
+    credential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+  } catch (err) {
+    throw mapFirebaseAuthError(err, 'password');
+  }
+
+  try {
+    await updateProfile(credential.user, { displayName: cleanName });
+    await sendEmailVerification(credential.user);
+    return {
+      verificationPending: true,
+      email: cleanEmail,
+      fullName: cleanName,
+      uid: credential.user.uid,
+    };
+  } catch (err) {
+    throw mapFirebaseAuthError(err, 'password');
+  }
+}
+
+export async function completeFirebaseEmailVerification() {
+  await ensureFirebaseAuthReady();
+  if (!auth.currentUser) {
+    throw new Error('No active registration session found. Please register or sign in again.');
+  }
+  await auth.currentUser.reload();
+  if (!auth.currentUser.emailVerified) {
+    return { verified: false, email: auth.currentUser.email || '' };
+  }
+  const idToken = await auth.currentUser.getIdToken(true);
+  const sessionRes = await pulseApi.exchangeFirebaseSession({
+    idToken,
+    displayName: auth.currentUser.displayName || '',
+  });
+  setStoredToken(sessionRes.token);
+
+  let firestoreSynced = false;
+  try {
+    const syncRes = await syncVerifiedUserProfileToFirestore(auth.currentUser, {
+      displayNameOverride: auth.currentUser.displayName || sessionRes.user?.displayName,
+      otpVerified: Boolean(sessionRes.otpVerified),
+      preferences: sessionRes.user?.preferences,
+    });
+    firestoreSynced = Boolean(syncRes?.synced);
+  } catch {
+    firestoreSynced = false;
+  }
+
+  return {
+    verified: true,
+    token: sessionRes.token,
+    user: {
+      ...sessionRes.user,
+      uid: auth.currentUser.uid,
+      emailVerified: true,
+      firestoreSynced,
+    },
+  };
 }
 
 export async function refreshFirebaseVerificationStatus() {

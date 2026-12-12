@@ -3,9 +3,11 @@ import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2, LogIn } fro
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useAuth } from '@/hooks/useAuth';
 import { sendPasswordReset, signInWithEmailPassword, validateEmailFormat } from '@/services/authService';
 
 export function PasswordLogin({ prefillEmail = '', onAuthenticated }) {
+  const { setPendingVerificationEmail } = useAuth();
   const [mode, setMode] = useState('login'); // 'login' | 'forgot'
   const [email, setEmail] = useState(prefillEmail || '');
   const [password, setPassword] = useState('');
@@ -39,6 +41,11 @@ export function PasswordLogin({ prefillEmail = '', onAuthenticated }) {
         email: cleanEmail,
         password,
       });
+      if (result?.verificationPending) {
+        setPendingVerificationEmail?.(result.email || cleanEmail);
+        toast.info(`Please verify ${result.email || cleanEmail} via the Gmail link before signing in.`);
+        return;
+      }
       toast.success('Welcome back to pulse intraday.');
       onAuthenticated?.(result.user);
     } catch (err) {
