@@ -12,8 +12,19 @@ const DIST_DIR = path.resolve(FRONTEND_DIR, 'dist');
 const ASSETS_DIR = path.resolve(DIST_DIR, 'assets');
 const IS_PROD = process.env.NODE_ENV === 'production';
 
+function readLocalFirebaseAppletConfig() {
+  const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  if (!fs.existsSync(cfgPath)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(cfgPath, 'utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+
 export async function buildFrontend() {
   fs.mkdirSync(ASSETS_DIR, { recursive: true });
+  const localFirebase = readLocalFirebaseAppletConfig();
 
   // 1. Bundle React + Three.js + Plus Jakarta Sans Variable via esbuild
   await esbuild.build({
@@ -61,14 +72,14 @@ export async function buildFrontend() {
       'import.meta.env.MODE': JSON.stringify(IS_PROD ? 'production' : 'development'),
       'import.meta.env.PROD': JSON.stringify(IS_PROD),
       'import.meta.env.DEV': JSON.stringify(!IS_PROD),
-      'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(process.env.VITE_FIREBASE_API_KEY || ''),
-      'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(process.env.VITE_FIREBASE_AUTH_DOMAIN || ''),
-      'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify(process.env.VITE_FIREBASE_PROJECT_ID || ''),
-      'import.meta.env.VITE_FIREBASE_STORAGE_BUCKET': JSON.stringify(process.env.VITE_FIREBASE_STORAGE_BUCKET || ''),
-      'import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID': JSON.stringify(process.env.VITE_FIREBASE_MESSAGING_SENDER_ID || ''),
-      'import.meta.env.VITE_FIREBASE_APP_ID': JSON.stringify(process.env.VITE_FIREBASE_APP_ID || ''),
-      'import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID': JSON.stringify(process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || ''),
-      'import.meta.env.VITE_FIREBASE_MEASUREMENT_ID': JSON.stringify(process.env.VITE_FIREBASE_MEASUREMENT_ID || ''),
+      'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(process.env.VITE_FIREBASE_API_KEY || localFirebase.apiKey || ''),
+      'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(process.env.VITE_FIREBASE_AUTH_DOMAIN || localFirebase.authDomain || ''),
+      'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify(process.env.VITE_FIREBASE_PROJECT_ID || localFirebase.projectId || ''),
+      'import.meta.env.VITE_FIREBASE_STORAGE_BUCKET': JSON.stringify(process.env.VITE_FIREBASE_STORAGE_BUCKET || localFirebase.storageBucket || ''),
+      'import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID': JSON.stringify(process.env.VITE_FIREBASE_MESSAGING_SENDER_ID || localFirebase.messagingSenderId || ''),
+      'import.meta.env.VITE_FIREBASE_APP_ID': JSON.stringify(process.env.VITE_FIREBASE_APP_ID || localFirebase.appId || ''),
+      'import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID': JSON.stringify(process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || localFirebase.firestoreDatabaseId || ''),
+      'import.meta.env.VITE_FIREBASE_MEASUREMENT_ID': JSON.stringify(process.env.VITE_FIREBASE_MEASUREMENT_ID || localFirebase.measurementId || ''),
     },
   });
 

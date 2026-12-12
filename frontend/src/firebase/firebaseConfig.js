@@ -1,7 +1,6 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { browserLocalPersistence, getAuth, setPersistence } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import appletConfig from '../../../firebase-applet-config.json';
 
 function cleanConfigValue(val) {
   const s = String(val || '').trim();
@@ -9,7 +8,7 @@ function cleanConfigValue(val) {
   return s;
 }
 
-const envConfig = {
+export const firebaseConfig = {
   apiKey: cleanConfigValue(import.meta.env.VITE_FIREBASE_API_KEY),
   authDomain: cleanConfigValue(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
   projectId: cleanConfigValue(import.meta.env.VITE_FIREBASE_PROJECT_ID),
@@ -17,21 +16,11 @@ const envConfig = {
   messagingSenderId: cleanConfigValue(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID),
   appId: cleanConfigValue(import.meta.env.VITE_FIREBASE_APP_ID),
   measurementId: cleanConfigValue(import.meta.env.VITE_FIREBASE_MEASUREMENT_ID),
-  firestoreDatabaseId: cleanConfigValue(import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID),
 };
 
-export const firebaseConfig = {
-  apiKey: envConfig.apiKey || cleanConfigValue(appletConfig?.apiKey),
-  authDomain: envConfig.authDomain || cleanConfigValue(appletConfig?.authDomain),
-  projectId: envConfig.projectId || cleanConfigValue(appletConfig?.projectId),
-  storageBucket: envConfig.storageBucket || cleanConfigValue(appletConfig?.storageBucket),
-  messagingSenderId: envConfig.messagingSenderId || cleanConfigValue(appletConfig?.messagingSenderId),
-  appId: envConfig.appId || cleanConfigValue(appletConfig?.appId),
-  measurementId: envConfig.measurementId || cleanConfigValue(appletConfig?.measurementId),
-};
-
-export const firestoreDatabaseId =
-  envConfig.firestoreDatabaseId || cleanConfigValue(appletConfig?.firestoreDatabaseId);
+export const firestoreDatabaseId = cleanConfigValue(
+  import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID
+);
 
 export function getFirebaseClientDiagnostics() {
   const missingKeys = [];

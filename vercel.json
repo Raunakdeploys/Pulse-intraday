@@ -5,7 +5,7 @@
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.js": {
-      "includeFiles": "frontend/dist/**,analytics/**,firebase-applet-config.json",
+      "includeFiles": "frontend/dist/**,analytics/**",
       "maxDuration": 60
     }
   },
