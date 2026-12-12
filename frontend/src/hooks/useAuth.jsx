@@ -1,6 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { auth, getFirebaseClientDiagnostics, testFirestoreConnection } from '@/firebase/firebaseConfig';
+import {
+  auth,
+  ensureFirebaseInitialized,
+  getFirebaseClientDiagnostics,
+  testFirestoreConnection,
+} from '@/firebase/firebaseConfig';
 import { getStoredToken, pulseApi, setStoredToken } from '@/lib/api';
 import {
   consumePendingGoogleRedirect,
@@ -25,7 +30,14 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true;
-    testFirestoreConnection().catch(() => {});
+    ensureFirebaseInitialized()
+      .then((resolvedDiag) => {
+        if (active && resolvedDiag) {
+          setDiagnostics((prev) => ({ ...prev, ...resolvedDiag }));
+        }
+        return testFirestoreConnection();
+      })
+      .catch(() => {});
     pulseApi
       .getAuthDiagnostics()
       .then((serverDiag) => {
@@ -43,6 +55,10 @@ export function AuthProvider({ children }) {
     let redirectHandled = false;
 
     async function initAuth() {
+      const resolved = await ensureFirebaseInitialized();
+      if (mounted && resolved) {
+        setDiagnostics((prev) => ({ ...prev, ...resolved }));
+      }
       try {
         const redirectOutcome = await consumePendingGoogleRedirect();
         if (mounted && redirectOutcome?.user) {

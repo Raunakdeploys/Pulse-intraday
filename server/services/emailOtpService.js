@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import nodemailer from 'nodemailer';
 import { createId } from '../db/database.js';
 import { getOtpSecret } from '../db/pulseStore.js';
 
@@ -97,24 +98,10 @@ function checkRateLimitBucket(db, bucketKey, maxCount, windowMs) {
   return { allowed: true, retryAfterSeconds: 0 };
 }
 
-export async function sendResendOtpEmail({ email, fullName, code, sendEmailFn = null }) {
-  if (typeof sendEmailFn === 'function') {
-    return sendEmailFn({ email, fullName, code, expiresMinutes: 5 });
-  }
-
-  const apiKey = String(process.env.RESEND_API_KEY || '').trim();
-  if (!apiKey) {
-    const err = new Error(
-      'Email OTP delivery is not configured yet (missing RESEND_API_KEY). Add RESEND_API_KEY and RESEND_FROM_EMAIL in AI Studio Secrets or Vercel Environment Variables.'
-    );
-    err.status = 503;
-    err.code = 'EMAIL_PROVIDER_NOT_CONFIGURED';
-    throw err;
-  }
-
-  const fromEmail = String(process.env.RESEND_FROM_EMAIL || '').trim() || 'pulse intraday <onboarding@resend.dev>';
+function buildOtpEmailContent({ fullName, code }) {
   const safeName = String(fullName || 'Trader').replace(/[<>]/g, '').slice(0, 80);
-
+  const subject = `${code} is your pulse intraday verification code`;
+  const text = `Hello ${safeName}, your pulse intraday 6-digit verification code is ${code}. It expires in 5 minutes and can only be used once.`;
   const html = `
     <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;padding:28px 24px;background:#fbfbfd;border:1px solid #e5e7eb;border-radius:16px;color:#1d1d1f;">
       <p style="font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#0071e3;margin:0 0 8px;">pulse intraday</p>
@@ -130,7 +117,100 @@ export async function sendResendOtpEmail({ email, fullName, code, sendEmailFn = 
       </p>
     </div>
   `;
+  return { subject, text, html };
+}
 
+async function sendViaNodemailer({ host, port, secure, user, pass, from, to, subject, text, html }) {
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    auth: { user, pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 12_000,
+  });
+
+  try {
+    const info = await transporter.sendMail({
+      from,
+      to,
+      subject,
+      text,
+      html,
+    });
+    return { messageId: info?.messageId || null, provider: host === 'smtp.gmail.com' ? 'gmail_smtp' : 'custom_smtp' };
+  } catch (smtpErr) {
+    const msg = smtpErr?.message || 'SMTP connection error';
+    const isAuthErr = smtpErr?.code === 'EAUTH' || /Invalid login|535|Username and Password not accepted/i.test(msg);
+    const err = new Error(
+      isAuthErr
+        ? 'Email sender authentication failed. For Gmail, enable 2-Step Verification and generate a 16-character Google App Password (do not use your normal Gmail password) in GMAIL_APP_PASSWORD.'
+        : `Email SMTP delivery failed (${msg}). Verify GMAIL_USER / GMAIL_APP_PASSWORD or SMTP_* environment variables.`
+    );
+    err.status = 502;
+    err.code = 'EMAIL_DELIVERY_FAILED';
+    throw err;
+  }
+}
+
+export async function sendResendOtpEmail({ email, fullName, code, sendEmailFn = null }) {
+  if (typeof sendEmailFn === 'function') {
+    return sendEmailFn({ email, fullName, code, expiresMinutes: 5 });
+  }
+
+  const { subject, text, html } = buildOtpEmailContent({ fullName, code });
+
+  // 1. Gmail SMTP via Nodemailer (works out of the box with any recipient Gmail using a free Google App Password)
+  const gmailUser = String(process.env.GMAIL_USER || process.env.EMAIL_USER || '').trim();
+  const gmailPass = String(process.env.GMAIL_APP_PASSWORD || process.env.EMAIL_PASS || '').trim().replace(/\s+/g, '');
+  if (gmailUser && gmailPass) {
+    return sendViaNodemailer({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      user: gmailUser,
+      pass: gmailPass,
+      from: `pulse intraday <${gmailUser}>`,
+      to: email,
+      subject,
+      text,
+      html,
+    });
+  }
+
+  // 2. Custom SMTP Server via Nodemailer
+  const smtpHost = String(process.env.SMTP_HOST || '').trim();
+  const smtpUser = String(process.env.SMTP_USER || '').trim();
+  const smtpPass = String(process.env.SMTP_PASS || '').trim();
+  if (smtpHost && smtpUser && smtpPass) {
+    const smtpPort = Number(process.env.SMTP_PORT || 465);
+    return sendViaNodemailer({
+      host: smtpHost,
+      port: Number.isFinite(smtpPort) ? smtpPort : 465,
+      secure: smtpPort === 465,
+      user: smtpUser,
+      pass: smtpPass,
+      from: String(process.env.SMTP_FROM || '').trim() || `pulse intraday <${smtpUser}>`,
+      to: email,
+      subject,
+      text,
+      html,
+    });
+  }
+
+  // 3. Resend API (requires verified domain to deliver to arbitrary user Gmail accounts)
+  const apiKey = String(process.env.RESEND_API_KEY || '').trim();
+  if (!apiKey) {
+    const err = new Error(
+      'Email OTP delivery is not configured on the server. Add GMAIL_USER + GMAIL_APP_PASSWORD (recommended) or RESEND_API_KEY in Vercel Environment Variables and redeploy.'
+    );
+    err.status = 503;
+    err.code = 'EMAIL_PROVIDER_NOT_CONFIGURED';
+    throw err;
+  }
+
+  const fromEmail = String(process.env.RESEND_FROM_EMAIL || '').trim() || 'pulse intraday <onboarding@resend.dev>';
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -140,9 +220,9 @@ export async function sendResendOtpEmail({ email, fullName, code, sendEmailFn = 
     body: JSON.stringify({
       from: fromEmail,
       to: [email],
-      subject: `${code} is your pulse intraday verification code`,
+      subject,
       html,
-      text: `Your pulse intraday 6-digit verification code is ${code}. It expires in 5 minutes and can only be used once.`,
+      text,
     }),
   });
 
@@ -156,15 +236,18 @@ export async function sendResendOtpEmail({ email, fullName, code, sendEmailFn = 
 
   if (!res.ok) {
     const providerMessage = parsed?.message || parsed?.error?.message || `Resend returned HTTP ${res.status}`;
+    const isSandboxRestriction = /testing emails to your own email address|verify a domain/i.test(providerMessage);
     const err = new Error(
-      `Email delivery failed: ${providerMessage}. Check RESEND_API_KEY and verify your sender domain in Resend.`
+      isSandboxRestriction
+        ? `Resend sandbox ("onboarding@resend.dev") only sends to your own Resend email unless you verify a domain. Either verify a domain in Resend or set GMAIL_USER + GMAIL_APP_PASSWORD in Vercel to send OTPs to any user's Gmail.`
+        : `Email delivery failed: ${providerMessage}. Check RESEND_API_KEY or switch to GMAIL_USER + GMAIL_APP_PASSWORD.`
     );
     err.status = res.status >= 400 && res.status < 500 ? 400 : 502;
     err.code = 'EMAIL_DELIVERY_FAILED';
     throw err;
   }
 
-  return { messageId: parsed.id || null };
+  return { messageId: parsed.id || null, provider: 'resend' };
 }
 
 export async function requestRegistrationOtp(db, { fullName, email, clientIp = 'unknown', sendEmailFn = null }) {

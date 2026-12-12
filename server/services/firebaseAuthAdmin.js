@@ -88,15 +88,67 @@ export async function verifyFirebaseIdToken(idToken) {
   }
 }
 
-export function getAuthDiagnostics(req) {
+export function getFirebaseClientConfigPayload() {
   const appletCfg = readFirebaseAppletConfig();
-  const projectId = getFirebaseServerProjectId();
-  const authDomain = String(
-    process.env.VITE_FIREBASE_AUTH_DOMAIN || appletCfg.authDomain || ''
-  ).trim();
-  const firestoreDatabaseId = String(
-    process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || appletCfg.firestoreDatabaseId || ''
-  ).trim();
+  const pick = (viteKey, plainKey, cfgKey) => {
+    const raw = String(process.env[viteKey] || process.env[plainKey] || appletCfg[cfgKey] || '').trim();
+    if (!raw || raw === 'remixed-project-id' || raw === 'remixed-firestore-database-id') return '';
+    return raw;
+  };
+
+  const config = {
+    apiKey: pick('VITE_FIREBASE_API_KEY', 'FIREBASE_API_KEY', 'apiKey'),
+    authDomain: pick('VITE_FIREBASE_AUTH_DOMAIN', 'FIREBASE_AUTH_DOMAIN', 'authDomain'),
+    projectId: pick('VITE_FIREBASE_PROJECT_ID', 'FIREBASE_PROJECT_ID', 'projectId'),
+    storageBucket: pick('VITE_FIREBASE_STORAGE_BUCKET', 'FIREBASE_STORAGE_BUCKET', 'storageBucket'),
+    messagingSenderId: pick('VITE_FIREBASE_MESSAGING_SENDER_ID', 'FIREBASE_MESSAGING_SENDER_ID', 'messagingSenderId'),
+    appId: pick('VITE_FIREBASE_APP_ID', 'FIREBASE_APP_ID', 'appId'),
+    measurementId: pick('VITE_FIREBASE_MEASUREMENT_ID', 'FIREBASE_MEASUREMENT_ID', 'measurementId'),
+    firestoreDatabaseId: pick('VITE_FIREBASE_FIRESTORE_DATABASE_ID', 'FIREBASE_FIRESTORE_DATABASE_ID', 'firestoreDatabaseId'),
+  };
+
+  const missingClientKeys = [];
+  if (!config.apiKey) missingClientKeys.push('VITE_FIREBASE_API_KEY');
+  if (!config.authDomain) missingClientKeys.push('VITE_FIREBASE_AUTH_DOMAIN');
+  if (!config.projectId) missingClientKeys.push('VITE_FIREBASE_PROJECT_ID');
+  if (!config.appId) missingClientKeys.push('VITE_FIREBASE_APP_ID');
+
+  return {
+    configured: missingClientKeys.length === 0,
+    missingClientKeys,
+    ...config,
+  };
+}
+
+export function detectEmailOtpProvider() {
+  const gmailUser = String(process.env.GMAIL_USER || process.env.EMAIL_USER || '').trim();
+  const gmailPass = String(process.env.GMAIL_APP_PASSWORD || process.env.EMAIL_PASS || '').trim();
+  if (gmailUser && gmailPass) {
+    return { configured: true, provider: 'gmail_smtp', sender: gmailUser };
+  }
+  const smtpHost = String(process.env.SMTP_HOST || '').trim();
+  const smtpUser = String(process.env.SMTP_USER || '').trim();
+  const smtpPass = String(process.env.SMTP_PASS || '').trim();
+  if (smtpHost && smtpUser && smtpPass) {
+    return { configured: true, provider: 'custom_smtp', sender: process.env.SMTP_FROM || smtpUser };
+  }
+  const resendKey = String(process.env.RESEND_API_KEY || '').trim();
+  if (resendKey) {
+    return {
+      configured: true,
+      provider: 'resend',
+      sender: String(process.env.RESEND_FROM_EMAIL || '').trim() || 'onboarding@resend.dev',
+    };
+  }
+  return { configured: false, provider: 'none', sender: null };
+}
+
+export function getAuthDiagnostics(req) {
+  const clientCfg = getFirebaseClientConfigPayload();
+  const projectId = getFirebaseServerProjectId() || clientCfg.projectId;
+  const authDomain = clientCfg.authDomain;
+  const firestoreDatabaseId = clientCfg.firestoreDatabaseId;
+  const otpProvider = detectEmailOtpProvider();
 
   const forwardedHost = req?.headers?.['x-forwarded-host'];
   const rawHost = String(Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost || req?.headers?.host || '').trim();
@@ -107,7 +159,8 @@ export function getAuthDiagnostics(req) {
   const isVercelDeployment = Boolean(process.env.VERCEL) || hostname.endsWith('.vercel.app');
 
   const missingServerEnv = [];
-  if (!process.env.RESEND_API_KEY) missingServerEnv.push('RESEND_API_KEY');
+  if (!otpProvider.configured) missingServerEnv.push('GMAIL_USER + GMAIL_APP_PASSWORD (or RESEND_API_KEY)');
+  if (!clientCfg.configured) missingServerEnv.push(...clientCfg.missingClientKeys);
   if (!process.env.SESSION_SECRET && (process.env.NODE_ENV === 'production' || process.env.VERCEL)) {
     missingServerEnv.push('SESSION_SECRET');
   }
@@ -116,11 +169,13 @@ export function getAuthDiagnostics(req) {
   }
 
   return {
-    firebaseConfigured: Boolean(projectId && authDomain),
+    firebaseConfigured: Boolean(projectId && authDomain && clientCfg.apiKey && clientCfg.appId),
+    missingFirebaseClientKeys: clientCfg.missingClientKeys,
     projectId: projectId || null,
     authDomain: authDomain || null,
     firestoreDatabaseId: firestoreDatabaseId || null,
-    emailOtpConfigured: Boolean(process.env.RESEND_API_KEY),
+    emailOtpConfigured: otpProvider.configured,
+    emailOtpProvider: otpProvider.provider,
     resendFromConfigured: Boolean(process.env.RESEND_FROM_EMAIL),
     sessionSecretConfigured: Boolean(process.env.SESSION_SECRET),
     otpSecretConfigured: Boolean(process.env.OTP_SECRET),

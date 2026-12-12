@@ -10,7 +10,11 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { auth, getFirebaseClientDiagnostics } from '@/firebase/firebaseConfig';
+import {
+  auth,
+  ensureFirebaseInitialized,
+  getFirebaseClientDiagnostics,
+} from '@/firebase/firebaseConfig';
 import { syncVerifiedUserProfileToFirestore } from '@/firebase/firestore';
 import { pulseApi, setStoredToken } from '@/lib/api';
 
@@ -129,13 +133,14 @@ function buildGoogleProvider() {
   return provider;
 }
 
-function ensureFirebaseAuthReady() {
-  const diag = getFirebaseClientDiagnostics();
-  if (!auth || !diag.configured) {
+async function ensureFirebaseAuthReady() {
+  const status = await ensureFirebaseInitialized();
+  if (!auth || !status.configured) {
     throw new Error(
-      `Firebase Authentication is not configured (${diag.missingKeys.join(', ') || 'missing config'}).`
+      `Firebase Authentication is not configured yet. Add ${status.missingKeys.join(', ') || 'VITE_FIREBASE_*'} in Vercel Settings -> Environment Variables and redeploy.`
     );
   }
+  return status;
 }
 
 export async function exchangeFirebaseUserSession(firebaseUser, { displayName = '', otpVerified = false } = {}) {
@@ -173,7 +178,7 @@ export async function exchangeFirebaseUserSession(firebaseUser, { displayName = 
 }
 
 export async function signInWithGoogle() {
-  ensureFirebaseAuthReady();
+  await ensureFirebaseAuthReady();
   const provider = buildGoogleProvider();
 
   try {
@@ -199,7 +204,7 @@ export async function signInWithGoogle() {
 }
 
 export async function triggerGoogleRedirectSignIn() {
-  ensureFirebaseAuthReady();
+  await ensureFirebaseAuthReady();
   const provider = buildGoogleProvider();
   try {
     window.sessionStorage.setItem(GOOGLE_REDIRECT_FLAG, '1');
@@ -211,6 +216,7 @@ export async function triggerGoogleRedirectSignIn() {
 }
 
 export async function consumePendingGoogleRedirect() {
+  await ensureFirebaseInitialized();
   if (!auth) return null;
   let wasPending = false;
   try {
@@ -258,7 +264,7 @@ export async function verifyRegistrationOtp({ challengeId, challengeToken, email
 }
 
 export async function completeEmailOtpRegistration({ fullName, email, password, verificationToken }) {
-  ensureFirebaseAuthReady();
+  await ensureFirebaseAuthReady();
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanName = String(fullName || '').trim();
   const policy = validatePasswordPolicy(password);
@@ -325,7 +331,7 @@ export async function completeEmailOtpRegistration({ fullName, email, password, 
 }
 
 export async function signInWithEmailPassword({ email, password }) {
-  ensureFirebaseAuthReady();
+  await ensureFirebaseAuthReady();
   const cleanEmail = String(email || '').trim().toLowerCase();
   try {
     const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
@@ -336,7 +342,7 @@ export async function signInWithEmailPassword({ email, password }) {
 }
 
 export async function sendPasswordReset(email) {
-  ensureFirebaseAuthReady();
+  await ensureFirebaseAuthReady();
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!validateEmailFormat(cleanEmail)) {
     throw new Error('Enter a valid email address.');
@@ -354,7 +360,7 @@ export async function sendPasswordReset(email) {
 }
 
 export async function resendFirebaseVerificationLink() {
-  ensureFirebaseAuthReady();
+  await ensureFirebaseAuthReady();
   if (!auth.currentUser) {
     throw new Error('Sign in first to resend your Firebase verification link.');
   }
@@ -367,7 +373,7 @@ export async function resendFirebaseVerificationLink() {
 }
 
 export async function refreshFirebaseVerificationStatus() {
-  ensureFirebaseAuthReady();
+  await ensureFirebaseAuthReady();
   if (!auth.currentUser) return null;
   await auth.currentUser.reload();
   return exchangeFirebaseUserSession(auth.currentUser);

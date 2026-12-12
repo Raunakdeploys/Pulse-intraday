@@ -12,6 +12,7 @@ import {
   validatePasswordStrength,
   verifyRegistrationOtp,
 } from '../server/services/emailOtpService.js';
+import { detectEmailOtpProvider } from '../server/services/firebaseAuthAdmin.js';
 import { ensurePulseSchema } from '../server/db/pulseStore.js';
 
 function startAuthTestServer({ sendEmailFn = null, verifyIdTokenFn = null } = {}) {
@@ -369,3 +370,55 @@ test('Demo auth routes refuse requests in production / VERCEL runtime', async ()
     server.close();
   }
 });
+
+test('GET /api/auth/client-config resolves runtime Firebase config and detectEmailOtpProvider prioritizes Gmail/SMTP/Resend cleanly', async () => {
+  const keys = [
+    'GMAIL_USER',
+    'GMAIL_APP_PASSWORD',
+    'SMTP_HOST',
+    'SMTP_USER',
+    'SMTP_PASS',
+    'RESEND_API_KEY',
+  ];
+  const snapshot = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+
+  try {
+    for (const k of keys) delete process.env[k];
+    assert.equal(detectEmailOtpProvider().provider, 'none');
+
+    process.env.RESEND_API_KEY = 're_test_123';
+    assert.equal(detectEmailOtpProvider().provider, 'resend');
+
+    process.env.SMTP_HOST = 'smtp.mailgun.org';
+    process.env.SMTP_USER = 'postmaster@mg.example.com';
+    process.env.SMTP_PASS = 'secret';
+    assert.equal(detectEmailOtpProvider().provider, 'custom_smtp');
+
+    process.env.GMAIL_USER = 'sender@gmail.com';
+    process.env.GMAIL_APP_PASSWORD = 'abcd efgh ijkl mnop';
+    assert.equal(detectEmailOtpProvider().provider, 'gmail_smtp');
+
+    const { server, baseUrl } = await startAuthTestServer();
+    try {
+      const clientCfg = await apiJson(baseUrl, '/api/auth/client-config');
+      assert.equal(clientCfg.status, 200);
+      assert.equal(clientCfg.json.configured, true);
+      assert.ok(clientCfg.json.projectId);
+      assert.ok(clientCfg.json.authDomain);
+      assert.ok(clientCfg.json.apiKey);
+
+      const diag = await apiJson(baseUrl, '/api/auth/diagnostics');
+      assert.equal(diag.status, 200);
+      assert.equal(diag.json.emailOtpConfigured, true);
+      assert.equal(diag.json.emailOtpProvider, 'gmail_smtp');
+    } finally {
+      server.close();
+    }
+  } finally {
+    for (const k of keys) {
+      if (snapshot[k] === undefined) delete process.env[k];
+      else process.env[k] = snapshot[k];
+    }
+  }
+});
+

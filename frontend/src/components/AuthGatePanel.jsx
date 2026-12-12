@@ -25,6 +25,9 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
   };
 
   const otpServerConfigured = diagnostics?.server?.emailOtpConfigured;
+  const firebaseConfigured =
+    diagnostics?.configured || diagnostics?.server?.firebaseConfigured;
+  const missingFirebaseKeys = diagnostics?.missingKeys || diagnostics?.server?.missingFirebaseClientKeys || [];
 
   return (
     <div className="space-y-5">
@@ -79,11 +82,20 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
         />
       )}
 
+      {firebaseConfigured === false && (
+        <div className="rounded-xl border border-[#dc2626]/20 bg-[#fee2e2]/45 px-3 py-2 text-[11px] text-[#991b1b] flex items-start gap-2">
+          <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#dc2626]" />
+          <span>
+            Add Firebase env vars in Vercel Settings (<code>{missingFirebaseKeys.join(', ') || 'VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_APP_ID'}</code>) and redeploy to activate Google &amp; Email Sign-In.
+          </span>
+        </div>
+      )}
+
       {mode === 'signup' && otpServerConfigured === false && (
         <div className="rounded-xl border border-[#d97706]/25 bg-[#fef3c7]/50 px-3 py-2 text-[11px] text-[#92400e] flex items-start gap-2">
           <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#d97706]" />
           <span>
-            Email OTP delivery requires <code>RESEND_API_KEY</code> on the server. Google Sign-In works directly once your deployment domain is added in Firebase Console.
+            To deliver 6-digit OTP codes to user Gmail inboxes, add <code>GMAIL_USER</code> + <code>GMAIL_APP_PASSWORD</code> (or <code>RESEND_API_KEY</code>) in Vercel Environment Variables.
           </span>
         </div>
       )}

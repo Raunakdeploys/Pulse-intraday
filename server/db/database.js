@@ -127,11 +127,17 @@ export function initDatabase(dbPath = process.env.SQLITE_DB_PATH || DEFAULT_DB_P
   let db;
   try {
     db = new DatabaseSync(safePath);
+    db.exec('PRAGMA busy_timeout = 3000;');
     if (safePath !== ':memory:') {
-      db.exec('PRAGMA journal_mode = WAL;');
+      try {
+        db.exec('PRAGMA journal_mode = WAL;');
+      } catch {
+        // Fallback silently when WAL shm is unsupported on ephemeral fs
+      }
     }
   } catch {
     db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA busy_timeout = 3000;');
   }
   db.exec('PRAGMA foreign_keys = ON;');
 

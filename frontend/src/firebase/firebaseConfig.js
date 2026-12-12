@@ -18,9 +18,45 @@ export const firebaseConfig = {
   measurementId: cleanConfigValue(import.meta.env.VITE_FIREBASE_MEASUREMENT_ID),
 };
 
-export const firestoreDatabaseId = cleanConfigValue(
+export let firestoreDatabaseId = cleanConfigValue(
   import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID
 );
+
+let app = null;
+let auth = null;
+let db = null;
+let runtimeBootstrapPromise = null;
+
+function applyFirebaseConfig(cfg = {}) {
+  const next = {
+    apiKey: cleanConfigValue(cfg.apiKey || firebaseConfig.apiKey),
+    authDomain: cleanConfigValue(cfg.authDomain || firebaseConfig.authDomain),
+    projectId: cleanConfigValue(cfg.projectId || firebaseConfig.projectId),
+    storageBucket: cleanConfigValue(cfg.storageBucket || firebaseConfig.storageBucket),
+    messagingSenderId: cleanConfigValue(cfg.messagingSenderId || firebaseConfig.messagingSenderId),
+    appId: cleanConfigValue(cfg.appId || firebaseConfig.appId),
+    measurementId: cleanConfigValue(cfg.measurementId || firebaseConfig.measurementId),
+  };
+  Object.assign(firebaseConfig, next);
+  const nextDbId = cleanConfigValue(cfg.firestoreDatabaseId || firestoreDatabaseId);
+  if (nextDbId) firestoreDatabaseId = nextDbId;
+
+  if (!auth && firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId) {
+    app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    setPersistence(auth, browserLocalPersistence).catch(() => {
+      // Ignore storage persistence errors in restricted private browsing modes
+    });
+    db =
+      firestoreDatabaseId && firestoreDatabaseId !== '(default)'
+        ? getFirestore(app, firestoreDatabaseId)
+        : getFirestore(app);
+  }
+  return Boolean(auth);
+}
+
+// Synchronous initialization when VITE_FIREBASE_* env vars are baked at build time
+applyFirebaseConfig();
 
 export function getFirebaseClientDiagnostics() {
   const missingKeys = [];
@@ -50,26 +86,34 @@ export function getFirebaseClientDiagnostics() {
   };
 }
 
-let app = null;
-let auth = null;
-let db = null;
-
-if (firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId) {
-  app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-  auth = getAuth(app);
-  // Explicit persistent browser session across refreshes in preview & production
-  setPersistence(auth, browserLocalPersistence).catch(() => {
-    // Ignore storage persistence errors in restricted private browsing modes
-  });
-  db =
-    firestoreDatabaseId && firestoreDatabaseId !== '(default)'
-      ? getFirestore(app, firestoreDatabaseId)
-      : getFirestore(app);
+/**
+ * Runtime fallback if VITE_FIREBASE_* env vars were absent during build
+ * (e.g., set as FIREBASE_* on Vercel or updated after build).
+ */
+export async function ensureFirebaseInitialized() {
+  if (auth && getFirebaseClientDiagnostics().configured) {
+    return { app, auth, db, ...getFirebaseClientDiagnostics() };
+  }
+  if (!runtimeBootstrapPromise) {
+    runtimeBootstrapPromise = fetch('/api/auth/client-config', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload) => {
+        if (payload?.apiKey && payload?.projectId && payload?.appId) {
+          applyFirebaseConfig(payload);
+        }
+      })
+      .catch(() => {
+        // Ignore network errors cleanly and expose accurate missingKeys diagnostics
+      });
+  }
+  await runtimeBootstrapPromise;
+  return { app, auth, db, ...getFirebaseClientDiagnostics() };
 }
 
 let connectionTested = false;
 
 export async function testFirestoreConnection() {
+  await ensureFirebaseInitialized();
   if (!db || connectionTested) return { ok: Boolean(db), checked: connectionTested };
   connectionTested = true;
   try {

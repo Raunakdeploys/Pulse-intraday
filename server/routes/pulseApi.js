@@ -13,7 +13,11 @@ import {
   upsertRegisteredAccount,
   verifyRegistrationOtp,
 } from '../services/emailOtpService.js';
-import { getAuthDiagnostics, verifyFirebaseIdToken } from '../services/firebaseAuthAdmin.js';
+import {
+  getAuthDiagnostics,
+  getFirebaseClientConfigPayload,
+  verifyFirebaseIdToken,
+} from '../services/firebaseAuthAdmin.js';
 import {
   formatNvidiaSafeError,
   getNvidiaModelConfig,
@@ -391,6 +395,11 @@ export function createPulseRouter({
     res.json(getAuthDiagnostics(req));
   });
 
+  router.get('/auth/client-config', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getFirebaseClientConfigPayload());
+  });
+
   // Disabled in production; retained only for isolated local/CI test harnesses
   router.post('/auth/demo', (req, res) => {
     if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
@@ -435,7 +444,7 @@ export function createPulseRouter({
       const payload = { error: err.message, code: err.code || 'OTP_REQUEST_FAILED' };
       if (err.retryAfterSeconds) payload.retryAfterSeconds = err.retryAfterSeconds;
       if (err.code === 'EMAIL_PROVIDER_NOT_CONFIGURED') {
-        payload.missingEnvVars = ['RESEND_API_KEY'];
+        payload.missingEnvVars = ['GMAIL_USER', 'GMAIL_APP_PASSWORD', 'RESEND_API_KEY'];
       }
       res.status(err.status || 400).json(payload);
     }
