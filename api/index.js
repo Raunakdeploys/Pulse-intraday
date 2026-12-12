@@ -1,23 +1,31 @@
-import { createExpressApp } from '../server/app.js';
-
 let cachedApp = null;
 let initError = null;
+let bootPromise = null;
 
-function getApp() {
+async function getApp() {
   if (cachedApp) return cachedApp;
-  try {
-    cachedApp = createExpressApp();
-    initError = null;
-    return cachedApp;
-  } catch (err) {
-    initError = err;
-    console.error('Vercel serverless initialization error:', err);
-    return null;
+  if (!bootPromise) {
+    bootPromise = (async () => {
+      try {
+        const { ensureSqliteBackendReady } = await import('../server/db/database.js');
+        await ensureSqliteBackendReady();
+        const { createExpressApp } = await import('../server/app.js');
+        cachedApp = createExpressApp();
+        initError = null;
+        return cachedApp;
+      } catch (err) {
+        initError = err;
+        bootPromise = null;
+        console.error('Vercel serverless initialization error:', err);
+        return null;
+      }
+    })();
   }
+  return bootPromise;
 }
 
-export default function handler(req, res) {
-  const app = getApp();
+export default async function handler(req, res) {
+  const app = await getApp();
   if (!app) {
     const message = initError?.message || 'Server initialization failed.';
     res.statusCode = 500;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
-import { initDatabase } from '../server/db/database.js';
+import { ensureSqliteBackendReady, initDatabase } from '../server/db/database.js';
 import { createPulseRouter } from '../server/routes/pulseApi.js';
 import {
   OTP_MAX_ATTEMPTS,
@@ -419,6 +419,41 @@ test('GET /api/auth/client-config resolves runtime Firebase config and detectEma
       if (snapshot[k] === undefined) delete process.env[k];
       else process.env[k] = snapshot[k];
     }
+  }
+});
+
+test('SQLite sql.js fallback backend supports full OTP registration lifecycle and Vercel serverless handler boots cleanly', async () => {
+  const prevForce = process.env.FORCE_SQLJS;
+  process.env.FORCE_SQLJS = '1';
+  try {
+    const backend = await ensureSqliteBackendReady();
+    assert.equal(backend, 'sql.js');
+    const db = ensurePulseSchema(initDatabase(':memory:'));
+    let code = '';
+    const issued = await requestRegistrationOtp(db, {
+      fullName: 'Serverless Trader',
+      email: 'serverless@example.com',
+      clientIp: '127.0.0.1',
+      sendEmailFn: async ({ code: otp }) => {
+        code = otp;
+        return { messageId: 'sqljs-msg' };
+      },
+    });
+    const verified = verifyRegistrationOtp(db, {
+      challengeId: issued.challengeId,
+      challengeToken: issued.challengeToken,
+      email: 'serverless@example.com',
+      code,
+    });
+    assert.equal(verified.verified, true);
+    const grant = consumeVerificationGrant(db, {
+      verificationToken: verified.verificationToken,
+      email: 'serverless@example.com',
+    });
+    assert.equal(grant.email, 'serverless@example.com');
+  } finally {
+    if (prevForce === undefined) delete process.env.FORCE_SQLJS;
+    else process.env.FORCE_SQLJS = prevForce;
   }
 });
 

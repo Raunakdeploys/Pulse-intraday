@@ -1,9 +1,144 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 
+const require = createRequire(import.meta.url);
 const DEFAULT_DB_PATH = path.resolve(process.cwd(), 'data', 'signal_desk.db');
+
+let CachedNativeDatabaseSync = null;
+let CachedSqlJsModule = null;
+let backendInitPromise = null;
+
+function tryLoadNativeDatabaseSync() {
+  if (process.env.FORCE_SQLJS === '1') return null;
+  if (CachedNativeDatabaseSync) return CachedNativeDatabaseSync;
+  try {
+    const mod = require('node:sqlite');
+    if (mod && typeof mod.DatabaseSync === 'function') {
+      CachedNativeDatabaseSync = mod.DatabaseSync;
+      return CachedNativeDatabaseSync;
+    }
+  } catch {
+    // node:sqlite is unavailable on older Node runtimes (e.g. Vercel Node 20)
+  }
+  return null;
+}
+
+export async function ensureSqliteBackendReady() {
+  if (tryLoadNativeDatabaseSync()) return 'node:sqlite';
+  if (CachedSqlJsModule) return 'sql.js';
+  if (!backendInitPromise) {
+    backendInitPromise = import('sql.js/dist/sql-wasm-inline.js').then(async (mod) => {
+      const initSqlJs = mod.default || mod;
+      CachedSqlJsModule = await initSqlJs();
+      return CachedSqlJsModule;
+    });
+  }
+  await backendInitPromise;
+  return 'sql.js';
+}
+
+function createSqlJsDatabaseSyncAdapter(safePath) {
+  if (!CachedSqlJsModule) {
+    throw new Error(
+      'SQLite fallback backend was not preloaded. Call ensureSqliteBackendReady() before initDatabase().'
+    );
+  }
+
+  let initialBytes = null;
+  if (safePath !== ':memory:' && fs.existsSync(safePath)) {
+    try {
+      initialBytes = fs.readFileSync(safePath);
+    } catch {
+      initialBytes = null;
+    }
+  }
+
+  const rawDb = initialBytes
+    ? new CachedSqlJsModule.Database(initialBytes)
+    : new CachedSqlJsModule.Database();
+
+  let txDepth = 0;
+
+  const persistIfNeeded = () => {
+    if (safePath === ':memory:' || txDepth > 0) return;
+    try {
+      fs.writeFileSync(safePath, Buffer.from(rawDb.export()));
+    } catch {
+      // Ignore ephemeral/read-only filesystem persistence errors
+    }
+  };
+
+  const sanitizeParams = (params) =>
+    params.map((v) => (v === undefined ? null : v));
+
+  return {
+    exec(sql) {
+      const upper = String(sql || '').trim().toUpperCase();
+      if (upper.startsWith('BEGIN')) {
+        rawDb.exec(sql);
+        txDepth += 1;
+        return;
+      }
+      rawDb.exec(sql);
+      if (upper.startsWith('COMMIT') || upper.startsWith('ROLLBACK')) {
+        txDepth = Math.max(0, txDepth - 1);
+      }
+      persistIfNeeded();
+    },
+    prepare(sql) {
+      return {
+        run(...params) {
+          const stmt = rawDb.prepare(sql);
+          try {
+            const clean = sanitizeParams(params);
+            if (clean.length > 0) stmt.bind(clean);
+            while (stmt.step()) {
+              // Drain statements such as INSERT ... RETURNING if present
+            }
+          } finally {
+            stmt.free();
+          }
+          const changes = rawDb.getRowsModified();
+          persistIfNeeded();
+          return { changes, lastInsertRowid: 0 };
+        },
+        get(...params) {
+          const stmt = rawDb.prepare(sql);
+          try {
+            const clean = sanitizeParams(params);
+            if (clean.length > 0) stmt.bind(clean);
+            if (stmt.step()) {
+              return stmt.getAsObject();
+            }
+            return undefined;
+          } finally {
+            stmt.free();
+          }
+        },
+        all(...params) {
+          const stmt = rawDb.prepare(sql);
+          const rows = [];
+          try {
+            const clean = sanitizeParams(params);
+            if (clean.length > 0) stmt.bind(clean);
+            while (stmt.step()) {
+              rows.push(stmt.getAsObject());
+            }
+            return rows;
+          } finally {
+            stmt.free();
+          }
+        },
+      };
+    },
+    close() {
+      persistIfNeeded();
+      rawDb.close();
+    },
+  };
+}
 
 export const SEEDED_INSTRUMENTS = [
   { symbol: 'RELIANCE', company_name: 'Reliance Industries Limited', exchange: 'NSE', sector: 'Energy & Retail' },
@@ -124,20 +259,25 @@ function resolveWritableDbPath(requestedPath) {
 
 export function initDatabase(dbPath = process.env.SQLITE_DB_PATH || DEFAULT_DB_PATH) {
   const safePath = resolveWritableDbPath(dbPath);
+  const NativeDb = tryLoadNativeDatabaseSync();
   let db;
-  try {
-    db = new DatabaseSync(safePath);
-    db.exec('PRAGMA busy_timeout = 3000;');
-    if (safePath !== ':memory:') {
-      try {
-        db.exec('PRAGMA journal_mode = WAL;');
-      } catch {
-        // Fallback silently when WAL shm is unsupported on ephemeral fs
+  if (NativeDb) {
+    try {
+      db = new NativeDb(safePath);
+      db.exec('PRAGMA busy_timeout = 3000;');
+      if (safePath !== ':memory:') {
+        try {
+          db.exec('PRAGMA journal_mode = WAL;');
+        } catch {
+          // Fallback silently when WAL shm is unsupported on ephemeral fs
+        }
       }
+    } catch {
+      db = new NativeDb(':memory:');
+      db.exec('PRAGMA busy_timeout = 3000;');
     }
-  } catch {
-    db = new DatabaseSync(':memory:');
-    db.exec('PRAGMA busy_timeout = 3000;');
+  } else {
+    db = createSqlJsDatabaseSyncAdapter(safePath);
   }
   db.exec('PRAGMA foreign_keys = ON;');
 

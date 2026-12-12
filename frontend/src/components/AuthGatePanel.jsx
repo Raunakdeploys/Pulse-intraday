@@ -14,7 +14,7 @@ import {
 import { cn } from '@/lib/utils';
 
 export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
-  const { diagnostics, pendingVerificationEmail, setUser, signOut } = useAuth();
+  const { authReady, diagnostics, pendingVerificationEmail, setUser, signOut } = useAuth();
   const [mode, setMode] = useState(initialMode === 'signup' ? 'signup' : 'signin');
   const [prefillEmail, setPrefillEmail] = useState('');
   const [googleBusy, setGoogleBusy] = useState(false);
@@ -179,7 +179,7 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
         />
       )}
 
-      {firebaseConfigured === false && (
+      {authReady && firebaseConfigured === false && (
         <div className="rounded-xl border border-[#dc2626]/20 bg-[#fee2e2]/45 px-3 py-2 text-[11px] text-[#991b1b] flex items-start gap-2">
           <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#dc2626]" />
           <span>
