@@ -5,24 +5,12 @@
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.js": {
-      "includeFiles": "frontend/dist/**,analytics/**,server/**",
+      "includeFiles": "frontend/dist/**,analytics/**",
       "maxDuration": 60
     }
   },
-  "headers": [
-    {
-      "source": "/(.*)",
-      "headers": [
-        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin-allow-popups" },
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
-      ]
-    }
-  ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.js" },
-    { "source": "/__/auth/(.*)", "destination": "https://geometric-hill-h7k72.firebaseapp.com/__/auth/$1" },
-    { "source": "/__/firebase/(.*)", "destination": "https://geometric-hill-h7k72.firebaseapp.com/__/firebase/$1" },
     { "source": "/assets/(.*)", "destination": "/assets/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

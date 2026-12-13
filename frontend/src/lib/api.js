@@ -1,5 +1,3 @@
-import { auth } from '@/firebase/firebaseConfig';
-
 const SESSION_KEY = 'pulse_intraday_session_token';
 
 export function getStoredToken() {
@@ -19,30 +17,15 @@ export function setStoredToken(token) {
   }
 }
 
-async function resolveAuthToken(explicitToken = '') {
-  if (explicitToken) return explicitToken;
-  const stored = getStoredToken();
-  if (stored) return stored;
-  if (auth?.currentUser) {
-    try {
-      return await auth.currentUser.getIdToken();
-    } catch {
-      return '';
-    }
-  }
-  return '';
-}
-
 async function request(url, options = {}) {
-  const { authToken: explicitToken = '', headers: optionHeaders = {}, ...fetchOptions } = options;
-  const token = await resolveAuthToken(explicitToken);
+  const token = getStoredToken();
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...optionHeaders,
+    ...(options.headers || {}),
   };
 
-  const res = await fetch(url, { ...fetchOptions, headers });
+  const res = await fetch(url, { ...options, headers });
   const text = await res.text();
   let data = {};
   try {
@@ -63,21 +46,12 @@ export const pulseApi = {
   getIntraday: (symbol = 'NIFTY 50') =>
     request(`/api/pulse/intraday?symbol=${encodeURIComponent(symbol)}`),
   getHealth: () => request('/api/health'),
-  getAuthDiagnostics: () => request('/api/auth/diagnostics'),
-  requestRegistrationOtp: (payload) =>
-    request('/api/auth/register/request-otp', { method: 'POST', body: JSON.stringify(payload) }),
-  verifyRegistrationOtp: (payload) =>
-    request('/api/auth/register/verify-otp', { method: 'POST', body: JSON.stringify(payload) }),
-  completeRegistration: (payload) =>
-    request('/api/auth/register/complete', { method: 'POST', body: JSON.stringify(payload) }),
-  exchangeFirebaseSession: (payload) =>
-    request('/api/auth/firebase-session', { method: 'POST', body: JSON.stringify(payload) }),
-  syncAuth: (payload = {}, authToken = '') =>
-    request('/api/auth/sync', {
-      method: 'POST',
-      authToken,
-      body: JSON.stringify(payload),
-    }),
+  demoLogin: () => request('/api/auth/demo', { method: 'POST' }),
+  googleDemoLogin: () => request('/api/auth/google-demo', { method: 'POST' }),
+  requestOtp: (payload) =>
+    request('/api/auth/request-otp', { method: 'POST', body: JSON.stringify(payload) }),
+  verifyOtp: (payload) =>
+    request('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify(payload) }),
   getMe: () => request('/api/auth/me'),
   updatePreferences: (prefs) =>
     request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(prefs) }),

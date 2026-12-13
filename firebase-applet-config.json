@@ -1,10 +1,12 @@
 {
   "projectId": "geometric-hill-h7k72",
   "appId": "1:953012480996:web:9c717665719889f7a875f1",
+  "apiKey": "AIzaSyAc6ARvfknPqgh5PKMTWdm_HoaqHI8uCgY",
   "authDomain": "geometric-hill-h7k72.firebaseapp.com",
   "firestoreDatabaseId": "ai-studio-pulseintraday-ea9d0fbc-d9e6-42b9-bc08-c7d0d120f115",
   "storageBucket": "geometric-hill-h7k72.firebasestorage.app",
   "messagingSenderId": "953012480996",
   "measurementId": "",
-  "oAuthClientId": "953012480996-7bail744gcn4vmrpjtreaf64vlnd60iq.apps.googleusercontent.com"
+  "oAuthClientId": "953012480996-7bail744gcn4vmrpjtreaf64vlnd60iq.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
 }

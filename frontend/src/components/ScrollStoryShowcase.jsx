@@ -526,7 +526,7 @@ export default function ScrollStoryShowcase({
                   onClick={() => (isAuthenticated ? onEnterWorkspace() : onQuickDemo ? onQuickDemo() : onOpenAuth('signup'))}
                   className="h-11 px-6 rounded-xl bg-[#00b386] hover:bg-[#009c75] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
-                  Open trade journal
+                  Open demo trade journal
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>

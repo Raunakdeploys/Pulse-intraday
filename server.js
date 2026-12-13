@@ -2,13 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildFrontend } from './build.mjs';
 import { createExpressApp, DIST_DIR } from './server/app.js';
-import { ensureSqliteBackendReady } from './server/db/database.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 async function startServer() {
-  await ensureSqliteBackendReady();
   const hasBuiltBundle =
     fs.existsSync(path.join(DIST_DIR, 'index.html')) &&
     fs.existsSync(path.join(DIST_DIR, 'assets', 'main.js'));

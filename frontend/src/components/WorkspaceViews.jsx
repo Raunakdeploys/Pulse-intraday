@@ -8,7 +8,6 @@ import {
   Check,
   Download,
   FileUp,
-  LogOut,
   Pencil,
   Plus,
   RotateCcw,
@@ -3272,7 +3271,7 @@ export function AiAnalyzerView({ seedTrade }) {
   );
 }
 
-export function SettingsView({ user, onUpdatePreferences, onOpenImportModal, onSignOut }) {
+export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
   const prefs = user?.preferences || {};
   const [busyKey, setBusyKey] = useState('');
 
@@ -3327,48 +3326,17 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal, onS
       {/* Trader Profile Card */}
       <div className="rounded-2xl bg-white border border-black/[0.07] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          {user?.photoURL ? (
-            <img
-              src={user.photoURL}
-              alt={user?.displayName || 'Trader avatar'}
-              referrerPolicy="no-referrer"
-              className="h-12 w-12 rounded-full object-cover border border-black/[0.08] shrink-0"
-            />
-          ) : (
-            <div className="h-12 w-12 rounded-full bg-[#1d1d1f] text-white font-semibold text-base flex items-center justify-center uppercase shrink-0">
-              {(user?.displayName || 'PT').slice(0, 2)}
-            </div>
-          )}
+          <div className="h-12 w-12 rounded-full bg-[#1d1d1f] text-white font-semibold text-base flex items-center justify-center uppercase shrink-0">
+            {(user?.displayName || 'DT').slice(0, 2)}
+          </div>
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-[#1d1d1f] truncate">{user?.displayName || 'Pulse Trader'}</h2>
+            <h2 className="text-base font-semibold text-[#1d1d1f] truncate">{user?.displayName || 'Demo Trader'}</h2>
             <p className="text-xs text-[#6e6e73] truncate">{user?.email}</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <span
-            className={cn(
-              'text-[11px] font-semibold px-2.5 py-1 rounded-full border',
-              user?.emailVerified
-                ? 'bg-[#16a34a]/10 border-[#16a34a]/25 text-[#15803d]'
-                : 'bg-[#fef3c7]/70 border-[#d97706]/25 text-[#92400e]'
-            )}
-          >
-            {user?.emailVerified ? 'Verified Account' : 'Verification Link Pending'}
-          </span>
-          <span className="text-xs font-medium text-[#6e6e73] capitalize">
-            {user?.isGoogleLinked || user?.authMode === 'google'
-              ? 'Google SSO'
-              : user?.authMode === 'password'
-                ? 'Email & Password'
-                : user?.authMode || 'Authenticated'}
-          </span>
-          {onSignOut && (
-            <Button type="button" variant="outline" size="sm" onClick={onSignOut}>
-              <LogOut className="w-3.5 h-3.5" />
-              Sign out
-            </Button>
-          )}
-        </div>
+        <span className="text-xs font-medium text-[#6e6e73] capitalize shrink-0">
+          {user?.authMode || 'demo'} session
+        </span>
       </div>
 
       {/* Preference Toggles */}
