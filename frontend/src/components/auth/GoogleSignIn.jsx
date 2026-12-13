@@ -262,14 +262,17 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
         </div>
       )}
 
-      {showOriginHelper && currentOrigin && (
-        <div className="rounded-2xl border border-[#0071e3]/20 bg-[#eff6ff] px-3.5 py-2.5 text-[11px] text-[#1e3a8a] space-y-2">
-          <p className="font-semibold">Fix Google OAuth 2.0 on this deployment URL</p>
-          <p className="leading-relaxed">
-            Google blocks sign-in on any new Vercel/custom URL until this exact origin is added to{' '}
-            <strong>Authorized JavaScript origins</strong> on your OAuth Client ID (and OAuth Consent Screen is{' '}
-            <strong>In production</strong> or includes your Gmail under Test Users):
-          </p>
+      {(showOriginHelper || (!firebaseConfigured && diagnostics?.requiresDomainAuthorization)) && currentOrigin && (
+        <div className="rounded-2xl border border-[#0071e3]/20 bg-[#eff6ff] px-3.5 py-3 text-[11px] text-[#1e3a8a] space-y-2">
+          <p className="font-semibold">Fix Google &ldquo;Access blocked&rdquo; on this URL</p>
+          <ol className="list-decimal pl-4 space-y-1 leading-relaxed">
+            <li>
+              <strong>If blocked with Error 400 (origin_mismatch / invalid request):</strong> Copy this exact origin and add it under <strong>Authorized JavaScript origins</strong> in <strong>OAuth Client origins</strong>:
+            </li>
+            <li>
+              <strong>If blocked with Error 403 (verification / access_denied):</strong> Open <strong>Consent Screen</strong> and click <strong>Publish App</strong> (or add your Gmail under <strong>Test Users</strong>).
+            </li>
+          </ol>
           <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#0071e3]/20 px-2.5 py-1.5 font-mono text-[11px] text-[#1d1d1f]">
             <span className="truncate">{currentOrigin}</span>
             <button
