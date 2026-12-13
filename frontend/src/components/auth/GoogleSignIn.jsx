@@ -134,14 +134,17 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
     setInlineError(null);
     setShowRedirectFallback(false);
     setBusyState(true);
-    const openedAt = Date.now();
 
     try {
       const result = await signInWithGoogle();
       if (result?.errorCode === 'user_cancelled') {
-        // If using GIS OAuth on an unlisted origin and popup closed quickly, show origin whitelist hint
-        if (!firebaseConfigured && Date.now() - openedAt < 12000) {
+        if (!firebaseConfigured && diagnostics?.requiresDomainAuthorization) {
           setShowOriginHelper(true);
+          setInlineError({
+            code: 'OAUTH_ORIGIN_OR_CANCELLED',
+            message:
+              'Google OAuth popup closed before completing sign-in. If you saw an OAuth 2.0 error (like Error 400: origin_mismatch or access_denied), authorize this domain below.',
+          });
         }
         return;
       }
@@ -174,10 +177,19 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
     setInlineError(null);
     setBusyState(true);
     try {
-      await triggerGoogleRedirectSignIn();
+      const res = await triggerGoogleRedirectSignIn();
+      if (res && !res.redirected && res.reason) {
+        setBusyState(false);
+        setShowOriginHelper(true);
+        setInlineError({
+          code: 'GIS_PROMPT_UNAVAILABLE',
+          message: `Google One Tap could not display (${res.reason}). Check Authorized JavaScript origins below.`,
+        });
+      }
     } catch (err) {
       setBusyState(false);
-      toast.error(err?.message || 'Google redirect failed.');
+      if (!firebaseConfigured) setShowOriginHelper(true);
+      toast.error(err?.message || 'Google sign-in fallback failed.');
     }
   };
 
@@ -196,6 +208,8 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
   const oauthConsoleUrl = googleClientId
     ? `https://console.cloud.google.com/apis/credentials/oauthclient/${encodeURIComponent(googleClientId)}?project=${encodeURIComponent(projectId)}`
     : `https://console.cloud.google.com/apis/credentials?project=${encodeURIComponent(projectId)}`;
+  const consentConsoleUrl = `https://console.cloud.google.com/apis/credentials/consent?project=${encodeURIComponent(projectId)}`;
+  const firebaseAuthDomainsUrl = `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/authentication/settings`;
 
   return (
     <div className="space-y-2.5">
@@ -241,7 +255,7 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
               onClick={handleRedirectFallback}
               className="inline-flex items-center gap-1 font-medium text-[#0071e3] hover:underline cursor-pointer"
             >
-              Try full-page Google redirect instead
+              {firebaseConfigured ? 'Try full-page Google redirect instead' : 'Try Google One Tap prompt instead'}
               <ExternalLink className="w-3 h-3" />
             </button>
           )}
@@ -250,11 +264,11 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
 
       {showOriginHelper && currentOrigin && (
         <div className="rounded-2xl border border-[#0071e3]/20 bg-[#eff6ff] px-3.5 py-2.5 text-[11px] text-[#1e3a8a] space-y-2">
-          <p className="font-semibold">Seeing a Google OAuth 2.0 origin error on this domain?</p>
+          <p className="font-semibold">Fix Google OAuth 2.0 on this deployment URL</p>
           <p className="leading-relaxed">
-            Google requires this exact site origin under{' '}
-            <strong>Authorized JavaScript origins</strong> for your OAuth Client ID (and OAuth consent screen set to{' '}
-            <strong>In production</strong> or your Gmail added to Test Users):
+            Google blocks sign-in on any new Vercel/custom URL until this exact origin is added to{' '}
+            <strong>Authorized JavaScript origins</strong> on your OAuth Client ID (and OAuth Consent Screen is{' '}
+            <strong>In production</strong> or includes your Gmail under Test Users):
           </p>
           <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#0071e3]/20 px-2.5 py-1.5 font-mono text-[11px] text-[#1d1d1f]">
             <span className="truncate">{currentOrigin}</span>
@@ -267,15 +281,35 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
               {copiedOrigin ? 'Copied' : 'Copy'}
             </button>
           </div>
-          <a
-            href={oauthConsoleUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-semibold text-[#0071e3] hover:underline"
-          >
-            Open Google Cloud OAuth Client settings
-            <ExternalLink className="w-3 h-3" />
-          </a>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <a
+              href={oauthConsoleUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-[#0071e3] hover:underline"
+            >
+              OAuth Client origins
+              <ExternalLink className="w-3 h-3" />
+            </a>
+            <a
+              href={consentConsoleUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-[#0071e3] hover:underline"
+            >
+              Consent Screen
+              <ExternalLink className="w-3 h-3" />
+            </a>
+            <a
+              href={firebaseAuthDomainsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-[#0071e3] hover:underline"
+            >
+              Firebase Domains
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
         </div>
       )}
     </div>

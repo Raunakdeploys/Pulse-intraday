@@ -294,71 +294,78 @@ export async function signInWithGoogleOAuthPopup(explicitClientId = '') {
       fn(value);
     };
 
-    const tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: 'openid email profile',
-      callback: async (tokenResponse) => {
-        if (!tokenResponse || tokenResponse.error || !tokenResponse.access_token) {
-          if (tokenResponse?.error === 'access_denied' || tokenResponse?.error === 'popup_closed') {
+    try {
+      const tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'openid email profile',
+        callback: async (tokenResponse) => {
+          if (!tokenResponse || tokenResponse.error || !tokenResponse.access_token) {
+            if (tokenResponse?.error === 'access_denied' || tokenResponse?.error === 'popup_closed') {
+              return finish(resolve, { success: false, error: null, errorCode: 'user_cancelled' });
+            }
+            return finish(
+              reject,
+              new Error(
+                tokenResponse?.error_description ||
+                  tokenResponse?.error ||
+                  'Google sign-in could not be completed.'
+              )
+            );
+          }
+
+          try {
+            const syncRes = await pulseApi.syncAuth(
+              { tokenType: 'google_access_token' },
+              tokenResponse.access_token
+            );
+            const sessionToken = syncRes.token || tokenResponse.access_token;
+            setStoredToken(sessionToken);
+
+            const googleUser = {
+              uid: syncRes.uid || syncRes.user?.uid || '',
+              name: syncRes.name || syncRes.user?.displayName || 'Trader',
+              email: syncRes.email || syncRes.user?.email || '',
+              photoURL: syncRes.picture || syncRes.user?.photoURL || '',
+              sub: syncRes.uid || '',
+            };
+
+            return finish(resolve, {
+              success: true,
+              redirected: false,
+              idToken: sessionToken,
+              user: syncRes.user,
+              googleUser,
+            });
+          } catch (err) {
+            return finish(
+              reject,
+              err instanceof Error ? err : new Error('Failed to verify Google account with backend.')
+            );
+          }
+        },
+        error_callback: (err) => {
+          const type = String(err?.type || '');
+          if (type === 'popup_closed') {
             return finish(resolve, { success: false, error: null, errorCode: 'user_cancelled' });
           }
-          return finish(
-            reject,
-            new Error(
-              tokenResponse?.error_description ||
-                tokenResponse?.error ||
-                'Google sign-in could not be completed.'
-            )
-          );
-        }
+          if (type === 'popup_failed_to_open') {
+            const blocked = new Error(
+              'Browser blocked the Google sign-in popup. Allow popups or tap the official Sign in with Google button above.'
+            );
+            blocked.code = 'POPUP_BLOCKED';
+            return finish(reject, blocked);
+          }
+          return finish(reject, new Error(err?.message || 'Google sign-in popup failed.'));
+        },
+      });
 
-        try {
-          const syncRes = await pulseApi.syncAuth(
-            { tokenType: 'google_access_token' },
-            tokenResponse.access_token
-          );
-          const sessionToken = syncRes.token || tokenResponse.access_token;
-          setStoredToken(sessionToken);
-
-          const googleUser = {
-            uid: syncRes.uid || syncRes.user?.uid || '',
-            name: syncRes.name || syncRes.user?.displayName || 'Trader',
-            email: syncRes.email || syncRes.user?.email || '',
-            photoURL: syncRes.picture || syncRes.user?.photoURL || '',
-            sub: syncRes.uid || '',
-          };
-
-          return finish(resolve, {
-            success: true,
-            redirected: false,
-            idToken: sessionToken,
-            user: syncRes.user,
-            googleUser,
-          });
-        } catch (err) {
-          return finish(
-            reject,
-            err instanceof Error ? err : new Error('Failed to verify Google account with backend.')
-          );
-        }
-      },
-      error_callback: (err) => {
-        const type = String(err?.type || '');
-        if (type === 'popup_closed') {
-          return finish(resolve, { success: false, error: null, errorCode: 'user_cancelled' });
-        }
-        if (type === 'popup_failed_to_open') {
-          const blocked = new Error(
-            'Browser blocked the Google sign-in popup. Allow popups or tap the official Sign in with Google button above.'
-          );
-          blocked.code = 'POPUP_BLOCKED';
-          return finish(reject, blocked);
-        }
-        return finish(reject, new Error(err?.message || 'Google sign-in popup failed.'));
-      },
-    });
-
-    tokenClient.requestAccessToken({ prompt: 'select_account' });
+      tokenClient.requestAccessToken({ prompt: 'select_account' });
+    } catch (syncErr) {
+      finish(
+        reject,
+        syncErr instanceof Error ? syncErr : new Error('Could not initialize Google OAuth 2.0 popup.')
+      );
+    }
   });
 }
 
@@ -537,8 +544,24 @@ export async function triggerGoogleRedirectSignIn() {
   const clientId = getGoogleClientId();
   if (clientId) {
     const google = await loadGoogleIdentityServicesScript();
-    google.accounts.id.prompt();
-    return { redirected: false };
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        resolve(val);
+      };
+      google.accounts.id.prompt((notification) => {
+        if (notification?.isNotDisplayed?.()) {
+          done({ redirected: false, reason: notification.getNotDisplayedReason?.() || 'not_displayed' });
+          return;
+        }
+        if (notification?.isSkippedMoment?.()) {
+          done({ redirected: false, reason: notification.getSkippedReason?.() || 'skipped' });
+        }
+      });
+      window.setTimeout(() => done({ redirected: true }), 1500);
+    });
   }
   throw new Error('Google Sign-In is not configured.');
 }

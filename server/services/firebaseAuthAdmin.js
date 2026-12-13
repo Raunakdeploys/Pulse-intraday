@@ -109,6 +109,12 @@ export async function verifyFirebaseIdToken(idToken) {
   }
 }
 
+function getDefaultAllowedAudiences() {
+  const clientIdFromPayload = getFirebaseClientConfigPayload().oAuthClientId;
+  const clientIdFromFile = readFirebaseAppletConfig().oAuthClientId;
+  return Array.from(new Set([clientIdFromPayload, clientIdFromFile].filter(Boolean)));
+}
+
 export async function verifyGoogleGisIdToken(idToken, { expectedAudiences = null, fetchFn = null } = {}) {
   if (!idToken || typeof idToken !== 'string' || idToken.length > 16384 || idToken.split('.').length !== 3) {
     const err = new Error('Missing or malformed Google ID token.');
@@ -166,7 +172,7 @@ export async function verifyGoogleGisIdToken(idToken, { expectedAudiences = null
 
   const configuredAudiences = Array.isArray(expectedAudiences)
     ? expectedAudiences.filter(Boolean)
-    : [getFirebaseClientConfigPayload().oAuthClientId].filter(Boolean);
+    : getDefaultAllowedAudiences();
 
   if (configuredAudiences.length > 0 && info?.aud && !configuredAudiences.includes(String(info.aud).trim())) {
     const err = new Error('Google token client ID does not match this application.');
@@ -226,7 +232,7 @@ export async function verifyGoogleOAuthAccessToken(accessToken, { expectedAudien
 
   const configuredAudiences = Array.isArray(expectedAudiences)
     ? expectedAudiences.filter(Boolean)
-    : [getFirebaseClientConfigPayload().oAuthClientId].filter(Boolean);
+    : getDefaultAllowedAudiences();
   const tokenAudience = String(tokenInfo?.aud || tokenInfo?.azp || '').trim();
   if (configuredAudiences.length > 0 && tokenAudience && !configuredAudiences.includes(tokenAudience)) {
     const err = new Error('Google OAuth token client ID does not match this application.');
