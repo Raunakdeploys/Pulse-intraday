@@ -12,10 +12,13 @@ import {
   validatePasswordStrength,
   verifyRegistrationOtp,
 } from '../server/services/emailOtpService.js';
-import { detectEmailOtpProvider } from '../server/services/firebaseAuthAdmin.js';
+import {
+  detectEmailOtpProvider,
+  verifyGoogleGisIdToken,
+} from '../server/services/firebaseAuthAdmin.js';
 import { ensurePulseSchema } from '../server/db/pulseStore.js';
 
-function startAuthTestServer({ sendEmailFn = null, verifyIdTokenFn = null } = {}) {
+function startAuthTestServer({ sendEmailFn = null, verifyIdTokenFn = null, verifyGoogleIdTokenFn = null } = {}) {
   const db = ensurePulseSchema(initDatabase(':memory:'));
   const app = express();
   app.use(express.json());
@@ -26,6 +29,7 @@ function startAuthTestServer({ sendEmailFn = null, verifyIdTokenFn = null } = {}
       db,
       sendEmailFn,
       verifyIdTokenFn,
+      verifyGoogleIdTokenFn,
     })
   );
   const server = http.createServer(app);
@@ -456,4 +460,131 @@ test('SQLite sql.js fallback backend supports full OTP registration lifecycle an
     else process.env.FORCE_SQLJS = prevForce;
   }
 });
+
+test('POST /api/auth/sync, GET /api/auth/me, and POST /api/auth/logout support Firebase and Google Identity Services (GIS) Bearer tokens cleanly', async () => {
+  const { server, baseUrl } = await startAuthTestServer({
+    verifyIdTokenFn: async () => {
+      const err = new Error('Firebase unavailable');
+      err.status = 401;
+      throw err;
+    },
+    verifyGoogleIdTokenFn: async (token) => {
+      if (token === 'gis.valid.jwt') {
+        return {
+          uid: '1084759382716',
+          email: 'ananya@example.com',
+          emailVerified: true,
+          displayName: 'Ananya Rao',
+          photoURL: 'https://lh3.googleusercontent.com/ananya.jpg',
+          signInProvider: 'google.com',
+          sub: '1084759382716',
+        };
+      }
+      const err = new Error('Invalid Google ID token');
+      err.status = 401;
+      throw err;
+    },
+  });
+
+  try {
+    // 1. GIS Bearer token accepted at /api/auth/sync
+    const syncRes = await apiJson(baseUrl, '/api/auth/sync', {
+      method: 'POST',
+      token: 'gis.valid.jwt',
+      body: {
+        displayName: 'Ananya Rao',
+        email: 'ananya@example.com',
+        photoURL: 'https://lh3.googleusercontent.com/ananya.jpg',
+      },
+    });
+    assert.equal(syncRes.status, 200);
+    assert.equal(syncRes.json.ok, true);
+    assert.equal(syncRes.json.authenticated, true);
+    assert.equal(syncRes.json.uid, '1084759382716');
+    assert.equal(syncRes.json.email, 'ananya@example.com');
+    assert.equal(syncRes.json.name, 'Ananya Rao');
+    assert.ok(syncRes.json.token);
+
+    // 2. GET /api/auth/me works with either issued session token or raw GIS Bearer token
+    const meWithSession = await apiJson(baseUrl, '/api/auth/me', { token: syncRes.json.token });
+    assert.equal(meWithSession.status, 200);
+    assert.equal(meWithSession.json.authenticated, true);
+    assert.equal(meWithSession.json.uid, '1084759382716');
+    assert.equal(meWithSession.json.email, 'ananya@example.com');
+    assert.equal(meWithSession.json.user.authMode, 'google');
+
+    const meWithRawGis = await apiJson(baseUrl, '/api/auth/me', { token: 'gis.valid.jwt' });
+    assert.equal(meWithRawGis.status, 200);
+    assert.equal(meWithRawGis.json.authenticated, true);
+    assert.equal(meWithRawGis.json.email, 'ananya@example.com');
+
+    // 3. Invalid token rejected with 401
+    const badSync = await apiJson(baseUrl, '/api/auth/sync', {
+      method: 'POST',
+      token: 'gis.forged.jwt',
+      body: {},
+    });
+    assert.equal(badSync.status, 401);
+
+    // 4. Logout clears session and returns { ok: true, success: true }
+    const logoutRes = await apiJson(baseUrl, '/api/auth/logout', {
+      method: 'POST',
+      token: syncRes.json.token,
+    });
+    assert.equal(logoutRes.status, 200);
+    assert.equal(logoutRes.json.ok, true);
+    assert.equal(logoutRes.json.success, true);
+
+    const afterLogoutMe = await apiJson(baseUrl, '/api/auth/me', { token: syncRes.json.token });
+    assert.equal(afterLogoutMe.status, 401);
+  } finally {
+    server.close();
+  }
+});
+
+test('verifyGoogleGisIdToken validates audience, email_verified, and expiry strictly', async () => {
+  await assert.rejects(
+    () => verifyGoogleGisIdToken('not-a-jwt'),
+    (err) => err.status === 401 && err.code === 'INVALID_GOOGLE_ID_TOKEN'
+  );
+
+  await assert.rejects(
+    () =>
+      verifyGoogleGisIdToken('hdr.payload.sig', {
+        expectedAudiences: ['expected-client.apps.googleusercontent.com'],
+        fetchFn: async () => ({
+          ok: true,
+          json: async () => ({
+            sub: 'sub_123',
+            email: 'user@example.com',
+            email_verified: 'true',
+            aud: 'wrong-client.apps.googleusercontent.com',
+            exp: String(Math.floor(Date.now() / 1000) + 3600),
+          }),
+        }),
+      }),
+    (err) => err.status === 401 && err.code === 'GOOGLE_AUDIENCE_MISMATCH'
+  );
+
+  const valid = await verifyGoogleGisIdToken('hdr.payload.sig', {
+    expectedAudiences: ['expected-client.apps.googleusercontent.com'],
+    fetchFn: async () => ({
+      ok: true,
+      json: async () => ({
+        sub: 'sub_999',
+        email: 'verified@example.com',
+        email_verified: 'true',
+        name: 'Verified User',
+        picture: 'https://lh3.googleusercontent.com/v.jpg',
+        iss: 'https://accounts.google.com',
+        aud: 'expected-client.apps.googleusercontent.com',
+        exp: String(Math.floor(Date.now() / 1000) + 3600),
+      }),
+    }),
+  });
+  assert.equal(valid.uid, 'sub_999');
+  assert.equal(valid.email, 'verified@example.com');
+  assert.equal(valid.signInProvider, 'google.com');
+});
+
 

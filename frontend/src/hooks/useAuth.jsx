@@ -1,25 +1,25 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
 import {
-  auth,
   ensureFirebaseInitialized,
   getFirebaseClientDiagnostics,
   testFirestoreConnection,
 } from '@/firebase/firebaseConfig';
-import { getStoredToken, pulseApi, setStoredToken } from '@/lib/api';
+import { pulseApi } from '@/lib/api';
 import {
   consumePendingGoogleRedirect,
-  exchangeFirebaseUserSession,
   refreshFirebaseVerificationStatus,
-  signOutAllSessions,
+  signOutUser,
+  subscribeToAuth,
+  syncUserWithBackend,
 } from '@/services/authService';
+import { storeService } from '@/services/storeService';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState(null);
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => storeService.getCurrentUser());
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState('');
   const [authError, setAuthError] = useState('');
   const [diagnostics, setDiagnostics] = useState(() => getFirebaseClientDiagnostics());
@@ -28,6 +28,13 @@ export function AuthProvider({ children }) {
     setUser(nextUser || null);
     if (nextUser) setPendingVerificationEmail('');
     setAuthError('');
+  }, []);
+
+  useEffect(() => {
+    const unsubscribeStore = storeService.subscribe((nextUser) => {
+      setUser(nextUser || null);
+    });
+    return unsubscribeStore;
   }, []);
 
   useEffect(() => {
@@ -65,8 +72,21 @@ export function AuthProvider({ children }) {
         const redirectOutcome = await consumePendingGoogleRedirect();
         if (mounted && redirectOutcome?.user) {
           redirectHandled = true;
+          const saved = storeService.saveSession({
+            uid: redirectOutcome.user.uid,
+            email: redirectOutcome.user.email,
+            name: redirectOutcome.user.displayName,
+            avatarUrl: redirectOutcome.user.photoURL,
+            isGoogleLinked: redirectOutcome.user.authMode === 'google',
+            provider: redirectOutcome.user.authMode === 'google' ? 'google.com' : 'password',
+            authMode: redirectOutcome.user.authMode,
+            emailVerified: redirectOutcome.user.emailVerified,
+            otpVerified: redirectOutcome.user.otpVerified,
+            preferences: redirectOutcome.user.preferences,
+            timestamp: Date.now(),
+          });
           setPendingVerificationEmail('');
-          setUser(redirectOutcome.user);
+          setUser(saved);
         }
       } catch (err) {
         if (mounted) {
@@ -74,85 +94,19 @@ export function AuthProvider({ children }) {
         }
       }
 
-      if (!auth) {
-        // Fallback check if Firebase isn't configured but an existing session token exists
-        const token = getStoredToken();
-        if (token) {
-          try {
-            const me = await pulseApi.getMe();
-            if (mounted && me?.user) setUser(me.user);
-          } catch {
-            setStoredToken('');
-          }
-        }
-        if (mounted) setAuthReady(true);
-        return;
-      }
-
-      const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      const unsubscribe = subscribeToAuth(async (fbUser) => {
         if (!mounted) return;
         setFirebaseUser(fbUser || null);
 
-        if (!fbUser) {
-          // Verify whether a non-Firebase backend session exists (e.g. test harness)
-          const existingToken = getStoredToken();
-          if (existingToken && !redirectHandled) {
-            try {
-              const me = await pulseApi.getMe();
-              if (mounted && me?.user && me.user.authMode === 'demo') {
-                setUser(me.user);
-                setAuthReady(true);
-                return;
-              }
-            } catch {
-              setStoredToken('');
-            }
-          }
-          if (mounted) {
-            setStoredToken('');
-            setUser(null);
-            setPendingVerificationEmail('');
-            setAuthReady(true);
-          }
-          return;
-        }
-
-        // Restore or exchange Firebase session silently across refreshes & serverless containers
-        const existingToken = getStoredToken();
-        if (existingToken) {
-          try {
-            const me = await pulseApi.getMe();
-            if (mounted && me?.user && me.user.email === String(fbUser.email || '').toLowerCase()) {
-              setPendingVerificationEmail('');
-              setUser({
-                ...me.user,
-                uid: fbUser.uid,
-                emailVerified: Boolean(fbUser.emailVerified),
-                photoURL: fbUser.photoURL || me.user.photoURL || '',
-              });
-              setAuthReady(true);
-              return;
-            }
-          } catch {
-            // Re-mint backend session cleanly using Firebase ID token
-          }
-        }
-
         try {
-          const exchanged = await exchangeFirebaseUserSession(fbUser);
+          if (!fbUser && redirectHandled) return;
+          const outcome = await storeService.handleAuthChange(fbUser, (u) => syncUserWithBackend(u));
           if (!mounted) return;
-          const isPasswordProvider = fbUser.providerData?.some((p) => p?.providerId === 'password');
-          if (isPasswordProvider && !fbUser.emailVerified && !exchanged?.user?.otpVerified) {
-            setStoredToken('');
-            setUser(null);
-            setPendingVerificationEmail(fbUser.email || '');
-          } else {
-            setPendingVerificationEmail('');
-            setUser(exchanged.user);
-          }
+          setPendingVerificationEmail(outcome.pendingVerificationEmail || '');
+          setUser(outcome.user || null);
         } catch (err) {
           if (mounted) {
-            setStoredToken('');
+            storeService.logoutUser();
             setUser(null);
             setAuthError(err?.message || 'Session could not be restored.');
           }
@@ -184,8 +138,16 @@ export function AuthProvider({ children }) {
     return res?.user || null;
   }, []);
 
+  const setAuthenticatedSession = useCallback((googleUser, backendUser = null, idToken = '') => {
+    const saved = storeService.setAuthenticatedSession(googleUser, backendUser, idToken);
+    setPendingVerificationEmail('');
+    setAuthError('');
+    setUser(saved);
+    return saved;
+  }, []);
+
   const signOut = useCallback(async () => {
-    await signOutAllSessions();
+    await signOutUser();
     setFirebaseUser(null);
     setUser(null);
     setPendingVerificationEmail('');
@@ -194,6 +156,7 @@ export function AuthProvider({ children }) {
 
   const value = {
     authReady,
+    loadingAuth: !authReady,
     isAuthenticated: Boolean(user),
     user,
     firebaseUser,
@@ -202,6 +165,7 @@ export function AuthProvider({ children }) {
     authError,
     diagnostics,
     setUser: applyAuthenticatedUser,
+    setAuthenticatedSession,
     refreshVerification,
     signOut,
   };

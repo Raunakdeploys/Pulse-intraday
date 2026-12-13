@@ -1,3 +1,5 @@
+import { auth } from '@/firebase/firebaseConfig';
+
 const SESSION_KEY = 'pulse_intraday_session_token';
 
 export function getStoredToken() {
@@ -17,15 +19,30 @@ export function setStoredToken(token) {
   }
 }
 
+async function resolveAuthToken(explicitToken = '') {
+  if (explicitToken) return explicitToken;
+  const stored = getStoredToken();
+  if (stored) return stored;
+  if (auth?.currentUser) {
+    try {
+      return await auth.currentUser.getIdToken();
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
 async function request(url, options = {}) {
-  const token = getStoredToken();
+  const { authToken: explicitToken = '', headers: optionHeaders = {}, ...fetchOptions } = options;
+  const token = await resolveAuthToken(explicitToken);
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(options.headers || {}),
+    ...optionHeaders,
   };
 
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, { ...fetchOptions, headers });
   const text = await res.text();
   let data = {};
   try {
@@ -55,6 +72,12 @@ export const pulseApi = {
     request('/api/auth/register/complete', { method: 'POST', body: JSON.stringify(payload) }),
   exchangeFirebaseSession: (payload) =>
     request('/api/auth/firebase-session', { method: 'POST', body: JSON.stringify(payload) }),
+  syncAuth: (payload = {}, authToken = '') =>
+    request('/api/auth/sync', {
+      method: 'POST',
+      authToken,
+      body: JSON.stringify(payload),
+    }),
   getMe: () => request('/api/auth/me'),
   updatePreferences: (prefs) =>
     request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(prefs) }),

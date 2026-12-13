@@ -88,6 +88,83 @@ export async function verifyFirebaseIdToken(idToken) {
   }
 }
 
+export async function verifyGoogleGisIdToken(idToken, { expectedAudiences = null, fetchFn = null } = {}) {
+  if (!idToken || typeof idToken !== 'string' || idToken.length > 16384 || idToken.split('.').length !== 3) {
+    const err = new Error('Missing or malformed Google ID token.');
+    err.status = 401;
+    err.code = 'INVALID_GOOGLE_ID_TOKEN';
+    throw err;
+  }
+
+  const requester = fetchFn || fetch;
+  let res;
+  try {
+    res = await requester(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      { method: 'GET', headers: { Accept: 'application/json' } }
+    );
+  } catch {
+    const err = new Error('Unable to reach Google token verification service. Try again shortly.');
+    err.status = 502;
+    err.code = 'GOOGLE_VERIFY_UNREACHABLE';
+    throw err;
+  }
+
+  if (!res.ok) {
+    const err = new Error('Google sign-in token is invalid or expired.');
+    err.status = 401;
+    err.code = 'INVALID_GOOGLE_ID_TOKEN';
+    throw err;
+  }
+
+  const info = await res.json();
+  const email = String(info?.email || '').trim().toLowerCase();
+  const emailVerified = info?.email_verified === true || String(info?.email_verified) === 'true';
+  const iss = String(info?.iss || '').trim();
+  const expSec = Number(info?.exp || 0);
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  if (!email || !emailVerified) {
+    const err = new Error('Google account email could not be verified.');
+    err.status = 401;
+    err.code = 'GOOGLE_EMAIL_UNVERIFIED';
+    throw err;
+  }
+  if (iss && iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') {
+    const err = new Error('Unexpected Google token issuer.');
+    err.status = 401;
+    err.code = 'INVALID_GOOGLE_ISSUER';
+    throw err;
+  }
+  if (Number.isFinite(expSec) && expSec > 0 && expSec < nowSec) {
+    const err = new Error('Google sign-in token has expired. Please sign in again.');
+    err.status = 401;
+    err.code = 'GOOGLE_TOKEN_EXPIRED';
+    throw err;
+  }
+
+  const configuredAudiences = Array.isArray(expectedAudiences)
+    ? expectedAudiences.filter(Boolean)
+    : [getFirebaseClientConfigPayload().oAuthClientId].filter(Boolean);
+
+  if (configuredAudiences.length > 0 && info?.aud && !configuredAudiences.includes(String(info.aud).trim())) {
+    const err = new Error('Google token client ID does not match this application.');
+    err.status = 401;
+    err.code = 'GOOGLE_AUDIENCE_MISMATCH';
+    throw err;
+  }
+
+  return {
+    uid: String(info.sub || `gis_${email}`).trim(),
+    email,
+    emailVerified: true,
+    displayName: String(info.name || email.split('@')[0] || 'Trader').trim(),
+    photoURL: String(info.picture || '').trim(),
+    signInProvider: 'google.com',
+    sub: String(info.sub || '').trim(),
+  };
+}
+
 export function getFirebaseClientConfigPayload() {
   const appletCfg = readFirebaseAppletConfig();
   const pick = (viteKey, plainKey, cfgKey) => {
@@ -105,6 +182,7 @@ export function getFirebaseClientConfigPayload() {
     appId: pick('VITE_FIREBASE_APP_ID', 'FIREBASE_APP_ID', 'appId'),
     measurementId: pick('VITE_FIREBASE_MEASUREMENT_ID', 'FIREBASE_MEASUREMENT_ID', 'measurementId'),
     firestoreDatabaseId: pick('VITE_FIREBASE_FIRESTORE_DATABASE_ID', 'FIREBASE_FIRESTORE_DATABASE_ID', 'firestoreDatabaseId'),
+    oAuthClientId: pick('VITE_GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_ID', 'oAuthClientId'),
   };
 
   const missingClientKeys = [];

@@ -2,8 +2,10 @@ import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   getRedirectResult,
+  onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -14,11 +16,23 @@ import {
   auth,
   ensureFirebaseInitialized,
   getFirebaseClientDiagnostics,
+  getGoogleClientId,
 } from '@/firebase/firebaseConfig';
 import { syncVerifiedUserProfileToFirestore } from '@/firebase/firestore';
-import { pulseApi, setStoredToken } from '@/lib/api';
+import { getStoredToken, pulseApi, setStoredToken } from '@/lib/api';
+import { AUTH_SESSION_KEY, storeService } from '@/services/storeService';
 
 const GOOGLE_REDIRECT_FLAG = 'pulse_google_redirect_pending_v1';
+const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
+const signOutCallbacks = new Set();
+
+export function registerSignOutCallback(fn) {
+  if (typeof fn !== 'function') return () => {};
+  signOutCallbacks.add(fn);
+  return () => signOutCallbacks.delete(fn);
+}
+
+registerSignOutCallback(() => storeService.logoutUser());
 
 export function validateEmailFormat(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || '').trim());
@@ -39,6 +53,37 @@ export function validatePasswordPolicy(password) {
     passedCount: Object.values(checks).filter(Boolean).length,
     totalCount: 5,
   };
+}
+
+export function parseJwtPayload(token) {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const json = decodeURIComponent(
+      Array.prototype.map
+        .call(atob(padded), (c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
+        .join('')
+    );
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+export function clearGsiCooldownCookie() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  const expired = 'expires=Thu, 01 Jan 1970 00:00:00 GMT';
+  document.cookie = `g_state=; ${expired}; path=/`;
+  const host = window.location.hostname;
+  if (!host) return;
+  const parts = host.split('.');
+  for (let i = 0; i < parts.length; i += 1) {
+    const domain = parts.slice(i).join('.');
+    document.cookie = `g_state=; ${expired}; path=/; domain=${domain}`;
+    document.cookie = `g_state=; ${expired}; path=/; domain=.${domain}`;
+  }
 }
 
 export function mapFirebaseAuthError(error, context = 'general') {
@@ -67,7 +112,7 @@ export function mapFirebaseAuthError(error, context = 'general') {
     err.code = 'POPUP_BLOCKED';
     return err;
   }
-  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' || code === 'auth/user-cancelled') {
     const err = new Error('Google sign-in was cancelled before completion.');
     err.code = 'POPUP_CANCELLED';
     return err;
@@ -143,13 +188,28 @@ async function ensureFirebaseAuthReady() {
   return status;
 }
 
-export async function exchangeFirebaseUserSession(firebaseUser, { displayName = '', otpVerified = false } = {}) {
+export async function syncUserWithBackend(firebaseUser, { displayName = '', otpVerified = false } = {}) {
+  if (!firebaseUser) return null;
   const idToken = await firebaseUser.getIdToken();
-  const sessionRes = await pulseApi.exchangeFirebaseSession({
-    idToken,
-    displayName: displayName || firebaseUser.displayName || '',
-  });
-  setStoredToken(sessionRes.token);
+  let sessionRes;
+  try {
+    sessionRes = await pulseApi.syncAuth(
+      {
+        displayName: displayName || firebaseUser.displayName || '',
+        email: firebaseUser.email || '',
+        photoURL: firebaseUser.photoURL || '',
+      },
+      idToken
+    );
+  } catch {
+    // Fallback to legacy firebase-session route if needed
+    sessionRes = await pulseApi.exchangeFirebaseSession({
+      idToken,
+      displayName: displayName || firebaseUser.displayName || '',
+    });
+  }
+
+  setStoredToken(sessionRes.token || idToken);
 
   let firestoreSynced = false;
   if (firebaseUser.emailVerified) {
@@ -166,7 +226,7 @@ export async function exchangeFirebaseUserSession(firebaseUser, { displayName = 
   }
 
   return {
-    token: sessionRes.token,
+    token: sessionRes.token || idToken,
     user: {
       ...sessionRes.user,
       uid: firebaseUser.uid,
@@ -177,16 +237,27 @@ export async function exchangeFirebaseUserSession(firebaseUser, { displayName = 
   };
 }
 
-export async function signInWithGoogle() {
+export async function exchangeFirebaseUserSession(firebaseUser, options = {}) {
+  return syncUserWithBackend(firebaseUser, options);
+}
+
+export async function signInWithFirebasePopup() {
   await ensureFirebaseAuthReady();
   const provider = buildGoogleProvider();
 
   try {
     const credential = await signInWithPopup(auth, provider);
-    const exchanged = await exchangeFirebaseUserSession(credential.user);
-    return { redirected: false, ...exchanged };
+    const exchanged = await syncUserWithBackend(credential.user);
+    return { success: true, redirected: false, ...exchanged };
   } catch (err) {
     const code = err?.code || '';
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request' ||
+      code === 'auth/user-cancelled'
+    ) {
+      return { success: false, error: null, errorCode: 'user_cancelled' };
+    }
     if (
       code === 'auth/popup-blocked' ||
       code === 'auth/operation-not-supported-in-this-environment'
@@ -197,10 +268,158 @@ export async function signInWithGoogle() {
         // Ignore sessionStorage error
       }
       await signInWithRedirect(auth, provider);
-      return { redirected: true };
+      return { success: true, redirected: true };
     }
     throw mapFirebaseAuthError(err, 'google');
   }
+}
+
+export async function signInWithGoogle() {
+  return signInWithFirebasePopup();
+}
+
+export async function loadGoogleIdentityServicesScript(timeoutMs = 8000) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    throw new Error('Google Identity Services requires a browser environment.');
+  }
+  if (window.google?.accounts?.id) {
+    return window.google;
+  }
+
+  let existingScript = document.querySelector(`script[src^="${GIS_SCRIPT_SRC}"]`);
+  if (!existingScript) {
+    existingScript = document.createElement('script');
+    existingScript.src = GIS_SCRIPT_SRC;
+    existingScript.async = true;
+    existingScript.defer = true;
+    document.head.appendChild(existingScript);
+  }
+
+  return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      if (window.google?.accounts?.id) {
+        window.clearInterval(timer);
+        resolve(window.google);
+        return;
+      }
+      if (Date.now() - startedAt >= timeoutMs) {
+        window.clearInterval(timer);
+        reject(new Error('Google Identity Services could not load. Check your network connection or use Email Sign-In.'));
+      }
+    }, 60);
+
+    existingScript.addEventListener(
+      'error',
+      () => {
+        window.clearInterval(timer);
+        reject(new Error('Google Identity Services script failed to load.'));
+      },
+      { once: true }
+    );
+  });
+}
+
+export async function signInWithGoogleIdToken(googleIdToken) {
+  if (!googleIdToken) {
+    throw new Error('Missing Google credential token.');
+  }
+
+  const payload = parseJwtPayload(googleIdToken);
+  await ensureFirebaseInitialized();
+
+  if (auth) {
+    try {
+      const credential = GoogleAuthProvider.credential(googleIdToken);
+      const userCred = await signInWithCredential(auth, credential);
+      const synced = await syncUserWithBackend(userCred.user);
+      return {
+        success: true,
+        redirected: false,
+        idToken: synced.token,
+        user: synced.user,
+      };
+    } catch (err) {
+      const code = err?.code || '';
+      const isCredentialFallbackEligible =
+        code === 'auth/invalid-credential' || code === 'auth/argument-error';
+      if (!isCredentialFallbackEligible || !payload?.email) {
+        throw mapFirebaseAuthError(err, 'google');
+      }
+    }
+  }
+
+  if (!payload?.email) {
+    throw new Error('Google credential payload is missing a verified email address.');
+  }
+
+  const syncRes = await pulseApi.syncAuth(
+    {
+      displayName: payload.name || payload.email.split('@')[0],
+      email: payload.email,
+      photoURL: payload.picture || '',
+    },
+    googleIdToken
+  );
+
+  const sessionToken = syncRes.token || googleIdToken;
+  setStoredToken(sessionToken);
+
+  const googleUser = {
+    uid: payload.sub || syncRes.uid || '',
+    name: payload.name || syncRes.name || payload.email.split('@')[0],
+    email: payload.email,
+    photoURL: payload.picture || syncRes.picture || '',
+    sub: payload.sub || '',
+  };
+
+  return {
+    success: true,
+    redirected: false,
+    idToken: sessionToken,
+    user: syncRes.user,
+    googleUser,
+  };
+}
+
+export async function renderGoogleSignInButton(container, onSuccess, onError, onStartLoading) {
+  if (!container) return { rendered: false, reason: 'missing_container' };
+  await ensureFirebaseInitialized();
+  const clientId = getGoogleClientId();
+  if (!clientId) {
+    return { rendered: false, reason: 'missing_client_id' };
+  }
+
+  const google = await loadGoogleIdentityServicesScript();
+  const width = Math.max(220, Math.min(400, Math.floor(container.getBoundingClientRect().width || 320)));
+
+  container.innerHTML = '';
+  google.accounts.id.initialize({
+    client_id: clientId,
+    callback: async (response) => {
+      if (!response?.credential) return;
+      onStartLoading?.();
+      try {
+        const result = await signInWithGoogleIdToken(response.credential);
+        onSuccess?.(result);
+      } catch (err) {
+        onError?.(err instanceof Error ? err : new Error('Google Sign-In failed.'));
+      }
+    },
+    auto_select: false,
+    cancel_on_tap_outside: true,
+  });
+
+  google.accounts.id.renderButton(container, {
+    type: 'standard',
+    shape: 'rectangular',
+    theme: 'outline',
+    text: 'signin_with',
+    size: 'large',
+    width,
+  });
+
+  return { rendered: true, clientId };
 }
 
 export async function triggerGoogleRedirectSignIn() {
@@ -233,7 +452,7 @@ export async function consumePendingGoogleRedirect() {
       // Ignore
     }
     if (result?.user) {
-      const exchanged = await exchangeFirebaseUserSession(result.user);
+      const exchanged = await syncUserWithBackend(result.user);
       return { handled: true, ...exchanged };
     }
     return wasPending ? { handled: false, empty: true } : null;
@@ -245,6 +464,19 @@ export async function consumePendingGoogleRedirect() {
     }
     throw mapFirebaseAuthError(err, 'google');
   }
+}
+
+export function subscribeToAuth(callback) {
+  if (!auth) {
+    callback(null);
+    return () => {};
+  }
+  return onAuthStateChanged(auth, async (user) => {
+    if (user) {
+      await syncUserWithBackend(user).catch(() => {});
+    }
+    callback(user);
+  });
 }
 
 export async function requestRegistrationOtp({ fullName, email }) {
@@ -335,7 +567,7 @@ export async function signInWithEmailPassword({ email, password }) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   try {
     const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
-    const exchanged = await exchangeFirebaseUserSession(credential.user);
+    const exchanged = await syncUserWithBackend(credential.user);
     if (!credential.user.emailVerified && !exchanged?.user?.otpVerified) {
       setStoredToken('');
       return {
@@ -427,33 +659,15 @@ export async function completeFirebaseEmailVerification() {
   if (!auth.currentUser.emailVerified) {
     return { verified: false, email: auth.currentUser.email || '' };
   }
-  const idToken = await auth.currentUser.getIdToken(true);
-  const sessionRes = await pulseApi.exchangeFirebaseSession({
-    idToken,
-    displayName: auth.currentUser.displayName || '',
-  });
-  setStoredToken(sessionRes.token);
-
-  let firestoreSynced = false;
-  try {
-    const syncRes = await syncVerifiedUserProfileToFirestore(auth.currentUser, {
-      displayNameOverride: auth.currentUser.displayName || sessionRes.user?.displayName,
-      otpVerified: Boolean(sessionRes.otpVerified),
-      preferences: sessionRes.user?.preferences,
-    });
-    firestoreSynced = Boolean(syncRes?.synced);
-  } catch {
-    firestoreSynced = false;
-  }
+  const synced = await syncUserWithBackend(auth.currentUser);
 
   return {
     verified: true,
-    token: sessionRes.token,
+    token: synced.token,
     user: {
-      ...sessionRes.user,
+      ...synced.user,
       uid: auth.currentUser.uid,
       emailVerified: true,
-      firestoreSynced,
     },
   };
 }
@@ -462,21 +676,60 @@ export async function refreshFirebaseVerificationStatus() {
   await ensureFirebaseAuthReady();
   if (!auth.currentUser) return null;
   await auth.currentUser.reload();
-  return exchangeFirebaseUserSession(auth.currentUser);
+  return syncUserWithBackend(auth.currentUser);
 }
 
-export async function signOutAllSessions() {
-  try {
-    await pulseApi.logout();
-  } catch {
-    // Ignore backend logout errors
-  }
+export async function signOutUser() {
+  const tokenBeforeClear = getStoredToken();
+
+  // 1. Remove localStorage session keys
   setStoredToken('');
+  try {
+    window.localStorage.removeItem(AUTH_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+
+  // 2. Invoke registered store reset callbacks
+  for (const cb of signOutCallbacks) {
+    try {
+      cb();
+    } catch {
+      // Ignore callback error
+    }
+  }
+
+  // 3. Clear GIS cooldown cookie & disable auto-select
+  clearGsiCooldownCookie();
+  try {
+    window.google?.accounts?.id?.disableAutoSelect?.();
+  } catch {
+    // Ignore GIS error
+  }
+
+  // 4. Notify backend logout endpoint with Bearer token
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(tokenBeforeClear ? { Authorization: `Bearer ${tokenBeforeClear}` } : {}),
+      },
+    });
+  } catch {
+    // Ignore backend logout network error
+  }
+
+  // 5. Sign out of Firebase Auth
   if (auth) {
     try {
       await signOut(auth);
     } catch {
-      // Ignore Firebase sign-out errors
+      // Ignore Firebase sign-out error
     }
   }
+}
+
+export async function signOutAllSessions() {
+  return signOutUser();
 }

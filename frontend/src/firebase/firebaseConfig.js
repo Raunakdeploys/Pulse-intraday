@@ -22,6 +22,14 @@ export let firestoreDatabaseId = cleanConfigValue(
   import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID
 );
 
+export let GOOGLE_CLIENT_ID = cleanConfigValue(
+  import.meta.env.VITE_GOOGLE_CLIENT_ID
+);
+
+export function getGoogleClientId() {
+  return GOOGLE_CLIENT_ID;
+}
+
 let app = null;
 let auth = null;
 let db = null;
@@ -41,16 +49,18 @@ function applyFirebaseConfig(cfg = {}) {
   const nextDbId = cleanConfigValue(cfg.firestoreDatabaseId || firestoreDatabaseId);
   if (nextDbId) firestoreDatabaseId = nextDbId;
 
+  const nextGoogleClientId = cleanConfigValue(cfg.oAuthClientId || GOOGLE_CLIENT_ID);
+  if (nextGoogleClientId) GOOGLE_CLIENT_ID = nextGoogleClientId;
+
   if (!auth && firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId) {
-    app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+    app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
     auth = getAuth(app);
     setPersistence(auth, browserLocalPersistence).catch(() => {
       // Ignore storage persistence errors in restricted private browsing modes
     });
-    db =
-      firestoreDatabaseId && firestoreDatabaseId !== '(default)'
-        ? getFirestore(app, firestoreDatabaseId)
-        : getFirestore(app);
+    db = firestoreDatabaseId && firestoreDatabaseId !== '(default)'
+      ? getFirestore(app, firestoreDatabaseId)
+      : getFirestore(app);
   }
   return Boolean(auth);
 }
@@ -77,6 +87,7 @@ export function getFirebaseClientDiagnostics() {
     projectId: firebaseConfig.projectId || null,
     authDomain: firebaseConfig.authDomain || null,
     firestoreDatabaseId: firestoreDatabaseId || '(default)',
+    googleClientId: GOOGLE_CLIENT_ID || null,
     hostname,
     isHttps: typeof window !== 'undefined' ? window.location.protocol === 'https:' : true,
     isLocalhost,
@@ -91,14 +102,14 @@ export function getFirebaseClientDiagnostics() {
  * (e.g., set as FIREBASE_* on Vercel or updated after build).
  */
 export async function ensureFirebaseInitialized() {
-  if (auth && getFirebaseClientDiagnostics().configured) {
+  if (auth && getFirebaseClientDiagnostics().configured && GOOGLE_CLIENT_ID) {
     return { app, auth, db, ...getFirebaseClientDiagnostics() };
   }
   if (!runtimeBootstrapPromise) {
     runtimeBootstrapPromise = fetch('/api/auth/client-config', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((payload) => {
-        if (payload?.apiKey && payload?.projectId && payload?.appId) {
+        if (payload) {
           applyFirebaseConfig(payload);
         }
       })

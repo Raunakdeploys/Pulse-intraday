@@ -92,6 +92,11 @@ export function ensurePulseSchema(customDb = null) {
       preferences_json TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS revoked_sessions (
+      token_hash TEXT PRIMARY KEY,
+      revoked_at TEXT NOT NULL
+    );
   `);
 
   const otpCols = db.prepare('PRAGMA table_info(otp_challenges)').all().map((c) => c.name);
@@ -342,8 +347,20 @@ export function createSession(db, { uid = null, email, displayName, authMode, em
   };
 }
 
+export function revokeSessionToken(db, token) {
+  if (!token) return;
+  db.prepare('DELETE FROM user_sessions WHERE token = ?').run(token);
+  db.prepare('INSERT OR REPLACE INTO revoked_sessions (token_hash, revoked_at) VALUES (?, ?)').run(
+    sha256(token),
+    new Date().toISOString()
+  );
+}
+
 export function getSessionByToken(db, token) {
   if (!token) return null;
+  const revoked = db.prepare('SELECT 1 FROM revoked_sessions WHERE token_hash = ?').get(sha256(token));
+  if (revoked) return null;
+
   const row = db.prepare('SELECT * FROM user_sessions WHERE token = ?').get(token);
   if (row) {
     return {

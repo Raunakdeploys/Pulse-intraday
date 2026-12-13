@@ -8,6 +8,7 @@ import {
   Check,
   Download,
   FileUp,
+  LogOut,
   Pencil,
   Plus,
   RotateCcw,
@@ -3271,7 +3272,7 @@ export function AiAnalyzerView({ seedTrade }) {
   );
 }
 
-export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
+export function SettingsView({ user, onUpdatePreferences, onOpenImportModal, onSignOut }) {
   const prefs = user?.preferences || {};
   const [busyKey, setBusyKey] = useState('');
 
@@ -3355,8 +3356,18 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
             {user?.emailVerified ? 'Verified Account' : 'Verification Link Pending'}
           </span>
           <span className="text-xs font-medium text-[#6e6e73] capitalize">
-            {user?.authMode === 'google' ? 'Google SSO' : user?.authMode === 'password' ? 'Email & Password' : user?.authMode || 'Authenticated'}
+            {user?.isGoogleLinked || user?.authMode === 'google'
+              ? 'Google SSO'
+              : user?.authMode === 'password'
+                ? 'Email & Password'
+                : user?.authMode || 'Authenticated'}
           </span>
+          {onSignOut && (
+            <Button type="button" variant="outline" size="sm" onClick={onSignOut}>
+              <LogOut className="w-3.5 h-3.5" />
+              Sign out
+            </Button>
+          )}
         </div>
       </div>
 

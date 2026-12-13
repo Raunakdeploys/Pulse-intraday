@@ -640,6 +640,7 @@ function PulseAppShell() {
                   onDeleteAlert={(id) => deleteAlertMut.mutateAsync(id)}
                   onUpdatePreferences={(prefs) => updatePrefsMut.mutateAsync(prefs)}
                   onRefreshVerification={refreshVerification}
+                  onSignOut={handleLogout}
                 />
               )
             }
@@ -830,6 +831,7 @@ function WorkspaceRouteRouter({
   onDeleteAlert,
   onUpdatePreferences,
   onRefreshVerification,
+  onSignOut,
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -865,6 +867,7 @@ function WorkspaceRouteRouter({
           user={user}
           onUpdatePreferences={onUpdatePreferences}
           onOpenImportModal={onOpenImportModal}
+          onSignOut={onSignOut}
         />
       ) : (
         <OverviewView

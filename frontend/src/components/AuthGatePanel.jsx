@@ -179,11 +179,11 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
         />
       )}
 
-      {authReady && firebaseConfigured === false && (
+      {authReady && firebaseConfigured === false && !diagnostics?.googleClientId && (
         <div className="rounded-xl border border-[#dc2626]/20 bg-[#fee2e2]/45 px-3 py-2 text-[11px] text-[#991b1b] flex items-start gap-2">
           <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#dc2626]" />
           <span>
-            Import Firebase env vars in Vercel Settings (<code>{missingFirebaseKeys.join(', ') || 'VITE_FIREBASE_*'}</code>) and redeploy to activate Google &amp; Email Sign-In.
+            Configure Firebase (<code>{missingFirebaseKeys.join(', ') || 'VITE_FIREBASE_*'}</code>) or Google OAuth Client ID to enable sign-in.
           </span>
         </div>
       )}

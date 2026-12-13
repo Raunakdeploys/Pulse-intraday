@@ -3,7 +3,7 @@ import express from 'express';
 import { ThinkingLevel, Type } from '@google/genai';
 import { buildDefaultInvokeModelFn, createAiClient, getModelConfig } from '../agents/researchDesk.js';
 import { createId, ensureInstrument } from '../db/database.js';
-import { createSession, ensurePulseSchema, getSessionByToken } from '../db/pulseStore.js';
+import { createSession, ensurePulseSchema, getSessionByToken, revokeSessionToken } from '../db/pulseStore.js';
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
 import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
 import { reconcileBarsWithQuote, resolveQuickAlias } from '../providers/marketData.js';
@@ -17,6 +17,7 @@ import {
   getAuthDiagnostics,
   getFirebaseClientConfigPayload,
   verifyFirebaseIdToken,
+  verifyGoogleGisIdToken,
 } from '../services/firebaseAuthAdmin.js';
 import {
   formatNvidiaSafeError,
@@ -235,10 +236,12 @@ export function createPulseRouter({
   nvidiaRunner: injectedNvidiaRunner = null,
   sendEmailFn = null,
   verifyIdTokenFn = null,
+  verifyGoogleIdTokenFn = null,
 }) {
   const db = ensurePulseSchema(injectedDb || undefined);
   const router = express.Router();
   const verifyFirebaseToken = verifyIdTokenFn || verifyFirebaseIdToken;
+  const verifyGoogleToken = verifyGoogleIdTokenFn || verifyGoogleGisIdToken;
 
   function extractToken(req) {
     const auth = req.headers.authorization || '';
@@ -252,6 +255,27 @@ export function createPulseRouter({
     return req.ip || req.socket?.remoteAddress || 'unknown';
   }
 
+  async function verifyExternalBearerToken(token) {
+    if (!token || token.startsWith('pulse_v1.')) {
+      const err = new Error('Missing or unsupported external identity token.');
+      err.status = 401;
+      throw err;
+    }
+    try {
+      const verified = await verifyFirebaseToken(token);
+      if (verified?.email) return verified;
+    } catch {
+      // Fall through and attempt Google GIS ID token verification
+    }
+    const gisVerified = await verifyGoogleToken(token);
+    if (!gisVerified?.email) {
+      const err = new Error('Invalid or expired authentication token.');
+      err.status = 401;
+      throw err;
+    }
+    return gisVerified;
+  }
+
   async function requireSession(req, res, next) {
     const token = extractToken(req);
     if (!token) {
@@ -262,10 +286,10 @@ export function createPulseRouter({
       req.session = session;
       return next();
     }
-    // Fallback: accept a live Firebase ID token directly if sent as Bearer token
+    // Fallback: accept a live Firebase ID token or verified Google GIS ID token sent as Bearer token
     if (!token.startsWith('pulse_v1.')) {
       try {
-        const verified = await verifyFirebaseToken(token);
+        const verified = await verifyExternalBearerToken(token);
         if (verified?.email) {
           const issued = createSession(db, {
             uid: verified.uid,
@@ -547,8 +571,84 @@ export function createPulseRouter({
     }
   });
 
+  // Synchronize authenticated Firebase or Google Identity Services (GIS) user with backend session & account store
+  router.post('/auth/sync', async (req, res) => {
+    try {
+      const bearerToken = extractToken(req) || String(req.body?.idToken || '').trim();
+      if (!bearerToken) {
+        return res.status(401).json({ error: 'Missing Authorization Bearer token.' });
+      }
+
+      if (bearerToken.startsWith('pulse_v1.')) {
+        const existingSession = getSessionByToken(db, bearerToken);
+        if (!existingSession) {
+          return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+        }
+        return res.json({
+          ok: true,
+          authenticated: true,
+          token: bearerToken,
+          uid: existingSession.uid,
+          email: existingSession.email,
+          name: existingSession.displayName,
+          picture: existingSession.photoURL || '',
+          user: existingSession,
+        });
+      }
+
+      const verified = await verifyExternalBearerToken(bearerToken);
+      const { displayName, photoURL } = req.body || {};
+      const existingAcc = db
+        .prepare('SELECT display_name, otp_verified FROM registered_accounts WHERE email = ?')
+        .get(verified.email);
+
+      const resolvedName = String(
+        displayName || verified.displayName || existingAcc?.display_name || verified.email.split('@')[0]
+      ).trim();
+      const resolvedPhoto = String(photoURL || verified.photoURL || '').trim();
+
+      upsertRegisteredAccount(db, {
+        email: verified.email,
+        uid: verified.uid,
+        displayName: resolvedName,
+        providerId: verified.signInProvider || 'google.com',
+        otpVerified: Boolean(existingAcc?.otp_verified),
+        emailVerified: verified.emailVerified,
+      });
+
+      const sess = createSession(db, {
+        uid: verified.uid,
+        email: verified.email,
+        displayName: resolvedName,
+        authMode: verified.signInProvider === 'google.com' ? 'google' : 'password',
+        emailVerified: verified.emailVerified,
+        photoURL: resolvedPhoto,
+      });
+
+      res.json({
+        ok: true,
+        authenticated: true,
+        ...sess,
+        uid: sess.user.uid,
+        email: sess.user.email,
+        name: sess.user.displayName,
+        picture: sess.user.photoURL || '',
+        otpVerified: Boolean(existingAcc?.otp_verified),
+      });
+    } catch (err) {
+      res.status(err.status || 401).json({ error: err.message, code: err.code || 'AUTH_SYNC_FAILED' });
+    }
+  });
+
   router.get('/auth/me', requireSession, (req, res) => {
-    res.json({ user: req.session });
+    res.json({
+      authenticated: true,
+      uid: req.session.uid,
+      email: req.session.email,
+      name: req.session.displayName,
+      picture: req.session.photoURL || '',
+      user: req.session,
+    });
   });
 
   router.patch('/auth/preferences', requireSession, (req, res) => {
@@ -563,9 +663,9 @@ export function createPulseRouter({
   router.post('/auth/logout', (req, res) => {
     const token = extractToken(req);
     if (token) {
-      db.prepare('DELETE FROM user_sessions WHERE token = ?').run(token);
+      revokeSessionToken(db, token);
     }
-    res.json({ ok: true });
+    res.json({ ok: true, success: true });
   });
 
   // 3. Intraday Journal Trades CRUD + Export + Import + Sync

@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ExternalLink, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { signInWithGoogle, triggerGoogleRedirectSignIn } from '@/services/authService';
+import {
+  renderGoogleSignInButton,
+  signInWithGoogle,
+  triggerGoogleRedirectSignIn,
+} from '@/services/authService';
+import { storeService } from '@/services/storeService';
 
 function GoogleLogo() {
   return (
@@ -28,7 +33,9 @@ function GoogleLogo() {
 }
 
 export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }) {
+  const googleBtnContainerRef = useRef(null);
   const [loading, setLoading] = useState(false);
+  const [gisRendered, setGisRendered] = useState(false);
   const [inlineError, setInlineError] = useState(null);
   const [showRedirectFallback, setShowRedirectFallback] = useState(false);
 
@@ -36,6 +43,76 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
     setLoading(val);
     onBusyChange?.(val);
   };
+
+  const finalizeGoogleAuthResult = (result) => {
+    if (!result) return;
+    if (result.googleUser) {
+      const savedUser = storeService.setAuthenticatedSession(
+        result.googleUser,
+        result.user,
+        result.idToken
+      );
+      toast.success('Signed in with Google.');
+      onAuthenticated?.(savedUser || result.user);
+      return;
+    }
+    if (result.user) {
+      const savedUser = storeService.saveSession({
+        uid: result.user.uid,
+        email: result.user.email,
+        name: result.user.displayName,
+        avatarUrl: result.user.photoURL,
+        isGoogleLinked: true,
+        provider: 'google.com',
+        authMode: 'google',
+        emailVerified: true,
+        otpVerified: result.user.otpVerified,
+        preferences: result.user.preferences,
+        timestamp: Date.now(),
+      });
+      toast.success('Signed in with Google.');
+      onAuthenticated?.(savedUser || result.user);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    if (!googleBtnContainerRef.current) return undefined;
+
+    renderGoogleSignInButton(
+      googleBtnContainerRef.current,
+      (res) => {
+        if (!active) return;
+        setBusyState(false);
+        setInlineError(null);
+        finalizeGoogleAuthResult(res);
+      },
+      (err) => {
+        if (!active) return;
+        setBusyState(false);
+        const msg = err?.message || 'Google sign-in could not be completed.';
+        setInlineError({ code: err?.code || 'GOOGLE_GIS_ERROR', message: msg });
+        toast.error(msg);
+      },
+      () => {
+        if (!active) return;
+        setInlineError(null);
+        setBusyState(true);
+      }
+    )
+      .then((status) => {
+        if (active && status?.rendered) {
+          setGisRendered(true);
+        }
+      })
+      .catch(() => {
+        if (active) setGisRendered(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleGoogleSignIn = async () => {
     if (loading || disabled) return;
@@ -45,13 +122,16 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
 
     try {
       const result = await signInWithGoogle();
+      if (result?.errorCode === 'user_cancelled') {
+        // Silent cancellation: user closed the popup intentionally
+        return;
+      }
       if (result?.redirected) {
         toast.info('Redirecting to Google Sign-In...');
         return;
       }
-      if (result?.user) {
-        toast.success('Signed in with Google.');
-        onAuthenticated?.(result.user);
+      if (result?.user || result?.googleUser) {
+        finalizeGoogleAuthResult(result);
       }
     } catch (err) {
       const msg = err?.message || 'Google sign-in could not be completed.';
@@ -81,6 +161,14 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
 
   return (
     <div className="space-y-2.5">
+      {/* Official Google Identity Services (GIS) rendered button */}
+      <div
+        ref={googleBtnContainerRef}
+        className={gisRendered ? 'flex justify-center min-h-[42px] overflow-hidden rounded-xl' : 'hidden'}
+        aria-label="Official Google Sign-In button"
+      />
+
+      {/* Firebase Google Popup Sign-In button (silent cancel & redirect fallback) */}
       <Button
         type="button"
         variant="outline"
