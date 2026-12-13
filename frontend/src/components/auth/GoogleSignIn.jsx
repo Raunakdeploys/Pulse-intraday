@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ExternalLink, Loader2 } from 'lucide-react';
+import { AlertCircle, Check, Copy, ExternalLink, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/hooks/useAuth';
 import {
   renderGoogleSignInButton,
   signInWithGoogle,
@@ -33,11 +34,19 @@ function GoogleLogo() {
 }
 
 export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }) {
+  const { authReady, diagnostics } = useAuth();
   const googleBtnContainerRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [gisRendered, setGisRendered] = useState(false);
   const [inlineError, setInlineError] = useState(null);
   const [showRedirectFallback, setShowRedirectFallback] = useState(false);
+  const [showOriginHelper, setShowOriginHelper] = useState(false);
+  const [copiedOrigin, setCopiedOrigin] = useState(false);
+
+  const firebaseConfigured = Boolean(diagnostics?.configured);
+  const googleClientId = diagnostics?.googleClientId || diagnostics?.server?.oAuthClientId || '';
+  const projectId = diagnostics?.projectId || diagnostics?.server?.projectId || 'geometric-hill-h7k72';
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
   const setBusyState = (val) => {
     setLoading(val);
@@ -46,6 +55,7 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
 
   const finalizeGoogleAuthResult = (result) => {
     if (!result) return;
+    setShowOriginHelper(false);
     if (result.googleUser) {
       const savedUser = storeService.setAuthenticatedSession(
         result.googleUser,
@@ -75,9 +85,14 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
     }
   };
 
+  // Only render the standalone GIS iframe button when Firebase Web Auth is absent (e.g., Vercel without VITE_FIREBASE_API_KEY).
+  // When Firebase Web Auth is present (AI Studio preview / configured environments), Firebase's signInWithPopup works directly without GIS origin errors.
   useEffect(() => {
     let active = true;
-    if (!googleBtnContainerRef.current) return undefined;
+    if (!authReady || firebaseConfigured || !googleClientId || !googleBtnContainerRef.current) {
+      setGisRendered(false);
+      return undefined;
+    }
 
     renderGoogleSignInButton(
       googleBtnContainerRef.current,
@@ -112,18 +127,22 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
     return () => {
       active = false;
     };
-  }, []);
+  }, [authReady, firebaseConfigured, googleClientId]);
 
   const handleGoogleSignIn = async () => {
     if (loading || disabled) return;
     setInlineError(null);
     setShowRedirectFallback(false);
     setBusyState(true);
+    const openedAt = Date.now();
 
     try {
       const result = await signInWithGoogle();
       if (result?.errorCode === 'user_cancelled') {
-        // Silent cancellation: user closed the popup intentionally
+        // If using GIS OAuth on an unlisted origin and popup closed quickly, show origin whitelist hint
+        if (!firebaseConfigured && Date.now() - openedAt < 12000) {
+          setShowOriginHelper(true);
+        }
         return;
       }
       if (result?.redirected) {
@@ -138,6 +157,9 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
       setInlineError({ code: err?.code || 'GOOGLE_ERROR', message: msg });
       if (err?.code === 'POPUP_CANCELLED' || err?.code === 'POPUP_BLOCKED') {
         setShowRedirectFallback(true);
+      }
+      if (!firebaseConfigured || err?.code === 'UNAUTHORIZED_DOMAIN') {
+        setShowOriginHelper(true);
       }
       if (err?.code !== 'POPUP_CANCELLED') {
         toast.error(msg);
@@ -159,20 +181,38 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
     }
   };
 
+  const handleCopyOrigin = async () => {
+    if (!currentOrigin) return;
+    try {
+      await navigator.clipboard.writeText(currentOrigin);
+      setCopiedOrigin(true);
+      toast.success(`Copied ${currentOrigin}`);
+      window.setTimeout(() => setCopiedOrigin(false), 2000);
+    } catch {
+      toast.info(currentOrigin);
+    }
+  };
+
+  const oauthConsoleUrl = googleClientId
+    ? `https://console.cloud.google.com/apis/credentials/oauthclient/${encodeURIComponent(googleClientId)}?project=${encodeURIComponent(projectId)}`
+    : `https://console.cloud.google.com/apis/credentials?project=${encodeURIComponent(projectId)}`;
+
   return (
     <div className="space-y-2.5">
-      {/* Official Google Identity Services (GIS) rendered button */}
-      <div
-        ref={googleBtnContainerRef}
-        className={
-          gisRendered
-            ? 'flex justify-center min-h-[42px] overflow-hidden rounded-xl'
-            : 'h-0 overflow-hidden opacity-0 pointer-events-none'
-        }
-        aria-label="Official Google Sign-In button"
-      />
+      {/* Official Google Identity Services (GIS) rendered button when Firebase Web Auth is absent */}
+      {!firebaseConfigured && (
+        <div
+          ref={googleBtnContainerRef}
+          className={
+            gisRendered
+              ? 'flex justify-center min-h-[42px] overflow-hidden rounded-xl'
+              : 'h-0 overflow-hidden opacity-0 pointer-events-none'
+          }
+          aria-label="Official Google Sign-In button"
+        />
+      )}
 
-      {/* Firebase Google Popup Sign-In button (silent cancel & redirect fallback) */}
+      {/* Primary Continue with Google button */}
       <Button
         type="button"
         variant="outline"
@@ -205,6 +245,37 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
               <ExternalLink className="w-3 h-3" />
             </button>
           )}
+        </div>
+      )}
+
+      {showOriginHelper && currentOrigin && (
+        <div className="rounded-2xl border border-[#0071e3]/20 bg-[#eff6ff] px-3.5 py-2.5 text-[11px] text-[#1e3a8a] space-y-2">
+          <p className="font-semibold">Seeing a Google OAuth 2.0 origin error on this domain?</p>
+          <p className="leading-relaxed">
+            Google requires this exact site origin under{' '}
+            <strong>Authorized JavaScript origins</strong> for your OAuth Client ID (and OAuth consent screen set to{' '}
+            <strong>In production</strong> or your Gmail added to Test Users):
+          </p>
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#0071e3]/20 px-2.5 py-1.5 font-mono text-[11px] text-[#1d1d1f]">
+            <span className="truncate">{currentOrigin}</span>
+            <button
+              type="button"
+              onClick={handleCopyOrigin}
+              className="inline-flex items-center gap-1 text-[#0071e3] font-sans font-semibold shrink-0 hover:underline cursor-pointer"
+            >
+              {copiedOrigin ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              {copiedOrigin ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <a
+            href={oauthConsoleUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-semibold text-[#0071e3] hover:underline"
+          >
+            Open Google Cloud OAuth Client settings
+            <ExternalLink className="w-3 h-3" />
+          </a>
         </div>
       )}
     </div>

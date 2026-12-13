@@ -297,7 +297,6 @@ export async function signInWithGoogleOAuthPopup(explicitClientId = '') {
     const tokenClient = google.accounts.oauth2.initTokenClient({
       client_id: clientId,
       scope: 'openid email profile',
-      prompt: 'select_account',
       callback: async (tokenResponse) => {
         if (!tokenResponse || tokenResponse.error || !tokenResponse.access_token) {
           if (tokenResponse?.error === 'access_denied' || tokenResponse?.error === 'popup_closed') {
@@ -395,7 +394,7 @@ export async function loadGoogleIdentityServicesScript(timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
     const startedAt = Date.now();
     const timer = window.setInterval(() => {
-      if (window.google?.accounts?.id) {
+      if (window.google?.accounts?.id && window.google?.accounts?.oauth2) {
         window.clearInterval(timer);
         resolve(window.google);
         return;
@@ -488,7 +487,11 @@ export async function renderGoogleSignInButton(container, onSuccess, onError, on
   }
 
   const google = await loadGoogleIdentityServicesScript();
-  const width = Math.max(220, Math.min(400, Math.floor(container.getBoundingClientRect().width || 320)));
+  const rawWidth =
+    container.getBoundingClientRect().width ||
+    container.parentElement?.getBoundingClientRect().width ||
+    320;
+  const width = Math.max(220, Math.min(400, Math.floor(rawWidth)));
 
   container.innerHTML = '';
   google.accounts.id.initialize({
