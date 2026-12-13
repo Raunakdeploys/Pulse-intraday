@@ -164,7 +164,11 @@ export function GoogleSignIn({ disabled = false, onBusyChange, onAuthenticated }
       {/* Official Google Identity Services (GIS) rendered button */}
       <div
         ref={googleBtnContainerRef}
-        className={gisRendered ? 'flex justify-center min-h-[42px] overflow-hidden rounded-xl' : 'hidden'}
+        className={
+          gisRendered
+            ? 'flex justify-center min-h-[42px] overflow-hidden rounded-xl'
+            : 'h-0 overflow-hidden opacity-0 pointer-events-none'
+        }
         aria-label="Official Google Sign-In button"
       />
 

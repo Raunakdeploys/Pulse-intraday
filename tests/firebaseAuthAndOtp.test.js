@@ -14,11 +14,18 @@ import {
 } from '../server/services/emailOtpService.js';
 import {
   detectEmailOtpProvider,
+  getFirebaseClientConfigPayload,
   verifyGoogleGisIdToken,
+  verifyGoogleOAuthAccessToken,
 } from '../server/services/firebaseAuthAdmin.js';
 import { ensurePulseSchema } from '../server/db/pulseStore.js';
 
-function startAuthTestServer({ sendEmailFn = null, verifyIdTokenFn = null, verifyGoogleIdTokenFn = null } = {}) {
+function startAuthTestServer({
+  sendEmailFn = null,
+  verifyIdTokenFn = null,
+  verifyGoogleIdTokenFn = null,
+  verifyGoogleAccessTokenFn = null,
+} = {}) {
   const db = ensurePulseSchema(initDatabase(':memory:'));
   const app = express();
   app.use(express.json());
@@ -30,6 +37,7 @@ function startAuthTestServer({ sendEmailFn = null, verifyIdTokenFn = null, verif
       sendEmailFn,
       verifyIdTokenFn,
       verifyGoogleIdTokenFn,
+      verifyGoogleAccessTokenFn,
     })
   );
   const server = http.createServer(app);
@@ -586,5 +594,92 @@ test('verifyGoogleGisIdToken validates audience, email_verified, and expiry stri
   assert.equal(valid.email, 'verified@example.com');
   assert.equal(valid.signInProvider, 'google.com');
 });
+
+test('verifyGoogleOAuthAccessToken and /api/auth/sync support Google OAuth2 access tokens cleanly for Vercel without VITE_FIREBASE_API_KEY', async () => {
+  await assert.rejects(
+    () => verifyGoogleOAuthAccessToken(''),
+    (err) => err.status === 401 && err.code === 'INVALID_GOOGLE_ACCESS_TOKEN'
+  );
+
+  await assert.rejects(
+    () =>
+      verifyGoogleOAuthAccessToken('ya29.bad-audience', {
+        expectedAudiences: ['expected-client.apps.googleusercontent.com'],
+        fetchFn: async () => ({
+          ok: true,
+          json: async () => ({
+            azp: 'attacker-client.apps.googleusercontent.com',
+            expires_in: 3600,
+          }),
+        }),
+      }),
+    (err) => err.status === 401 && err.code === 'GOOGLE_AUDIENCE_MISMATCH'
+  );
+
+  const verifiedProfile = await verifyGoogleOAuthAccessToken('ya29.valid-access-token', {
+    expectedAudiences: ['expected-client.apps.googleusercontent.com'],
+    fetchFn: async (url) => {
+      if (url.includes('/tokeninfo')) {
+        return {
+          ok: true,
+          json: async () => ({
+            azp: 'expected-client.apps.googleusercontent.com',
+            expires_in: 3500,
+            email: 'vercel.trader@gmail.com',
+            email_verified: true,
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          sub: 'google_sub_777',
+          email: 'vercel.trader@gmail.com',
+          email_verified: true,
+          name: 'Vercel Trader',
+          picture: 'https://lh3.googleusercontent.com/vt.jpg',
+        }),
+      };
+    },
+  });
+  assert.equal(verifiedProfile.uid, 'google_sub_777');
+  assert.equal(verifiedProfile.email, 'vercel.trader@gmail.com');
+
+  const clientCfg = getFirebaseClientConfigPayload();
+  assert.ok(clientCfg.oAuthClientId);
+  assert.ok(clientCfg.projectId);
+  assert.ok(clientCfg.authDomain);
+
+  const { server, baseUrl } = await startAuthTestServer({
+    verifyGoogleAccessTokenFn: async (token) => {
+      if (token === 'ya29.vercel-oauth-token') return verifiedProfile;
+      const err = new Error('Invalid access token');
+      err.status = 401;
+      throw err;
+    },
+  });
+
+  try {
+    const syncRes = await apiJson(baseUrl, '/api/auth/sync', {
+      method: 'POST',
+      token: 'ya29.vercel-oauth-token',
+      body: { tokenType: 'google_access_token' },
+    });
+    assert.equal(syncRes.status, 200);
+    assert.equal(syncRes.json.ok, true);
+    assert.equal(syncRes.json.authenticated, true);
+    assert.equal(syncRes.json.email, 'vercel.trader@gmail.com');
+    assert.equal(syncRes.json.user.authMode, 'google');
+    assert.ok(syncRes.json.token);
+
+    const meRes = await apiJson(baseUrl, '/api/auth/me', { token: syncRes.json.token });
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.json.authenticated, true);
+    assert.equal(meRes.json.email, 'vercel.trader@gmail.com');
+  } finally {
+    server.close();
+  }
+});
+
 
 

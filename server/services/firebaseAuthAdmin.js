@@ -11,22 +11,43 @@ let cachedAppletConfig = null;
 
 export function readFirebaseAppletConfig() {
   if (cachedAppletConfig !== null) return cachedAppletConfig;
+  const publicPaths = [
+    path.resolve(ROOT_DIR, 'server', 'config', 'publicFirebaseConfig.json'),
+    path.resolve(process.cwd(), 'server', 'config', 'publicFirebaseConfig.json'),
+  ];
   const candidatePaths = [
     path.resolve(ROOT_DIR, 'firebase-applet-config.json'),
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
   ];
+
+  let merged = {};
+  for (const p of publicPaths) {
+    try {
+      if (fs.existsSync(p)) {
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+        if (parsed && typeof parsed === 'object') {
+          merged = { ...merged, ...parsed };
+          break;
+        }
+      }
+    } catch {
+      // Ignore malformed file
+    }
+  }
   for (const p of candidatePaths) {
     try {
       if (fs.existsSync(p)) {
         const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
-        cachedAppletConfig = parsed || {};
-        return cachedAppletConfig;
+        if (parsed && typeof parsed === 'object') {
+          merged = { ...merged, ...parsed };
+          break;
+        }
       }
     } catch {
       // Ignore malformed file and fall back cleanly
     }
   }
-  cachedAppletConfig = {};
+  cachedAppletConfig = merged;
   return cachedAppletConfig;
 }
 
@@ -165,6 +186,101 @@ export async function verifyGoogleGisIdToken(idToken, { expectedAudiences = null
   };
 }
 
+export async function verifyGoogleOAuthAccessToken(accessToken, { expectedAudiences = null, fetchFn = null } = {}) {
+  if (!accessToken || typeof accessToken !== 'string' || accessToken.length > 8192) {
+    const err = new Error('Missing or malformed Google OAuth access token.');
+    err.status = 401;
+    err.code = 'INVALID_GOOGLE_ACCESS_TOKEN';
+    throw err;
+  }
+
+  const requester = fetchFn || fetch;
+  let tokenInfoRes;
+  try {
+    tokenInfoRes = await requester(
+      `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`,
+      { method: 'GET', headers: { Accept: 'application/json' } }
+    );
+  } catch {
+    const err = new Error('Unable to reach Google OAuth token verification service. Try again shortly.');
+    err.status = 502;
+    err.code = 'GOOGLE_VERIFY_UNREACHABLE';
+    throw err;
+  }
+
+  if (!tokenInfoRes.ok) {
+    const err = new Error('Google OAuth access token is invalid or expired.');
+    err.status = 401;
+    err.code = 'INVALID_GOOGLE_ACCESS_TOKEN';
+    throw err;
+  }
+
+  const tokenInfo = await tokenInfoRes.json();
+  const expiresIn = Number(tokenInfo?.expires_in || 0);
+  if (Number.isFinite(expiresIn) && expiresIn <= 0) {
+    const err = new Error('Google OAuth access token has expired. Please sign in again.');
+    err.status = 401;
+    err.code = 'GOOGLE_TOKEN_EXPIRED';
+    throw err;
+  }
+
+  const configuredAudiences = Array.isArray(expectedAudiences)
+    ? expectedAudiences.filter(Boolean)
+    : [getFirebaseClientConfigPayload().oAuthClientId].filter(Boolean);
+  const tokenAudience = String(tokenInfo?.aud || tokenInfo?.azp || '').trim();
+  if (configuredAudiences.length > 0 && tokenAudience && !configuredAudiences.includes(tokenAudience)) {
+    const err = new Error('Google OAuth token client ID does not match this application.');
+    err.status = 401;
+    err.code = 'GOOGLE_AUDIENCE_MISMATCH';
+    throw err;
+  }
+
+  let userInfoRes;
+  try {
+    userInfoRes = await requester('https://www.googleapis.com/oauth2/v3/userinfo', {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+  } catch {
+    const err = new Error('Unable to fetch verified Google profile details.');
+    err.status = 502;
+    err.code = 'GOOGLE_USERINFO_UNREACHABLE';
+    throw err;
+  }
+
+  if (!userInfoRes.ok) {
+    const err = new Error('Could not verify Google account profile.');
+    err.status = 401;
+    err.code = 'GOOGLE_USERINFO_FAILED';
+    throw err;
+  }
+
+  const profile = await userInfoRes.json();
+  const email = String(profile?.email || tokenInfo?.email || '').trim().toLowerCase();
+  const emailVerified = profile?.email_verified === true || String(profile?.email_verified) === 'true' ||
+    tokenInfo?.email_verified === true || String(tokenInfo?.email_verified) === 'true';
+
+  if (!email || !emailVerified) {
+    const err = new Error('Google account email is missing or not verified.');
+    err.status = 401;
+    err.code = 'GOOGLE_EMAIL_UNVERIFIED';
+    throw err;
+  }
+
+  return {
+    uid: String(profile?.sub || tokenInfo?.sub || `gis_${email}`).trim(),
+    email,
+    emailVerified: true,
+    displayName: String(profile?.name || email.split('@')[0] || 'Trader').trim(),
+    photoURL: String(profile?.picture || '').trim(),
+    signInProvider: 'google.com',
+    sub: String(profile?.sub || tokenInfo?.sub || '').trim(),
+  };
+}
+
 export function getFirebaseClientConfigPayload() {
   const appletCfg = readFirebaseAppletConfig();
   const pick = (viteKey, plainKey, cfgKey) => {
@@ -248,10 +364,12 @@ export function getAuthDiagnostics(req) {
 
   return {
     firebaseConfigured: Boolean(projectId && authDomain && clientCfg.apiKey && clientCfg.appId),
+    googleOAuthConfigured: Boolean(clientCfg.oAuthClientId),
     missingFirebaseClientKeys: clientCfg.missingClientKeys,
     projectId: projectId || null,
     authDomain: authDomain || null,
     firestoreDatabaseId: firestoreDatabaseId || null,
+    oAuthClientId: clientCfg.oAuthClientId || null,
     emailOtpConfigured: otpProvider.configured,
     emailOtpProvider: otpProvider.provider,
     resendFromConfigured: Boolean(process.env.RESEND_FROM_EMAIL),

@@ -12,14 +12,19 @@ const DIST_DIR = path.resolve(FRONTEND_DIR, 'dist');
 const ASSETS_DIR = path.resolve(DIST_DIR, 'assets');
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-function readLocalFirebaseAppletConfig() {
-  const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
-  if (!fs.existsSync(cfgPath)) return {};
+function readJsonIfExists(filePath) {
+  if (!fs.existsSync(filePath)) return {};
   try {
-    return JSON.parse(fs.readFileSync(cfgPath, 'utf8')) || {};
+    return JSON.parse(fs.readFileSync(filePath, 'utf8')) || {};
   } catch {
     return {};
   }
+}
+
+function readLocalFirebaseAppletConfig() {
+  const publicCfg = readJsonIfExists(path.resolve(__dirname, 'server', 'config', 'publicFirebaseConfig.json'));
+  const localCfg = readJsonIfExists(path.resolve(__dirname, 'firebase-applet-config.json'));
+  return { ...publicCfg, ...localCfg };
 }
 
 export async function buildFrontend() {

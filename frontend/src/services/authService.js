@@ -274,15 +274,112 @@ export async function signInWithFirebasePopup() {
   }
 }
 
+export async function signInWithGoogleOAuthPopup(explicitClientId = '') {
+  await ensureFirebaseInitialized();
+  const clientId = explicitClientId || getGoogleClientId();
+  if (!clientId) {
+    throw new Error('Google OAuth Client ID is not configured.');
+  }
+
+  const google = await loadGoogleIdentityServicesScript();
+  if (!google?.accounts?.oauth2?.initTokenClient) {
+    throw new Error('Google OAuth popup library is unavailable. Please use the Google Sign-In button above.');
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
+
+    const tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: 'openid email profile',
+      prompt: 'select_account',
+      callback: async (tokenResponse) => {
+        if (!tokenResponse || tokenResponse.error || !tokenResponse.access_token) {
+          if (tokenResponse?.error === 'access_denied' || tokenResponse?.error === 'popup_closed') {
+            return finish(resolve, { success: false, error: null, errorCode: 'user_cancelled' });
+          }
+          return finish(
+            reject,
+            new Error(
+              tokenResponse?.error_description ||
+                tokenResponse?.error ||
+                'Google sign-in could not be completed.'
+            )
+          );
+        }
+
+        try {
+          const syncRes = await pulseApi.syncAuth(
+            { tokenType: 'google_access_token' },
+            tokenResponse.access_token
+          );
+          const sessionToken = syncRes.token || tokenResponse.access_token;
+          setStoredToken(sessionToken);
+
+          const googleUser = {
+            uid: syncRes.uid || syncRes.user?.uid || '',
+            name: syncRes.name || syncRes.user?.displayName || 'Trader',
+            email: syncRes.email || syncRes.user?.email || '',
+            photoURL: syncRes.picture || syncRes.user?.photoURL || '',
+            sub: syncRes.uid || '',
+          };
+
+          return finish(resolve, {
+            success: true,
+            redirected: false,
+            idToken: sessionToken,
+            user: syncRes.user,
+            googleUser,
+          });
+        } catch (err) {
+          return finish(
+            reject,
+            err instanceof Error ? err : new Error('Failed to verify Google account with backend.')
+          );
+        }
+      },
+      error_callback: (err) => {
+        const type = String(err?.type || '');
+        if (type === 'popup_closed') {
+          return finish(resolve, { success: false, error: null, errorCode: 'user_cancelled' });
+        }
+        if (type === 'popup_failed_to_open') {
+          const blocked = new Error(
+            'Browser blocked the Google sign-in popup. Allow popups or tap the official Sign in with Google button above.'
+          );
+          blocked.code = 'POPUP_BLOCKED';
+          return finish(reject, blocked);
+        }
+        return finish(reject, new Error(err?.message || 'Google sign-in popup failed.'));
+      },
+    });
+
+    tokenClient.requestAccessToken({ prompt: 'select_account' });
+  });
+}
+
 export async function signInWithGoogle() {
-  return signInWithFirebasePopup();
+  const status = await ensureFirebaseInitialized();
+  if (auth && status.configured) {
+    return signInWithFirebasePopup();
+  }
+  const clientId = getGoogleClientId();
+  if (clientId) {
+    return signInWithGoogleOAuthPopup(clientId);
+  }
+  throw new Error('Google Sign-In is not configured. Missing Google OAuth Client ID.');
 }
 
 export async function loadGoogleIdentityServicesScript(timeoutMs = 8000) {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     throw new Error('Google Identity Services requires a browser environment.');
   }
-  if (window.google?.accounts?.id) {
+  if (window.google?.accounts?.id && window.google?.accounts?.oauth2) {
     return window.google;
   }
 
@@ -423,15 +520,24 @@ export async function renderGoogleSignInButton(container, onSuccess, onError, on
 }
 
 export async function triggerGoogleRedirectSignIn() {
-  await ensureFirebaseAuthReady();
-  const provider = buildGoogleProvider();
-  try {
-    window.sessionStorage.setItem(GOOGLE_REDIRECT_FLAG, '1');
-  } catch {
-    // Ignore storage error
+  const status = await ensureFirebaseInitialized();
+  if (auth && status.configured) {
+    const provider = buildGoogleProvider();
+    try {
+      window.sessionStorage.setItem(GOOGLE_REDIRECT_FLAG, '1');
+    } catch {
+      // Ignore storage error
+    }
+    await signInWithRedirect(auth, provider);
+    return { redirected: true };
   }
-  await signInWithRedirect(auth, provider);
-  return { redirected: true };
+  const clientId = getGoogleClientId();
+  if (clientId) {
+    const google = await loadGoogleIdentityServicesScript();
+    google.accounts.id.prompt();
+    return { redirected: false };
+  }
+  throw new Error('Google Sign-In is not configured.');
 }
 
 export async function consumePendingGoogleRedirect() {

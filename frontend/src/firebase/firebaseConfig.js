@@ -83,6 +83,7 @@ export function getFirebaseClientDiagnostics() {
 
   return {
     configured: missingKeys.length === 0,
+    googleOAuthConfigured: Boolean(GOOGLE_CLIENT_ID),
     missingKeys,
     projectId: firebaseConfig.projectId || null,
     authDomain: firebaseConfig.authDomain || null,

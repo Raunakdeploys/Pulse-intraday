@@ -18,6 +18,7 @@ import {
   getFirebaseClientConfigPayload,
   verifyFirebaseIdToken,
   verifyGoogleGisIdToken,
+  verifyGoogleOAuthAccessToken,
 } from '../services/firebaseAuthAdmin.js';
 import {
   formatNvidiaSafeError,
@@ -237,11 +238,13 @@ export function createPulseRouter({
   sendEmailFn = null,
   verifyIdTokenFn = null,
   verifyGoogleIdTokenFn = null,
+  verifyGoogleAccessTokenFn = null,
 }) {
   const db = ensurePulseSchema(injectedDb || undefined);
   const router = express.Router();
   const verifyFirebaseToken = verifyIdTokenFn || verifyFirebaseIdToken;
   const verifyGoogleToken = verifyGoogleIdTokenFn || verifyGoogleGisIdToken;
+  const verifyGoogleAccessToken = verifyGoogleAccessTokenFn || verifyGoogleOAuthAccessToken;
 
   function extractToken(req) {
     const auth = req.headers.authorization || '';
@@ -255,12 +258,24 @@ export function createPulseRouter({
     return req.ip || req.socket?.remoteAddress || 'unknown';
   }
 
-  async function verifyExternalBearerToken(token) {
+  async function verifyExternalBearerToken(token, { tokenType = '' } = {}) {
     if (!token || token.startsWith('pulse_v1.')) {
       const err = new Error('Missing or unsupported external identity token.');
       err.status = 401;
       throw err;
     }
+
+    const isThreePartJwt = token.split('.').length === 3;
+    if (tokenType === 'google_access_token' || (!isThreePartJwt && tokenType !== 'firebase_id_token')) {
+      const accessVerified = await verifyGoogleAccessToken(token);
+      if (!accessVerified?.email) {
+        const err = new Error('Invalid or expired Google access token.');
+        err.status = 401;
+        throw err;
+      }
+      return accessVerified;
+    }
+
     try {
       const verified = await verifyFirebaseToken(token);
       if (verified?.email) return verified;
@@ -596,7 +611,9 @@ export function createPulseRouter({
         });
       }
 
-      const verified = await verifyExternalBearerToken(bearerToken);
+      const verified = await verifyExternalBearerToken(bearerToken, {
+        tokenType: String(req.body?.tokenType || ''),
+      });
       const { displayName, photoURL } = req.body || {};
       const existingAcc = db
         .prepare('SELECT display_name, otp_verified FROM registered_accounts WHERE email = ?')
