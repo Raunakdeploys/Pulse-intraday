@@ -1,0 +1,8 @@
+{
+  "googleClientId": "522950068696-jf8bfcelm3k7c88d46hn0t8ogk4tn7j0.apps.googleusercontent.com",
+  "googleProjectId": "cohesive-keel-517617-a3",
+  "googleRedirectUris": [
+    "https://pulse-intraday.vercel.app/"
+  ],
+  "previewClientId": "953012480996-7bail744gcn4vmrpjtreaf64vlnd60iq.apps.googleusercontent.com"
+}

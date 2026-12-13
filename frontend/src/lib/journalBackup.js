@@ -84,6 +84,85 @@ export function computeSyncPayloadIfNeeded(email, serverTrades = []) {
   };
 }
 
+const ALERTS_BACKUP_PREFIX = 'pulse_alerts_backup_v1:';
+
+function getAlertsBackupKey(email) {
+  return `${ALERTS_BACKUP_PREFIX}${String(email || 'anon').trim().toLowerCase()}`;
+}
+
+export function loadAlertsBackup(email) {
+  if (!email) return { alerts: [], deletedIds: [], initialized: false };
+  try {
+    const raw = window.localStorage.getItem(getAlertsBackupKey(email));
+    if (!raw) return { alerts: [], deletedIds: [], initialized: false };
+    const parsed = JSON.parse(raw);
+    return {
+      alerts: Array.isArray(parsed?.alerts) ? parsed.alerts : [],
+      deletedIds: Array.isArray(parsed?.deletedIds) ? parsed.deletedIds : [],
+      initialized: Boolean(parsed?.initialized),
+    };
+  } catch {
+    return { alerts: [], deletedIds: [], initialized: false };
+  }
+}
+
+export function saveAlertsBackup(email, alerts, deletedIds = []) {
+  if (!email) return;
+  try {
+    window.localStorage.setItem(
+      getAlertsBackupKey(email),
+      JSON.stringify({
+        initialized: true,
+        updatedAt: new Date().toISOString(),
+        alerts: Array.isArray(alerts) ? alerts : [],
+        deletedIds: Array.from(new Set(Array.isArray(deletedIds) ? deletedIds : [])).slice(-150),
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function recordAlertBackupUpsert(email, alertItem) {
+  if (!email || !alertItem?.id) return;
+  const current = loadAlertsBackup(email);
+  const nextAlerts = [alertItem, ...current.alerts.filter((a) => a.id !== alertItem.id)];
+  const nextDeleted = current.deletedIds.filter((id) => id !== alertItem.id);
+  saveAlertsBackup(email, nextAlerts, nextDeleted);
+}
+
+export function recordAlertBackupDelete(email, alertId) {
+  if (!email || !alertId) return;
+  const current = loadAlertsBackup(email);
+  const nextAlerts = current.alerts.filter((a) => a.id !== alertId);
+  const nextDeleted = Array.from(new Set([...current.deletedIds, alertId]));
+  saveAlertsBackup(email, nextAlerts, nextDeleted);
+}
+
+export function computeAlertsSyncPayloadIfNeeded(email, serverAlerts = []) {
+  if (!email) return null;
+  const backup = loadAlertsBackup(email);
+  if (!backup.initialized) {
+    saveAlertsBackup(email, serverAlerts, []);
+    return null;
+  }
+
+  const serverIds = new Set(serverAlerts.map((a) => a.id));
+  const deletedSet = new Set(backup.deletedIds);
+  const missingOnServer = backup.alerts.filter((ba) => ba?.id && !deletedSet.has(ba.id) && !serverIds.has(ba.id));
+  const needsDeleteOnServer = serverAlerts.some((sa) => deletedSet.has(sa.id));
+
+  if (missingOnServer.length === 0 && !needsDeleteOnServer) {
+    saveAlertsBackup(email, serverAlerts, backup.deletedIds);
+    return null;
+  }
+
+  return {
+    alerts: missingOnServer,
+    deletedIds: backup.deletedIds.filter((id) => serverIds.has(id)),
+  };
+}
+
 export function validateTradeFields({
   symbol,
   side,

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff, KeyRound, ShieldCheck, Sparkles } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { pulseApi, setStoredToken } from '@/lib/api';
+import { startGoogleSignIn } from '@/lib/googleAuth';
 import { cn } from '@/lib/utils';
 
 function GoogleLogo() {
@@ -30,40 +31,20 @@ function GoogleLogo() {
   );
 }
 
-function formatClock(totalSeconds) {
-  const s = Math.max(0, totalSeconds);
-  const mm = String(Math.floor(s / 60)).padStart(2, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return `${mm}:${ss}`;
-}
-
-export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
+export function AuthCardContent({ initialMode = 'signin', redirectPath = '/workspace/overview', onAuthenticated }) {
   const [mode, setMode] = useState(initialMode);
-  const [step, setStep] = useState('credentials'); // 'credentials' | 'otp'
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-
-  const [challengeId, setChallengeId] = useState('');
-  const [otpCode, setOtpCode] = useState('');
-  const [sandboxHint, setSandboxHint] = useState('');
-  const [expiresSeconds, setExpiresSeconds] = useState(300);
-  const [resendCooldown, setResendCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
 
   useEffect(() => {
     setMode(initialMode);
+    setAuthError('');
   }, [initialMode]);
-
-  useEffect(() => {
-    if (step !== 'otp') return undefined;
-    const timer = window.setInterval(() => {
-      setExpiresSeconds((prev) => (prev > 0 ? prev - 1 : 0));
-      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [step]);
 
   const finishAuth = (sessionPayload, message) => {
     setStoredToken(sessionPayload.token);
@@ -71,88 +52,80 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
     onAuthenticated?.(sessionPayload.user);
   };
 
-  const handleDemoLogin = async () => {
-    setBusy(true);
+  const handleGoogleSignIn = async () => {
+    setAuthError('');
+    setGoogleBusy(true);
     try {
-      const res = await pulseApi.demoLogin();
-      finishAuth(res, 'Demo Trader workspace ready.');
+      const targetPath =
+        redirectPath ||
+        (window.location.pathname.startsWith('/workspace') ? window.location.pathname : '/workspace/overview');
+      const result = await startGoogleSignIn({ returnTo: targetPath });
+      if (result?.redirecting) {
+        return;
+      }
+      if (result?.session?.token && result?.session?.user) {
+        finishAuth(result.session, `Signed in as ${result.session.user.displayName || result.session.user.email}.`);
+      }
     } catch (err) {
-      toast.error(err.message);
+      const msg = err?.message || 'Google Sign-In could not complete.';
+      setAuthError(msg);
+      toast.error(msg);
     } finally {
-      setBusy(false);
+      setGoogleBusy(false);
     }
   };
 
-  const handleGoogleLogin = async () => {
-    setBusy(true);
-    try {
-      const res = await pulseApi.googleDemoLogin();
-      finishAuth(res, 'Signed in with Google workspace demo.');
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRequestOtp = async (e) => {
+  const handleEmailSubmit = async (e) => {
     e?.preventDefault();
-    if (!email.trim()) {
-      toast.error('Enter your email address.');
+    setAuthError('');
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setAuthError('Enter your email address.');
       return;
     }
-    if (password.length < 4) {
-      toast.error('Enter a passphrase of at least 4 characters.');
+    if (password.length < 8) {
+      setAuthError('Password must be at least 8 characters.');
       return;
     }
     setBusy(true);
     try {
-      const res = await pulseApi.requestOtp({ email: email.trim(), mode });
-      setChallengeId(res.challengeId);
-      setSandboxHint(res.sandboxPreviewCode || '');
-      setOtpCode(res.sandboxPreviewCode || '');
-      setExpiresSeconds(300);
-      setResendCooldown(res.cooldownSeconds || 60);
-      setStep('otp');
-      toast.success('6-digit verification code issued.');
+      const res =
+        mode === 'signup'
+          ? await pulseApi.registerAccount({
+              email: cleanEmail,
+              password,
+              displayName: displayName.trim(),
+            })
+          : await pulseApi.loginAccount({
+              email: cleanEmail,
+              password,
+            });
+      finishAuth(
+        res,
+        mode === 'signup'
+          ? 'Account created and saved to database.'
+          : `Welcome back, ${res.user?.displayName || cleanEmail}.`
+      );
     } catch (err) {
-      toast.error(err.message);
+      const msg = err?.message || 'Authentication failed.';
+      setAuthError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
   };
 
-  const handleVerifyOtp = async (e) => {
-    e?.preventDefault();
-    if (expiresSeconds <= 0) {
-      toast.error('Code expired. Request a fresh 6-digit code.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await pulseApi.verifyOtp({
-        challengeId,
-        email: email.trim(),
-        code: otpCode.trim(),
-        displayName: displayName.trim(),
-      });
-      finishAuth(res, 'Email verified. Welcome to pulse intraday.');
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const isDisabled = busy || googleBusy;
 
   return (
     <div className="space-y-5">
-      {/* Segmented Sign in / Sign up pill */}
+      {/* Segmented Sign in / Create account pill */}
       <div className="glass-pill-track grid grid-cols-2 rounded-full bg-[#e4e9f2]/65 border border-white/75 ring-1 ring-black/[0.05] p-1 gap-1">
         <button
           type="button"
           onClick={() => {
             setMode('signin');
-            setStep('credentials');
+            setAuthError('');
           }}
           className={cn(
             'glass-btn h-8.5 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer border',
@@ -167,7 +140,7 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
           type="button"
           onClick={() => {
             setMode('signup');
-            setStep('credentials');
+            setAuthError('');
           }}
           className={cn(
             'glass-btn h-8.5 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer border',
@@ -176,155 +149,105 @@ export function AuthCardContent({ initialMode = 'signin', onAuthenticated }) {
               : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
           )}
         >
-          Sign up
+          Create account
         </button>
       </div>
 
-      {/* Instant one-click demo access */}
+      {/* Real Google OAuth 2.0 Sign-In */}
       <Button
         type="button"
-        variant="primary"
+        variant="default"
         size="lg"
-        className="w-full"
-        disabled={busy}
-        onClick={handleDemoLogin}
-      >
-        <Sparkles className="w-4 h-4" />
-        Continue as Demo Trader (Instant Access)
-      </Button>
-
-      <Button
-        type="button"
-        variant="outline"
-        size="default"
-        className="w-full"
-        disabled={busy}
-        onClick={handleGoogleLogin}
+        className="w-full bg-white text-[#1d1d1f] border border-black/[0.14] hover:bg-[#f5f5f7] shadow-xs"
+        disabled={isDisabled}
+        onClick={handleGoogleSignIn}
       >
         <GoogleLogo />
-        Continue with Google
+        {googleBusy ? 'Connecting to Google…' : 'Continue with Google'}
       </Button>
 
-      <div className="relative flex items-center py-1">
+      {authError && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-[#fef2f2] border border-[#fecaca] px-3.5 py-2.5 text-xs text-[#991b1b] flex items-start gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#dc2626]" />
+          <span className="leading-relaxed">{authError}</span>
+        </div>
+      )}
+
+      <div className="relative flex items-center py-0.5">
         <div className="grow border-t border-black/[0.08]" />
         <span className="px-3 text-[11px] font-medium text-[#86868b] uppercase tracking-wider">
-          or verify with email OTP
+          or with email
         </span>
         <div className="grow border-t border-black/[0.08]" />
       </div>
 
-      {step === 'credentials' ? (
-        <form onSubmit={handleRequestOtp} className="space-y-3.5">
-          {mode === 'signup' && (
-            <div>
-              <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Trader name</label>
-              <Input
-                type="text"
-                placeholder="Aarav Mehta"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-              />
-            </div>
-          )}
-
+      <form onSubmit={handleEmailSubmit} className="space-y-3.5">
+        {mode === 'signup' && (
           <div>
-            <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Email address</label>
-            <Input
-              type="email"
-              required
-              placeholder="desk@pulseintraday.in"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Passphrase</label>
-            <div className="relative">
-              <Input
-                type={showPassword ? 'text' : 'password'}
-                required
-                placeholder="Minimum 4 characters"
-                className="pr-10"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#86868b] hover:text-[#1d1d1f] cursor-pointer"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-
-          <Button type="submit" variant="default" className="w-full" disabled={busy}>
-            <KeyRound className="w-4 h-4" />
-            {mode === 'signup' ? 'Send 6-digit verification code' : 'Continue with 6-digit OTP'}
-          </Button>
-        </form>
-      ) : (
-        <form onSubmit={handleVerifyOtp} className="space-y-4">
-          <div className="rounded-2xl bg-[#f5f5f7] p-4 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
-              <span className="text-[#6e6e73] flex items-center gap-1.5 min-w-0">
-                <ShieldCheck className="w-4 h-4 text-[#0071e3] shrink-0" />
-                <span className="truncate">
-                  Code sent to <strong className="text-[#1d1d1f]">{email}</strong>
-                </span>
-              </span>
-              <span className="font-semibold text-[#1d1d1f] tabular-nums">
-                {formatClock(expiresSeconds)}
-              </span>
-            </div>
-            {sandboxHint && (
-              <p className="text-[11px] text-[#6e6e73] tabular-nums">
-                Sandbox verification code: <strong className="text-[#0071e3]">{sandboxHint}</strong>
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">
-              6-digit verification code
-            </label>
+            <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Full name</label>
             <Input
               type="text"
-              inputMode="numeric"
-              maxLength={6}
-              required
-              placeholder="000000"
-              className="text-center text-lg font-semibold tracking-[0.35em] tabular-nums"
-              value={otpCode}
-              onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="Aarav Mehta"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
             />
           </div>
+        )}
 
-          <Button type="submit" variant="primary" className="w-full" disabled={busy}>
-            Verify & open workspace
-          </Button>
+        <div>
+          <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Email address</label>
+          <Input
+            type="email"
+            required
+            autoComplete="email"
+            placeholder="name@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </div>
 
-          <div className="flex items-center justify-between text-xs">
+        <div>
+          <label className="block text-xs font-medium text-[#6e6e73] mb-1.5">Password</label>
+          <div className="relative">
+            <Input
+              type={showPassword ? 'text' : 'password'}
+              required
+              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+              placeholder="Minimum 8 characters"
+              className="pr-10"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
             <button
               type="button"
-              onClick={() => setStep('credentials')}
-              className="text-[#6e6e73] hover:text-[#1d1d1f] cursor-pointer"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#86868b] hover:text-[#1d1d1f] cursor-pointer"
             >
-              Change email
-            </button>
-            <button
-              type="button"
-              disabled={resendCooldown > 0 || busy}
-              onClick={handleRequestOtp}
-              className="text-[#0071e3] disabled:text-[#86868b] disabled:cursor-not-allowed cursor-pointer tabular-nums"
-            >
-              {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
-        </form>
-      )}
+        </div>
+
+        <Button type="submit" variant="primary" className="w-full" disabled={isDisabled}>
+          <Lock className="w-3.5 h-3.5" />
+          {busy
+            ? mode === 'signup'
+              ? 'Creating account…'
+              : 'Signing in…'
+            : mode === 'signup'
+              ? 'Create account'
+              : 'Sign in with email'}
+        </Button>
+
+        <p className="text-[11px] text-[#86868b] flex items-center justify-center gap-1.5 pt-0.5">
+          <ShieldCheck className="w-3.5 h-3.5 text-[#0071e3] shrink-0" />
+          <span>Verified Google OAuth &amp; isolated user database ledger</span>
+        </p>
+      </form>
     </div>
   );
 }
@@ -336,13 +259,13 @@ export function InlineWorkspaceGate({ onAuthenticated }) {
         <div className="rounded-3xl bg-white/95 backdrop-blur-md border border-black/[0.06] p-5 sm:p-8 lg:p-12 shadow-[0_4px_24px_rgba(15,23,42,0.06)] grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-center">
           <div className="lg:col-span-6 space-y-4">
             <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
-              Free Educational Workspace
+              Personal NSE Trading Desk
             </p>
             <h2 className="text-2xl sm:text-4xl font-semibold tracking-[-0.035em] text-[#1d1d1f] leading-[1.1]">
-              Step inside the <span className="brand-wordmark">pulse intraday</span> desk.
+              Step inside your <span className="brand-wordmark">pulse intraday</span> desk.
             </h2>
             <p className="text-sm sm:text-base leading-relaxed text-[#6e6e73] max-w-lg">
-              No brokerage account or real money needed. Open the interactive demo in one click to log trades, set NSE alerts, export backups, and test AI stock audits.
+              Sign in with your Google Account to store your personal NSE trade ledger, custom price alerts, preferences, and AI stock audits in your private workspace.
             </p>
             <div className="grid grid-cols-3 gap-2.5 sm:gap-4 pt-4 border-t border-black/[0.06] tabular-nums">
               <div>
@@ -354,8 +277,8 @@ export function InlineWorkspaceGate({ onAuthenticated }) {
                 <p className="text-[11px] sm:text-xs text-[#6e6e73]">Real stock quotes</p>
               </div>
               <div>
-                <p className="text-base sm:text-xl font-semibold text-[#1d1d1f]">1-Click</p>
-                <p className="text-[11px] sm:text-xs text-[#6e6e73]">Demo &amp; CSV/JSON</p>
+                <p className="text-base sm:text-xl font-semibold text-[#1d1d1f]">Google Sync</p>
+                <p className="text-[11px] sm:text-xs text-[#6e6e73]">Saved per account</p>
               </div>
             </div>
           </div>
@@ -371,21 +294,22 @@ export function InlineWorkspaceGate({ onAuthenticated }) {
   );
 }
 
-export function AuthModal({ open, initialMode, redirectLabel, onClose, onAuthenticated }) {
+export function AuthModal({ open, initialMode, redirectLabel, redirectPath, onClose, onAuthenticated }) {
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={initialMode === 'signup' ? 'Create pulse intraday access' : 'Sign in to pulse intraday'}
+      title={initialMode === 'signup' ? 'Create pulse intraday account' : 'Sign in to pulse intraday'}
       subtitle={
         redirectLabel
-          ? `Sign in or tap Demo Trader to open the ${redirectLabel} directly.`
-          : 'Use one-click Demo Trader access or verify via email 6-digit OTP.'
+          ? `Sign in with Google to open the ${redirectLabel} directly.`
+          : 'Sign in with Google or your email to access your personal trading desk.'
       }
       maxWidth="max-w-md"
     >
       <AuthCardContent
         initialMode={initialMode}
+        redirectPath={redirectPath}
         onAuthenticated={(user) => {
           onAuthenticated?.(user);
           onClose?.();

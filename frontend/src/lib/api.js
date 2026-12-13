@@ -46,12 +46,20 @@ export const pulseApi = {
   getIntraday: (symbol = 'NIFTY 50') =>
     request(`/api/pulse/intraday?symbol=${encodeURIComponent(symbol)}`),
   getHealth: () => request('/api/health'),
-  demoLogin: () => request('/api/auth/demo', { method: 'POST' }),
-  googleDemoLogin: () => request('/api/auth/google-demo', { method: 'POST' }),
-  requestOtp: (payload) =>
-    request('/api/auth/request-otp', { method: 'POST', body: JSON.stringify(payload) }),
-  verifyOtp: (payload) =>
-    request('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify(payload) }),
+  getAuthClientConfig: () => request('/api/auth/client-config'),
+  getAuthDiagnostics: () => request('/api/auth/diagnostics'),
+  startGoogleOAuth: (payload) =>
+    request('/api/auth/google/start', { method: 'POST', body: JSON.stringify(payload) }),
+  exchangeGoogleCode: (payload) =>
+    request('/api/auth/google/exchange', { method: 'POST', body: JSON.stringify(payload) }),
+  verifyGoogleRedirectToken: (payload) =>
+    request('/api/auth/google/verify', { method: 'POST', body: JSON.stringify(payload) }),
+  syncGoogleToken: (payload) =>
+    request('/api/auth/sync', { method: 'POST', body: JSON.stringify(payload) }),
+  registerAccount: (payload) =>
+    request('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+  loginAccount: (payload) =>
+    request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
   getMe: () => request('/api/auth/me'),
   updatePreferences: (prefs) =>
     request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(prefs) }),
@@ -70,6 +78,8 @@ export const pulseApi = {
   getAlerts: () => request('/api/alerts'),
   createAlert: (payload) =>
     request('/api/alerts', { method: 'POST', body: JSON.stringify(payload) }),
+  syncAlerts: (payload) =>
+    request('/api/alerts/sync', { method: 'POST', body: JSON.stringify(payload) }),
   updateAlert: (id, payload) =>
     request(`/api/alerts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteAlert: (id) =>

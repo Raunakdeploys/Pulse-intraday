@@ -3326,16 +3326,25 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
       {/* Trader Profile Card */}
       <div className="rounded-2xl bg-white border border-black/[0.07] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="h-12 w-12 rounded-full bg-[#1d1d1f] text-white font-semibold text-base flex items-center justify-center uppercase shrink-0">
-            {(user?.displayName || 'DT').slice(0, 2)}
-          </div>
+          {user?.avatarUrl ? (
+            <img
+              src={user.avatarUrl}
+              alt={user.displayName || 'Google profile'}
+              referrerPolicy="no-referrer"
+              className="h-12 w-12 rounded-full object-cover ring-1 ring-black/[0.08] shrink-0"
+            />
+          ) : (
+            <div className="h-12 w-12 rounded-full bg-[#1d1d1f] text-white font-semibold text-base flex items-center justify-center uppercase shrink-0">
+              {(user?.displayName || 'TR').slice(0, 2)}
+            </div>
+          )}
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-[#1d1d1f] truncate">{user?.displayName || 'Demo Trader'}</h2>
+            <h2 className="text-base font-semibold text-[#1d1d1f] truncate">{user?.displayName || 'Trader'}</h2>
             <p className="text-xs text-[#6e6e73] truncate">{user?.email}</p>
           </div>
         </div>
         <span className="text-xs font-medium text-[#6e6e73] capitalize shrink-0">
-          {user?.authMode || 'demo'} session
+          {user?.authMode === 'google' ? 'Google Account' : `${user?.authMode || 'account'} session`}
         </span>
       </div>
 

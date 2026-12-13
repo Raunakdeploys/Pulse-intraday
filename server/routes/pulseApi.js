@@ -3,7 +3,26 @@ import express from 'express';
 import { ThinkingLevel, Type } from '@google/genai';
 import { buildDefaultInvokeModelFn, createAiClient, getModelConfig } from '../agents/researchDesk.js';
 import { createId, ensureInstrument } from '../db/database.js';
-import { createSession, ensurePulseSchema, getSessionByToken, hashOtp } from '../db/pulseStore.js';
+import {
+  createSession,
+  ensurePulseSchema,
+  getAccountByEmail,
+  getSessionByToken,
+  hashOtp,
+  hashPassword,
+  revokeSessionToken,
+  updateAccountPreferences,
+  upsertAccount,
+  verifyPassword,
+} from '../db/pulseStore.js';
+import {
+  createGoogleOAuthStartPayload,
+  exchangeGoogleAuthorizationCode,
+  getClientAuthDiagnostics,
+  verifyGoogleAccessTokenWithGoogle,
+  verifyGoogleIdTokenWithGoogle,
+  verifyGoogleRedirectIdTokenCallback,
+} from '../services/googleAuthService.js';
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
 import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
 import { reconcileBarsWithQuote, resolveQuickAlias } from '../providers/marketData.js';
@@ -222,6 +241,7 @@ export function createPulseRouter({
   db: injectedDb = null,
   invokeModelFn: injectedInvokeModelFn = null,
   nvidiaRunner: injectedNvidiaRunner = null,
+  fetchFn = globalThis.fetch,
 }) {
   const db = ensurePulseSchema(injectedDb || undefined);
   const router = express.Router();
@@ -235,7 +255,7 @@ export function createPulseRouter({
   function requireSession(req, res, next) {
     const session = getSessionByToken(db, extractToken(req));
     if (!session) {
-      return res.status(401).json({ error: 'Authentication required. Sign in or use one-click demo access.' });
+      return res.status(401).json({ error: 'Authentication required. Sign in with Google or your account email.' });
     }
     req.session = session;
     next();
@@ -346,8 +366,274 @@ export function createPulseRouter({
     }
   });
 
-  // 2. Auth Gate Routes (Instant Demo + Email 6-Digit OTP + Logout)
+  // 2. Auth Gate Routes (Real Google OAuth 2.0 + Registered Email Accounts + Logout)
+  function isProdRuntime() {
+    return Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
+  }
+
+  router.get('/auth/client-config', (req, res) => {
+    const diag = getClientAuthDiagnostics(req);
+    res.json({
+      googleConfigured: diag.googleConfigured,
+      googleClientId: diag.googleClientId,
+      primaryGoogleClientId: diag.primaryGoogleClientId,
+      previewGoogleClientId: diag.previewGoogleClientId,
+      projectId: diag.projectId,
+      codeExchangeConfigured: diag.codeExchangeConfigured,
+      redirectFlowMode: diag.redirectFlowMode,
+      registeredRedirectUris: diag.registeredRedirectUris,
+      preferredRedirectUri: diag.preferredRedirectUri,
+      originMatchesRegisteredRedirect: diag.originMatchesRegisteredRedirect,
+      isPreviewHost: diag.isPreviewHost,
+      isLocalHost: diag.isLocalHost,
+    });
+  });
+
+  router.get('/auth/diagnostics', (req, res) => {
+    const diag = getClientAuthDiagnostics(req);
+    res.json({
+      ok: true,
+      ...diag,
+      accountsTableReady: true,
+    });
+  });
+
+  router.post('/auth/google/start', (req, res) => {
+    try {
+      const origin = String(req.body?.origin || '').trim();
+      const requestedRedirectUri = String(req.body?.redirectUri || '').trim();
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+      const payload = createGoogleOAuthStartPayload(db, {
+        origin,
+        requestedRedirectUri,
+        host,
+      });
+      res.json(payload);
+    } catch (err) {
+      res.status(err.status || 400).json({
+        error: err.message || 'Unable to start Google Sign-In.',
+        code: err.code || undefined,
+      });
+    }
+  });
+
+  router.post('/auth/google/exchange', async (req, res) => {
+    try {
+      const { code, state, codeVerifier, redirectUri } = req.body || {};
+      const profile = await exchangeGoogleAuthorizationCode(db, {
+        code,
+        state,
+        codeVerifier,
+        redirectUri,
+        fetchFn,
+      });
+      const account = upsertAccount(db, {
+        email: profile.email,
+        displayName: profile.displayName,
+        avatarUrl: profile.avatarUrl,
+        googleSub: profile.googleSub,
+        emailVerified: true,
+        authProvider: 'google',
+      });
+      const sess = createSession(db, {
+        email: account.email,
+        displayName: account.displayName,
+        authMode: 'google',
+        avatarUrl: account.avatarUrl,
+        googleSub: account.googleSub,
+        emailVerified: true,
+      });
+      res.json({
+        ...sess,
+        account: {
+          email: account.email,
+          displayName: account.displayName,
+          avatarUrl: account.avatarUrl,
+          loginCount: account.loginCount,
+          lastLoginAt: account.lastLoginAt,
+        },
+      });
+    } catch (err) {
+      res.status(err.status || 401).json({
+        error: err.message || 'Google authorization code exchange failed.',
+        code: err.code || undefined,
+      });
+    }
+  });
+
+  router.post('/auth/google/verify', async (req, res) => {
+    try {
+      const { idToken, state, nonce } = req.body || {};
+      const profile = await verifyGoogleRedirectIdTokenCallback(db, {
+        idToken,
+        state,
+        nonce,
+        fetchFn,
+      });
+      const account = upsertAccount(db, {
+        email: profile.email,
+        displayName: profile.displayName,
+        avatarUrl: profile.avatarUrl,
+        googleSub: profile.googleSub,
+        emailVerified: true,
+        authProvider: 'google',
+      });
+      const sess = createSession(db, {
+        email: account.email,
+        displayName: account.displayName,
+        authMode: 'google',
+        avatarUrl: account.avatarUrl,
+        googleSub: account.googleSub,
+        emailVerified: true,
+      });
+      res.json({
+        ...sess,
+        account: {
+          email: account.email,
+          displayName: account.displayName,
+          avatarUrl: account.avatarUrl,
+          loginCount: account.loginCount,
+          lastLoginAt: account.lastLoginAt,
+        },
+      });
+    } catch (err) {
+      res.status(err.status || 401).json({
+        error: err.message || 'Google ID token verification failed.',
+        code: err.code || undefined,
+      });
+    }
+  });
+
+  router.post('/auth/sync', async (req, res) => {
+    try {
+      const headerToken = extractToken(req);
+      const idToken = String(req.body?.idToken || '').trim() || (headerToken && !headerToken.startsWith('pulse_v1.') ? headerToken : '');
+      const accessToken = String(req.body?.accessToken || '').trim();
+
+      let profile;
+      if (idToken) {
+        profile = await verifyGoogleIdTokenWithGoogle(idToken, { fetchFn });
+      } else if (accessToken) {
+        profile = await verifyGoogleAccessTokenWithGoogle(accessToken, { fetchFn });
+      } else {
+        return res.status(400).json({ error: 'Provide a valid Google ID token or access token.' });
+      }
+
+      const account = upsertAccount(db, {
+        email: profile.email,
+        displayName: profile.displayName,
+        avatarUrl: profile.avatarUrl,
+        googleSub: profile.googleSub,
+        emailVerified: true,
+        authProvider: 'google',
+      });
+      const sess = createSession(db, {
+        email: account.email,
+        displayName: account.displayName,
+        authMode: 'google',
+        avatarUrl: account.avatarUrl,
+        googleSub: account.googleSub,
+        emailVerified: true,
+      });
+      res.json({
+        ...sess,
+        account: {
+          email: account.email,
+          displayName: account.displayName,
+          avatarUrl: account.avatarUrl,
+          loginCount: account.loginCount,
+          lastLoginAt: account.lastLoginAt,
+        },
+      });
+    } catch (err) {
+      res.status(err.status || 401).json({
+        error: err.message || 'Google session verification failed.',
+      });
+    }
+  });
+
+  router.post('/auth/register', (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    const displayName = String(req.body?.displayName || '').trim();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    }
+
+    const existing = getAccountByEmail(db, email);
+    if (existing?.password_hash) {
+      return res.status(409).json({ error: 'An account with this email already exists. Sign in instead.' });
+    }
+    if (existing?.auth_provider === 'google' && !existing.password_hash) {
+      return res.status(409).json({ error: 'This email is registered with Google Sign-In. Click Continue with Google.' });
+    }
+
+    const account = upsertAccount(db, {
+      email,
+      displayName: displayName || email.split('@')[0].replace(/[._-]+/g, ' '),
+      emailVerified: false,
+      authProvider: 'password',
+      passwordHash: hashPassword(password),
+    });
+    const sess = createSession(db, {
+      email: account.email,
+      displayName: account.displayName,
+      authMode: 'password',
+      emailVerified: false,
+    });
+    res.status(201).json(sess);
+  });
+
+  router.post('/auth/login', (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) {
+      return res.status(400).json({ error: 'Enter your email and password.' });
+    }
+
+    const existing = getAccountByEmail(db, email);
+    if (!existing) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+    if (!existing.password_hash) {
+      return res.status(409).json({ error: 'This account uses Google Sign-In. Click Continue with Google.' });
+    }
+    if (!verifyPassword(password, existing.password_hash)) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    const account = upsertAccount(db, {
+      email: existing.email,
+      displayName: existing.display_name,
+      avatarUrl: existing.avatar_url,
+      googleSub: existing.google_sub,
+      emailVerified: Boolean(existing.email_verified),
+      authProvider: existing.auth_provider || 'password',
+    });
+    const sess = createSession(db, {
+      email: account.email,
+      displayName: account.displayName,
+      authMode: account.authProvider || 'password',
+      avatarUrl: account.avatarUrl,
+      googleSub: account.googleSub,
+      emailVerified: account.emailVerified,
+    });
+    res.json(sess);
+  });
+
+  // Legacy automated test routes only — blocked in production & Vercel
   router.post('/auth/demo', (req, res) => {
+    if (isProdRuntime() && process.env.ALLOW_DEMO_AUTH !== 'true') {
+      return res.status(403).json({
+        error: 'Demo sign-in is disabled in production. Use Google Sign-In.',
+        code: 'DEMO_DISABLED',
+      });
+    }
     const sess = createSession(db, {
       email: 'demo@pulseintraday.in',
       displayName: 'Demo Trader',
@@ -357,6 +643,12 @@ export function createPulseRouter({
   });
 
   router.post('/auth/google-demo', (req, res) => {
+    if (isProdRuntime() && process.env.ALLOW_DEMO_AUTH !== 'true') {
+      return res.status(403).json({
+        error: 'Demo sign-in is disabled in production. Use real Google Sign-In.',
+        code: 'DEMO_DISABLED',
+      });
+    }
     const sess = createSession(db, {
       email: 'trader@pulseintraday.in',
       displayName: 'Google Workspace Trader',
@@ -366,6 +658,12 @@ export function createPulseRouter({
   });
 
   router.post('/auth/request-otp', (req, res) => {
+    if (isProdRuntime() && process.env.ALLOW_DEMO_AUTH !== 'true') {
+      return res.status(403).json({
+        error: 'Use Continue with Google or Email & Password sign-in.',
+        code: 'SANDBOX_OTP_DISABLED',
+      });
+    }
     const email = String(req.body?.email || '').trim().toLowerCase();
     const mode = req.body?.mode === 'signup' ? 'signup' : 'signin';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -392,6 +690,12 @@ export function createPulseRouter({
   });
 
   router.post('/auth/verify-otp', (req, res) => {
+    if (isProdRuntime() && process.env.ALLOW_DEMO_AUTH !== 'true') {
+      return res.status(403).json({
+        error: 'Use Continue with Google or Email & Password sign-in.',
+        code: 'SANDBOX_OTP_DISABLED',
+      });
+    }
     const { challengeId, email, code, displayName } = req.body || {};
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanCode = String(code || '').trim();
@@ -426,7 +730,14 @@ export function createPulseRouter({
   });
 
   router.get('/auth/me', requireSession, (req, res) => {
-    res.json({ user: req.session });
+    const account = getAccountByEmail(db, req.session.email);
+    res.json({
+      user: {
+        ...req.session,
+        loginCount: account?.login_count || 1,
+        lastLoginAt: account?.last_login_at || null,
+      },
+    });
   });
 
   router.patch('/auth/preferences', requireSession, (req, res) => {
@@ -435,13 +746,14 @@ export function createPulseRouter({
       JSON.stringify(merged),
       req.session.token
     );
+    updateAccountPreferences(db, req.session.email, merged);
     res.json({ preferences: merged });
   });
 
   router.post('/auth/logout', (req, res) => {
     const token = extractToken(req);
     if (token) {
-      db.prepare('DELETE FROM user_sessions WHERE token = ?').run(token);
+      revokeSessionToken(db, token);
     }
     res.json({ ok: true });
   });
@@ -1182,6 +1494,65 @@ export function createPulseRouter({
       return res.status(404).json({ error: 'Alert not found.' });
     }
     res.json({ deleted: true, id: req.params.id });
+  });
+
+  router.post('/alerts/sync', requireSession, async (req, res) => {
+    const clientAlerts = Array.isArray(req.body?.alerts) ? req.body.alerts.slice(0, 150) : [];
+    const deletedIds = Array.isArray(req.body?.deletedIds)
+      ? req.body.deletedIds.filter((id) => typeof id === 'string' && id.length <= 64).slice(0, 150)
+      : [];
+
+    for (const delId of deletedIds) {
+      db.prepare('DELETE FROM price_alerts WHERE id = ? AND user_email = ?').run(delId, req.session.email);
+    }
+
+    for (const item of clientAlerts) {
+      if (!item || typeof item !== 'object') continue;
+      const cleanSymbol = String(item.symbol || '').trim().toUpperCase();
+      const target = parseStrictNumber(item.target_value);
+      const condition = String(item.condition || 'ABOVE').trim().toUpperCase();
+      if (!cleanSymbol || target === null || target <= 0 || !['ABOVE', 'BELOW', 'PCT_MOVE'].includes(condition)) {
+        continue;
+      }
+      const safeId =
+        typeof item.id === 'string' && /^alr_[a-zA-Z0-9_-]{4,40}$/.test(item.id)
+          ? item.id
+          : createId('alr');
+      const exists = db
+        .prepare('SELECT id FROM price_alerts WHERE id = ? AND user_email = ?')
+        .get(safeId, req.session.email);
+      if (!exists) {
+        const dup = db
+          .prepare(
+            'SELECT id FROM price_alerts WHERE user_email = ? AND symbol = ? AND condition = ? AND ABS(target_value - ?) < 0.001 LIMIT 1'
+          )
+          .get(req.session.email, cleanSymbol, condition, target);
+        if (dup) continue;
+        const createdAt =
+          typeof item.created_at === 'string' && !Number.isNaN(Date.parse(item.created_at))
+            ? new Date(item.created_at).toISOString()
+            : new Date().toISOString();
+        db.prepare(`
+          INSERT INTO price_alerts (id, user_email, symbol, condition, target_value, note, active, triggered, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          safeId,
+          req.session.email,
+          cleanSymbol,
+          condition,
+          Number(target.toFixed(2)),
+          String(item.note || '').trim().slice(0, 240),
+          item.active ? 1 : 0,
+          item.triggered ? 1 : 0,
+          createdAt
+        );
+      }
+    }
+
+    const alerts = db
+      .prepare('SELECT * FROM price_alerts WHERE user_email = ? ORDER BY created_at DESC')
+      .all(req.session.email);
+    res.json({ alerts });
   });
 
   // 5. Server-Side Multi-Model Gemini AI Debate Analyzer (No fake heuristics; honest errors when unconfigured)

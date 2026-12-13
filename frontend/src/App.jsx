@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, LogOut, Menu, Plus, X } from 'lucide-react';
@@ -11,10 +11,15 @@ import { AiAnalyzerView, AlertsView, JournalView, OverviewView, SettingsView } f
 import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { Button } from '@/components/ui/button';
 import { getStoredToken, pulseApi, setStoredToken } from '@/lib/api';
+import { consumeGoogleOAuthCallback, disableGoogleAutoSelect } from '@/lib/googleAuth';
 import {
+  computeAlertsSyncPayloadIfNeeded,
   computeSyncPayloadIfNeeded,
+  recordAlertBackupDelete,
+  recordAlertBackupUpsert,
   recordBackupDelete,
   recordBackupUpsert,
+  saveAlertsBackup,
   saveJournalBackup,
 } from '@/lib/journalBackup';
 import { cn } from '@/lib/utils';
@@ -79,10 +84,43 @@ function PulseAppShell() {
   const [analyzerSeedTrade, setAnalyzerSeedTrade] = useState(null);
   const [postAuthRedirect, setPostAuthRedirect] = useState('/workspace/overview');
   const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
+  const [completingOAuth, setCompletingOAuth] = useState(false);
+  const oauthHandledRef = useRef(false);
 
   const hasToken = Boolean(getStoredToken());
   const isIntroRoute = location.pathname === '/';
   const isWorkspaceRoute = location.pathname.startsWith('/workspace');
+
+  // Complete Google OAuth redirect callback if returning from accounts.google.com
+  useEffect(() => {
+    if (oauthHandledRef.current) return;
+    const hasCallbackParams =
+      window.location.search.includes('code=') ||
+      window.location.search.includes('error=') ||
+      window.location.hash.includes('id_token=') ||
+      window.location.hash.includes('error=');
+    if (!hasCallbackParams) return;
+
+    oauthHandledRef.current = true;
+    setCompletingOAuth(true);
+    consumeGoogleOAuthCallback()
+      .then((res) => {
+        if (!res?.session?.token || !res?.session?.user) return;
+        setStoredToken(res.session.token);
+        qc.setQueryData(['pulse-me'], { user: res.session.user });
+        qc.invalidateQueries({ queryKey: ['pulse-trades'] });
+        qc.invalidateQueries({ queryKey: ['pulse-alerts'] });
+        toast.success(`Signed in with Google as ${res.session.user.displayName || res.session.user.email}.`);
+        navigate(res.returnTo || '/workspace/overview', { replace: true });
+      })
+      .catch((err) => {
+        toast.error(err?.message || 'Google Sign-In could not be completed.');
+        setAuthModalState({ open: true, mode: 'signin' });
+      })
+      .finally(() => {
+        setCompletingOAuth(false);
+      });
+  }, [navigate, qc]);
 
   // Session query
   const { data: meData, isError: meError } = useQuery({
@@ -148,6 +186,28 @@ function PulseAppShell() {
     };
   }, [isAuthenticated, user?.email, tradesData?.trades, qc]);
 
+  // Reconcile server alerts with browser localStorage backup across serverless containers
+  useEffect(() => {
+    if (!isAuthenticated || !user?.email || !alertsData?.alerts) return;
+    let cancelled = false;
+    const syncPayload = computeAlertsSyncPayloadIfNeeded(user.email, alertsData.alerts);
+    if (!syncPayload) return;
+
+    pulseApi
+      .syncAlerts(syncPayload)
+      .then((res) => {
+        if (cancelled || !Array.isArray(res?.alerts)) return;
+        saveAlertsBackup(user.email, res.alerts, []);
+        qc.setQueryData(['pulse-alerts'], { alerts: res.alerts });
+      })
+      .catch(() => {
+        // Keep current view cleanly if offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, user?.email, alertsData?.alerts, qc]);
+
   const createTradeMut = useMutation({
     mutationFn: (payload) => pulseApi.createTrade(payload),
     onSuccess: (res) => {
@@ -182,17 +242,32 @@ function PulseAppShell() {
 
   const createAlertMut = useMutation({
     mutationFn: (payload) => pulseApi.createAlert(payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pulse-alerts'] }),
+    onSuccess: (res) => {
+      if (user?.email && res?.alert) {
+        recordAlertBackupUpsert(user.email, res.alert);
+      }
+      qc.invalidateQueries({ queryKey: ['pulse-alerts'] });
+    },
   });
 
   const toggleAlertMut = useMutation({
     mutationFn: ({ id, active }) => pulseApi.updateAlert(id, { active }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pulse-alerts'] }),
+    onSuccess: (res) => {
+      if (user?.email && res?.alert) {
+        recordAlertBackupUpsert(user.email, res.alert);
+      }
+      qc.invalidateQueries({ queryKey: ['pulse-alerts'] });
+    },
   });
 
   const deleteAlertMut = useMutation({
     mutationFn: (id) => pulseApi.deleteAlert(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pulse-alerts'] }),
+    onSuccess: (_, id) => {
+      if (user?.email && id) {
+        recordAlertBackupDelete(user.email, id);
+      }
+      qc.invalidateQueries({ queryKey: ['pulse-alerts'] });
+    },
   });
 
   const updatePrefsMut = useMutation({
@@ -220,7 +295,7 @@ function PulseAppShell() {
       } else {
         setPostAuthRedirect('/workspace/analyzer');
         setAuthModalState({ open: true, mode: 'signin' });
-        toast.info('Sign in or continue as Demo Trader to open the AI Analyzer.');
+        toast.info('Sign in with Google to open the AI Analyzer.');
       }
     }, delay);
   };
@@ -231,6 +306,7 @@ function PulseAppShell() {
     } catch {
       // Ignore network errors during logout
     }
+    disableGoogleAutoSelect();
     setStoredToken('');
     qc.removeQueries({ queryKey: ['pulse-me'] });
     qc.removeQueries({ queryKey: ['pulse-trades'] });
@@ -296,19 +372,13 @@ function PulseAppShell() {
     return res;
   };
 
-  const handleQuickDemo = async () => {
+  const handleQuickDemo = () => {
     if (isAuthenticated) {
       navigate('/workspace/overview');
       return;
     }
-    try {
-      const res = await pulseApi.demoLogin();
-      setStoredToken(res.token);
-      toast.success('Demo Trader workspace ready.');
-      await handleAuthenticated(res.user);
-    } catch (err) {
-      toast.error(err.message || 'Could not start demo session.');
-    }
+    setPostAuthRedirect('/workspace/overview');
+    setAuthModalState({ open: true, mode: 'signin' });
   };
 
   const navItems = isWorkspaceRoute ? WORKSPACE_LINKS : isIntroRoute ? INTRO_LINKS : SHOWCASE_LINKS;
@@ -573,9 +643,15 @@ function PulseAppShell() {
                       Sign in to <span className="brand-wordmark">pulse intraday</span>
                     </h1>
                     <p className="text-xs text-[#6e6e73] mb-5">
-                      Use one-click Demo Trader access or verify with a 6-digit email OTP.
+                      {completingOAuth
+                        ? 'Completing Google Sign-In…'
+                        : 'Sign in with Google or your email to access your trading desk.'}
                     </p>
-                    <AuthCardContent initialMode="signin" onAuthenticated={handleAuthenticated} />
+                    <AuthCardContent
+                      initialMode="signin"
+                      redirectPath={location.pathname}
+                      onAuthenticated={handleAuthenticated}
+                    />
                   </div>
                 </div>
               ) : (
@@ -675,6 +751,7 @@ function PulseAppShell() {
         open={authModalState.open}
         initialMode={authModalState.mode}
         redirectLabel={postAuthRedirect === '/workspace/analyzer' ? 'AI Analyzer' : null}
+        redirectPath={postAuthRedirect}
         onClose={() => setAuthModalState((s) => ({ ...s, open: false }))}
         onAuthenticated={handleAuthenticated}
       />

@@ -3,6 +3,21 @@ import { createId, getDb, sha256 } from './database.js';
 
 let initialized = false;
 
+export const DEFAULT_USER_PREFERENCES = {
+  compactRows: false,
+  autoRefreshQuotes: true,
+  staleAlertGuard: true,
+  defaultRiskPct: 1.0,
+  theme: 'light-editorial',
+};
+
+function ensureColumn(db, table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  }
+}
+
 export function ensurePulseSchema(customDb = null) {
   const db = customDb || getDb();
   if (!customDb && initialized) return db;
@@ -58,15 +73,61 @@ export function ensurePulseSchema(customDb = null) {
       preferences_json TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS registered_accounts (
+      email TEXT PRIMARY KEY,
+      google_sub TEXT,
+      display_name TEXT NOT NULL,
+      avatar_url TEXT,
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      auth_provider TEXT NOT NULL DEFAULT 'google',
+      password_hash TEXT,
+      preferences_json TEXT NOT NULL DEFAULT '{}',
+      login_count INTEGER NOT NULL DEFAULT 1,
+      last_login_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS oauth_states (
+      state_hash TEXT PRIMARY KEY,
+      nonce_hash TEXT,
+      code_challenge TEXT,
+      redirect_uri TEXT NOT NULL,
+      flow_mode TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS revoked_sessions (
+      token_hash TEXT PRIMARY KEY,
+      revoked_at TEXT NOT NULL
+    );
   `);
 
-  const tradeCols = db.prepare('PRAGMA table_info(journal_trades)').all().map((c) => c.name);
-  if (!tradeCols.includes('updated_at')) {
-    db.exec('ALTER TABLE journal_trades ADD COLUMN updated_at TEXT;');
-  }
+  ensureColumn(db, 'journal_trades', 'updated_at', 'TEXT');
+  ensureColumn(db, 'user_sessions', 'google_sub', 'TEXT');
+  ensureColumn(db, 'user_sessions', 'avatar_url', 'TEXT');
+  ensureColumn(db, 'user_sessions', 'email_verified', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'user_sessions', 'updated_at', 'TEXT');
+
+  ensureColumn(db, 'registered_accounts', 'google_sub', 'TEXT');
+  ensureColumn(db, 'registered_accounts', 'display_name', "TEXT NOT NULL DEFAULT 'Trader'");
+  ensureColumn(db, 'registered_accounts', 'avatar_url', 'TEXT');
+  ensureColumn(db, 'registered_accounts', 'email_verified', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'registered_accounts', 'auth_provider', "TEXT NOT NULL DEFAULT 'google'");
+  ensureColumn(db, 'registered_accounts', 'password_hash', 'TEXT');
+  ensureColumn(db, 'registered_accounts', 'preferences_json', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn(db, 'registered_accounts', 'login_count', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'registered_accounts', 'last_login_at', 'TEXT');
+  ensureColumn(db, 'registered_accounts', 'created_at', 'TEXT');
+  ensureColumn(db, 'registered_accounts', 'updated_at', 'TEXT');
+
   db.exec('UPDATE journal_trades SET updated_at = created_at WHERE updated_at IS NULL;');
   db.exec('CREATE INDEX IF NOT EXISTS idx_journal_user_created ON journal_trades(user_email, created_at DESC);');
   db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_user_created ON price_alerts(user_email, created_at DESC);');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_accounts_sub ON registered_accounts(google_sub);');
 
   const countRow = db.prepare('SELECT COUNT(*) AS count FROM journal_trades').get();
   if (countRow.count === 0) {
@@ -202,22 +263,29 @@ export function ensurePulseSchema(customDb = null) {
     insertAlert.run(createId('alr'), 'demo@pulseintraday.in', 'HDFCBANK', 'ABOVE', 1755, 'Scale-out target 1 alert', 1, now);
   }
 
-  initialized = true;
+  if (!customDb) {
+    initialized = true;
+  }
   return db;
 }
 
-function getSessionSecret() {
-  return process.env.SESSION_SECRET || process.env.GEMINI_API_KEY || 'pulse_intraday_default_hmac_key_v1';
+export function getSessionSecret() {
+  return (
+    process.env.SESSION_SECRET ||
+    process.env.GOOGLE_CLIENT_SECRET ||
+    process.env.GEMINI_API_KEY ||
+    'pulse_intraday_default_hmac_key_v1'
+  );
 }
 
-function signSessionPayload(payload) {
+export function signHmacToken(payload, prefix = 'pulse_v1') {
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', getSessionSecret()).update(encoded).digest('base64url');
-  return `pulse_v1.${encoded}.${sig}`;
+  return `${prefix}.${encoded}.${sig}`;
 }
 
-function verifySignedSessionToken(token) {
-  if (!token || typeof token !== 'string' || !token.startsWith('pulse_v1.')) return null;
+export function verifyHmacToken(token, prefix = 'pulse_v1') {
+  if (!token || typeof token !== 'string' || !token.startsWith(`${prefix}.`)) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [, encoded, sig] = parts;
@@ -226,80 +294,303 @@ function verifySignedSessionToken(token) {
     const a = Buffer.from(sig, 'utf8');
     const b = Buffer.from(expected, 'utf8');
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-    if (!payload?.email) return null;
-    return payload;
+    return JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
   } catch {
     return null;
   }
 }
 
-export function createSession(db, { email, displayName, authMode }) {
-  const defaultPrefs = {
-    compactRows: false,
-    autoRefreshQuotes: true,
-    staleAlertGuard: true,
-    defaultRiskPct: 1.0,
-    theme: 'light-editorial',
-  };
+function parseJsonSafe(raw, fallback = {}) {
+  try {
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyPassword(password, storedHash) {
+  if (!storedHash || !String(storedHash).startsWith('scrypt$')) return false;
+  const [, salt, hexDigest] = String(storedHash).split('$');
+  if (!salt || !hexDigest) return false;
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  const expected = Buffer.from(hexDigest, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+export function getAccountByEmail(db, email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return null;
+  return db.prepare('SELECT * FROM registered_accounts WHERE email = ?').get(cleanEmail) || null;
+}
+
+export function upsertAccount(
+  db,
+  {
+    email,
+    displayName,
+    avatarUrl = null,
+    googleSub = null,
+    emailVerified = false,
+    authProvider = 'google',
+    passwordHash = null,
+  }
+) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) throw new Error('Valid email address is required.');
+
   const now = new Date().toISOString();
-  const token = signSessionPayload({
+  const existing = getAccountByEmail(db, cleanEmail);
+  const cleanName =
+    String(displayName || '').trim() ||
+    existing?.display_name ||
+    cleanEmail.split('@')[0].replace(/[._-]+/g, ' ');
+
+  if (!existing) {
+    const prefs = { ...DEFAULT_USER_PREFERENCES };
+    db.prepare(`
+      INSERT INTO registered_accounts (
+        email, google_sub, display_name, avatar_url, email_verified,
+        auth_provider, password_hash, preferences_json, login_count,
+        last_login_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+    `).run(
+      cleanEmail,
+      googleSub || null,
+      cleanName,
+      avatarUrl || null,
+      emailVerified ? 1 : 0,
+      authProvider,
+      passwordHash || null,
+      JSON.stringify(prefs),
+      now,
+      now,
+      now
+    );
+  } else {
+    db.prepare(`
+      UPDATE registered_accounts
+      SET google_sub = COALESCE(?, google_sub),
+          display_name = ?,
+          avatar_url = COALESCE(?, avatar_url),
+          email_verified = CASE WHEN ? = 1 THEN 1 ELSE email_verified END,
+          auth_provider = CASE WHEN auth_provider = 'google' OR ? = 'google' THEN ? ELSE auth_provider END,
+          password_hash = COALESCE(?, password_hash),
+          login_count = COALESCE(login_count, 0) + 1,
+          last_login_at = ?,
+          updated_at = ?
+      WHERE email = ?
+    `).run(
+      googleSub || null,
+      cleanName,
+      avatarUrl || null,
+      emailVerified ? 1 : 0,
+      authProvider,
+      authProvider,
+      passwordHash || null,
+      now,
+      now,
+      cleanEmail
+    );
+  }
+
+  const row = getAccountByEmail(db, cleanEmail);
+  return {
+    email: row.email,
+    displayName: row.display_name,
+    avatarUrl: row.avatar_url || null,
+    googleSub: row.google_sub || null,
+    emailVerified: Boolean(row.email_verified),
+    authProvider: row.auth_provider,
+    loginCount: row.login_count || 1,
+    lastLoginAt: row.last_login_at,
+    createdAt: row.created_at,
+    preferences: { ...DEFAULT_USER_PREFERENCES, ...parseJsonSafe(row.preferences_json, {}) },
+  };
+}
+
+export function updateAccountPreferences(db, email, nextPrefs) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const merged = { ...DEFAULT_USER_PREFERENCES, ...(nextPrefs || {}) };
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE registered_accounts
+    SET preferences_json = ?, updated_at = ?
+    WHERE email = ?
+  `).run(JSON.stringify(merged), now, cleanEmail);
+  return merged;
+}
+
+export function createSession(
+  db,
+  {
     email,
     displayName,
     authMode,
-    iat: Date.now(),
-    jti: crypto.randomBytes(8).toString('hex'),
-  });
+    avatarUrl = null,
+    googleSub = null,
+    emailVerified = false,
+  }
+) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const account = getAccountByEmail(db, cleanEmail);
+  const existingPrefs = account
+    ? { ...DEFAULT_USER_PREFERENCES, ...parseJsonSafe(account.preferences_json, {}) }
+    : { ...DEFAULT_USER_PREFERENCES };
+
+  const cleanName = String(displayName || account?.display_name || 'Trader').trim();
+  const resolvedAvatar = avatarUrl || account?.avatar_url || null;
+  const resolvedSub = googleSub || account?.google_sub || null;
+  const resolvedVerified = Boolean(emailVerified || account?.email_verified);
+  const now = new Date().toISOString();
+
+  const token = signHmacToken(
+    {
+      email: cleanEmail,
+      displayName: cleanName,
+      authMode,
+      avatarUrl: resolvedAvatar,
+      googleSub: resolvedSub,
+      emailVerified: resolvedVerified,
+      iat: Date.now(),
+      jti: crypto.randomBytes(10).toString('hex'),
+    },
+    'pulse_v1'
+  );
+
   db.prepare(`
-    INSERT OR REPLACE INTO user_sessions (token, email, display_name, auth_mode, preferences_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(token, email, displayName, authMode, JSON.stringify(defaultPrefs), now);
+    INSERT OR REPLACE INTO user_sessions (
+      token, email, display_name, auth_mode, preferences_json,
+      google_sub, avatar_url, email_verified, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    token,
+    cleanEmail,
+    cleanName,
+    authMode,
+    JSON.stringify(existingPrefs),
+    resolvedSub,
+    resolvedAvatar,
+    resolvedVerified ? 1 : 0,
+    now,
+    now
+  );
+
   return {
     token,
     user: {
-      email,
-      displayName,
+      email: cleanEmail,
+      displayName: cleanName,
       authMode,
-      preferences: defaultPrefs,
+      avatarUrl: resolvedAvatar,
+      googleSub: resolvedSub,
+      emailVerified: resolvedVerified,
+      preferences: existingPrefs,
     },
   };
 }
 
 export function getSessionByToken(db, token) {
-  if (!token) return null;
+  if (!token || typeof token !== 'string') return null;
+
+  const tokenHash = sha256(token);
+  const revoked = db.prepare('SELECT token_hash FROM revoked_sessions WHERE token_hash = ?').get(tokenHash);
+  if (revoked) return null;
+
   const row = db.prepare('SELECT * FROM user_sessions WHERE token = ?').get(token);
   if (row) {
+    const account = getAccountByEmail(db, row.email);
+    const prefs = {
+      ...DEFAULT_USER_PREFERENCES,
+      ...parseJsonSafe(account?.preferences_json, {}),
+      ...parseJsonSafe(row.preferences_json, {}),
+    };
     return {
       token: row.token,
       email: row.email,
       displayName: row.display_name,
       authMode: row.auth_mode,
-      preferences: JSON.parse(row.preferences_json || '{}'),
+      avatarUrl: row.avatar_url || account?.avatar_url || null,
+      googleSub: row.google_sub || account?.google_sub || null,
+      emailVerified: Boolean(row.email_verified || account?.email_verified),
+      preferences: prefs,
     };
   }
-  const verified = verifySignedSessionToken(token);
-  if (!verified) return null;
+
+  const verified = verifyHmacToken(token, 'pulse_v1');
+  if (!verified?.email) return null;
+
+  const account = getAccountByEmail(db, verified.email);
+  const prefs = account
+    ? { ...DEFAULT_USER_PREFERENCES, ...parseJsonSafe(account.preferences_json, {}) }
+    : { ...DEFAULT_USER_PREFERENCES };
+  const now = new Date().toISOString();
 
   // Re-hydrate across ephemeral serverless containers
-  const defaultPrefs = {
-    compactRows: false,
-    autoRefreshQuotes: true,
-    staleAlertGuard: true,
-    defaultRiskPct: 1.0,
-    theme: 'light-editorial',
-  };
   db.prepare(`
-    INSERT OR IGNORE INTO user_sessions (token, email, display_name, auth_mode, preferences_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(token, verified.email, verified.displayName || 'Trader', verified.authMode || 'demo', JSON.stringify(defaultPrefs), new Date().toISOString());
+    INSERT OR IGNORE INTO user_sessions (
+      token, email, display_name, auth_mode, preferences_json,
+      google_sub, avatar_url, email_verified, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    token,
+    verified.email,
+    verified.displayName || 'Trader',
+    verified.authMode || 'google',
+    JSON.stringify(prefs),
+    verified.googleSub || null,
+    verified.avatarUrl || null,
+    verified.emailVerified ? 1 : 0,
+    now,
+    now
+  );
+
+  if (!account && (verified.authMode === 'google' || verified.googleSub)) {
+    db.prepare(`
+      INSERT OR IGNORE INTO registered_accounts (
+        email, google_sub, display_name, avatar_url, email_verified,
+        auth_provider, preferences_json, login_count, last_login_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+    `).run(
+      verified.email,
+      verified.googleSub || null,
+      verified.displayName || 'Trader',
+      verified.avatarUrl || null,
+      verified.emailVerified ? 1 : 0,
+      verified.authMode || 'google',
+      JSON.stringify(prefs),
+      now,
+      now,
+      now
+    );
+  }
 
   return {
     token,
     email: verified.email,
     displayName: verified.displayName || 'Trader',
-    authMode: verified.authMode || 'demo',
-    preferences: defaultPrefs,
+    authMode: verified.authMode || 'google',
+    avatarUrl: verified.avatarUrl || account?.avatar_url || null,
+    googleSub: verified.googleSub || account?.google_sub || null,
+    emailVerified: Boolean(verified.emailVerified || account?.email_verified),
+    preferences: prefs,
   };
+}
+
+export function revokeSessionToken(db, token) {
+  if (!token) return;
+  const now = new Date().toISOString();
+  db.prepare('DELETE FROM user_sessions WHERE token = ?').run(token);
+  db.prepare('INSERT OR REPLACE INTO revoked_sessions (token_hash, revoked_at) VALUES (?, ?)').run(
+    sha256(token),
+    now
+  );
 }
 
 export function hashOtp(email, code) {
