@@ -28,6 +28,11 @@ import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import ResearchDeskHub from '@/components/ResearchDeskHub';
 import { ActionAndScenariosInfographic, EpistemicBadge } from '@/components/ResearchInfographics';
 import StockCompareView from '@/components/StockCompareView';
+import {
+  BehavioralCopilotSection,
+  DevilsAdvocateChallenge,
+  TipRealityChecker,
+} from '@/components/AntiLossCopilot';
 import { pulseApi, getStoredToken } from '@/lib/api';
 import { validateTradeFields } from '@/lib/journalBackup';
 import { validateQuoteIntegrity } from '@/lib/marketRange';
@@ -381,12 +386,14 @@ export function OverviewView({
   trades,
   alerts,
   compactRows,
+  diagnostics,
   onSelectTrade,
   onDeleteTrade,
   onCreateBatch,
   onOpenLogModal,
   onOpenImportModal,
   onNavigate,
+  onNavigateAnalyzer,
 }) {
   const [seedingSample, setSeedingSample] = useState(false);
   const [guideDismissed, setGuideDismissed] = useState(false);
@@ -599,6 +606,14 @@ export function OverviewView({
             </button>
           </div>
         </section>
+
+        {/* 3.5 Anti-Loss Co-Pilot: Discipline Score, Capital Protected, Tilt Autopsy, 8:45 AM Chai Brief */}
+        <BehavioralCopilotSection
+          diagnostics={diagnostics}
+          onNavigateAnalyzer={(targetMode) =>
+            onNavigateAnalyzer ? onNavigateAnalyzer(targetMode) : onNavigate('analyzer')
+          }
+        />
 
         {/* 4. Slim Dismissible-Style "How to use" Stepper */}
         {!guideDismissed ? (
@@ -2391,6 +2406,21 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [checkingLive, setCheckingLive] = useState(false);
+  const [liveAudit, setLiveAudit] = useState(null);
+
+  const handleCheckLive = async () => {
+    setCheckingLive(true);
+    try {
+      const res = await pulseApi.checkLiveAlerts();
+      setLiveAudit(res);
+      toast.success('Evaluated live NSE prices & thesis drift across your active watchers.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setCheckingLive(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -2426,16 +2456,71 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
     }
   };
 
+  const liveMap = useMemo(() => {
+    const m = new Map();
+    if (Array.isArray(liveAudit?.alerts)) {
+      liveAudit.alerts.forEach((a) => m.set(a.id, a));
+    }
+    return m;
+  }, [liveAudit]);
+
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-xs font-medium text-[#6e6e73]">
-          Threshold Watchlist · Get notified when an NSE stock reaches your planned entry or stop price
-        </p>
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
-          NSE Price Alerts
-        </h1>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-medium text-[#6e6e73]">
+            Threshold &amp; Thesis Drift Watchlist · Track NSE trigger levels and sudden red-flag news
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
+            NSE Price &amp; Thesis Alerts
+          </h1>
+        </div>
+        <Button type="button" variant="outline" size="sm" disabled={checkingLive} onClick={handleCheckLive}>
+          <ShieldCheck className="w-4 h-4 text-[#0071e3]" />
+          {checkingLive ? 'Scanning NSE quotes & news…' : 'Check Live Prices & Thesis Drift'}
+        </Button>
       </div>
+
+      {Array.isArray(liveAudit?.openTradeDrift) && liveAudit.openTradeDrift.length > 0 && (
+        <div className="rounded-2xl bg-white border border-black/[0.07] p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[#1d1d1f]">Open Position Thesis Drift Scanner</h2>
+            <span className="text-[11px] text-[#6e6e73] tabular-nums">
+              Scanned {liveAudit.checkedAt ? formatSavedDateTime(liveAudit.checkedAt) : 'now'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {liveAudit.openTradeDrift.map((tr) => (
+              <div key={tr.tradeId} className="rounded-xl bg-[#F9FAFB] border border-[#EEF0F3] p-3.5 text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#111827]">
+                    {tr.symbol} ({tr.side}) · LTP {tr.livePrice ? formatIndex(tr.livePrice) : '—'}
+                  </span>
+                  <span
+                    className={cn(
+                      'font-semibold',
+                      tr.thesisStatus === 'STOP BREACHED'
+                        ? 'text-[#dc2626]'
+                        : tr.thesisStatus === 'WEAKENED BY NEWS'
+                          ? 'text-[#b45309]'
+                          : 'text-[#16a34a]'
+                    )}
+                  >
+                    {tr.thesisStatus}
+                  </span>
+                </div>
+                {tr.riskHeadlines?.length > 0 ? (
+                  <p className="text-[#b45309]">Risk news: {tr.riskHeadlines[0].title}</p>
+                ) : (
+                  <p className="text-[#6B7280] tabular-nums">
+                    Stop level: {formatIndex(tr.stopLoss)} · No negative corporate catalyst detected
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <form
@@ -2508,6 +2593,8 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
           <div className="divide-y divide-black/[0.06]">
             {alerts.map((al) => {
               const active = Number(al.active) === 1;
+              const live = liveMap.get(al.id);
+              const isTriggered = Number(live?.triggered ?? al.triggered) === 1;
               return (
                 <div key={al.id} className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#f9fafb] transition-colors">
                   <div className="flex items-center gap-3 min-w-0">
@@ -2518,7 +2605,10 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
                         <span className="font-medium text-[#0071e3] tabular-nums">
                           {al.condition} {formatIndex(al.target_value)}
                         </span>
-                        {Number(al.triggered) === 1 && (
+                        {live?.livePrice && (
+                          <span className="text-[#374151] tabular-nums">· Live {formatIndex(live.livePrice)}</span>
+                        )}
+                        {isTriggered && (
                           <span className="text-[#16a34a] font-semibold">· TRIGGERED</span>
                         )}
                         {al.created_at && (
@@ -2528,6 +2618,11 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
                         )}
                       </div>
                       {al.note && <p className="text-xs text-[#6e6e73] mt-0.5 truncate">{al.note}</p>}
+                      {live?.riskHeadlines?.length > 0 && (
+                        <p className="text-[11px] text-[#b45309] mt-0.5 truncate">
+                          Risk headline: {live.riskHeadlines[0].title}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -2566,8 +2661,15 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
   );
 }
 
-export function AiAnalyzerView({ seedTrade }) {
-  const [mode, setMode] = useState(seedTrade ? 'trade_review' : 'multi_agent_desk');
+export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics, onDiagnosticsUpdated }) {
+  const [mode, setMode] = useState(
+    seedTrade ? 'trade_review' : initialMode || 'multi_agent_desk'
+  );
+  useEffect(() => {
+    if (initialMode && !seedTrade) {
+      setMode(initialMode);
+    }
+  }, [initialMode, seedTrade]);
   const [symbol, setSymbol] = useState(seedTrade?.symbol || 'RELIANCE');
   const [side, setSide] = useState(seedTrade?.side || 'LONG');
   const [setup, setSetup] = useState(seedTrade?.setup || 'VWAP Pullback');
@@ -2661,6 +2763,30 @@ export function AiAnalyzerView({ seedTrade }) {
           </button>
           <button
             type="button"
+            onClick={() => setMode('tip_check')}
+            className={cn(
+              'glass-btn h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+              mode === 'tip_check'
+                ? 'glass-pill-active bg-white/90 text-[#1d1d1f] border-white/95 font-semibold'
+                : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
+            )}
+          >
+            Tip BS Check
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('challenge')}
+            className={cn(
+              'glass-btn h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
+              mode === 'challenge'
+                ? 'glass-pill-active bg-white/90 text-[#1d1d1f] border-white/95 font-semibold'
+                : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
+            )}
+          >
+            Devil&apos;s Advocate
+          </button>
+          <button
+            type="button"
             onClick={() => setMode('equity_deep_dive')}
             className={cn(
               'glass-btn h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
@@ -2690,6 +2816,17 @@ export function AiAnalyzerView({ seedTrade }) {
         <ResearchDeskHub initialSymbol={symbol} />
       ) : mode === 'compare' ? (
         <StockCompareView />
+      ) : mode === 'tip_check' ? (
+        <TipRealityChecker
+          userEmail={userEmail}
+          recentChecks={diagnostics?.recentTipChecks || []}
+          onCheckComplete={() => onDiagnosticsUpdated?.()}
+        />
+      ) : mode === 'challenge' ? (
+        <DevilsAdvocateChallenge
+          userEmail={userEmail}
+          onDecisionRecorded={() => onDiagnosticsUpdated?.()}
+        />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form

@@ -104,6 +104,53 @@ export function ensurePulseSchema(customDb = null) {
       token_hash TEXT PRIMARY KEY,
       revoked_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS user_tip_checks (
+      id TEXT PRIMARY KEY,
+      user_email TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      input_text TEXT NOT NULL,
+      source_url TEXT,
+      verdict_label TEXT NOT NULL,
+      risk_score INTEGER NOT NULL DEFAULT 50,
+      summary_plain TEXT NOT NULL,
+      summary_pro TEXT NOT NULL DEFAULT '',
+      hindi_summary TEXT NOT NULL DEFAULT '',
+      matched_evidence_json TEXT NOT NULL DEFAULT '[]',
+      red_flags_json TEXT NOT NULL DEFAULT '[]',
+      next_safe_check TEXT NOT NULL DEFAULT '',
+      model_used TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS user_challenge_decisions (
+      id TEXT PRIMARY KEY,
+      user_email TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      side TEXT NOT NULL,
+      planned_capital REAL NOT NULL,
+      entry_price REAL,
+      stop_loss REAL,
+      user_thesis TEXT NOT NULL DEFAULT '',
+      bull_points_json TEXT NOT NULL DEFAULT '[]',
+      bear_counterpoints_json TEXT NOT NULL DEFAULT '[]',
+      decision TEXT NOT NULL DEFAULT 'PENDING',
+      saved_amount_inr REAL NOT NULL DEFAULT 0,
+      risk_warning_level TEXT NOT NULL DEFAULT 'MODERATE',
+      ai_verdict_json TEXT NOT NULL DEFAULT '{}',
+      model_used TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS symbol_research_cache (
+      cache_key TEXT PRIMARY KEY,
+      symbol TEXT NOT NULL,
+      evidence_hash TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
   `);
 
   ensureColumn(db, 'journal_trades', 'updated_at', 'TEXT');
@@ -128,6 +175,9 @@ export function ensurePulseSchema(customDb = null) {
   db.exec('CREATE INDEX IF NOT EXISTS idx_journal_user_created ON journal_trades(user_email, created_at DESC);');
   db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_user_created ON price_alerts(user_email, created_at DESC);');
   db.exec('CREATE INDEX IF NOT EXISTS idx_accounts_sub ON registered_accounts(google_sub);');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tip_checks_user_created ON user_tip_checks(user_email, created_at DESC);');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_challenges_user_created ON user_challenge_decisions(user_email, created_at DESC);');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_research_cache_symbol ON symbol_research_cache(symbol, expires_at);');
 
   const countRow = db.prepare('SELECT COUNT(*) AS count FROM journal_trades').get();
   if (countRow.count === 0) {
@@ -276,6 +326,10 @@ export function getSessionSecret() {
     process.env.GEMINI_API_KEY ||
     'pulse_intraday_default_hmac_key_v1'
   );
+}
+
+export function getOtpSecret() {
+  return process.env.OTP_SECRET || getSessionSecret();
 }
 
 export function signHmacToken(payload, prefix = 'pulse_v1') {

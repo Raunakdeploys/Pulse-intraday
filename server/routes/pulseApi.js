@@ -49,6 +49,17 @@ import {
 } from '../services/qualityGate.js';
 import { runPythonScript } from '../services/pythonBridge.js';
 import { runStockComparison } from '../services/stockCompare.js';
+import { parseBrokerTradebook } from '../services/brokerParser.js';
+import {
+  computeBehavioralDiagnostics,
+  formatCopilotError,
+  formatTipCheckRow,
+  generateMorningChaiBrief,
+  recordChallengeDecision,
+  runDevilsAdvocateChallenge,
+  runTipRealityCheck,
+  syncCopilotState,
+} from '../services/copilotService.js';
 
 async function resolveSymbolSafe(marketAdapter, db, rawInput) {
   if (typeof marketAdapter?.resolveSymbol === 'function') {
@@ -2209,6 +2220,240 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         error: err.message,
         code: err.code || undefined,
       });
+    }
+  });
+
+  // 7. Zero-Friction Multi-Broker CSV / Tradebook Auto-Parser (Zerodha, Dhan, Upstox, Groww, Angel One)
+  router.post('/trades/parse-broker', requireSession, (req, res) => {
+    try {
+      const { rawText = '', broker = 'auto' } = req.body || {};
+      const result = parseBrokerTradebook(rawText, { broker });
+      return res.json(result);
+    } catch (err) {
+      return res.status(400).json({ error: err.message || 'Could not parse broker tradebook CSV.' });
+    }
+  });
+
+  // 8. Anti-Loss Co-Pilot Endpoints (Real live Gemini + NSE evidence + Deterministic Diagnostics)
+  router.post('/copilot/tip-check', requireSession, async (req, res) => {
+    try {
+      const { rawText, symbol, sourceUrl } = req.body || {};
+      const result = await runTipRealityCheck({
+        db,
+        marketAdapter,
+        userEmail: req.session.email,
+        rawText,
+        explicitSymbol: symbol,
+        sourceUrl,
+        invokeModelFn: injectedInvokeModelFn,
+      });
+      return res.status(201).json(result);
+    } catch (err) {
+      const e = formatCopilotError(err);
+      return res.status(e.status).json({ error: e.message, code: e.code });
+    }
+  });
+
+  router.get('/copilot/tip-checks', requireSession, (req, res) => {
+    const rows = db
+      .prepare('SELECT * FROM user_tip_checks WHERE user_email = ? ORDER BY created_at DESC LIMIT 30')
+      .all(req.session.email)
+      .map(formatTipCheckRow);
+    return res.json({ tipChecks: rows });
+  });
+
+  router.post('/copilot/challenge', requireSession, async (req, res) => {
+    try {
+      const { symbol, side, plannedCapital, entryPrice, stopLoss, userThesis } = req.body || {};
+      const result = await runDevilsAdvocateChallenge({
+        db,
+        marketAdapter,
+        userEmail: req.session.email,
+        symbol,
+        side,
+        plannedCapital,
+        entryPrice,
+        stopLoss,
+        userThesis,
+        invokeModelFn: injectedInvokeModelFn,
+      });
+      return res.status(201).json(result);
+    } catch (err) {
+      const e = formatCopilotError(err);
+      return res.status(e.status).json({ error: e.message, code: e.code });
+    }
+  });
+
+  router.post('/copilot/challenge/:id/decision', requireSession, (req, res) => {
+    try {
+      const { decision } = req.body || {};
+      const updated = recordChallengeDecision({
+        db,
+        userEmail: req.session.email,
+        challengeId: req.params.id,
+        decision,
+      });
+      const trades = db
+        .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
+        .all(req.session.email);
+      const diagnostics = computeBehavioralDiagnostics({
+        db,
+        userEmail: req.session.email,
+        trades,
+      });
+      return res.json({ challenge: updated, diagnostics });
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.message });
+    }
+  });
+
+  router.get('/copilot/diagnostics', requireSession, (req, res) => {
+    const capital = Number(req.query.capital) || 500000;
+    const trades = db
+      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
+      .all(req.session.email);
+    const diagnostics = computeBehavioralDiagnostics({
+      db,
+      userEmail: req.session.email,
+      trades,
+      accountCapital: capital,
+    });
+    return res.json(diagnostics);
+  });
+
+  router.post('/copilot/brief', requireSession, async (req, res) => {
+    try {
+      const { lang = 'en' } = req.body || {};
+      const trades = db
+        .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
+        .all(req.session.email);
+      const alerts = db
+        .prepare('SELECT * FROM price_alerts WHERE user_email = ? ORDER BY created_at DESC')
+        .all(req.session.email);
+      const brief = await generateMorningChaiBrief({
+        db,
+        marketAdapter,
+        userEmail: req.session.email,
+        trades,
+        alerts,
+        lang: lang === 'hi' ? 'hi' : 'en',
+        invokeModelFn: injectedInvokeModelFn,
+      });
+      return res.json(brief);
+    } catch (err) {
+      const e = formatCopilotError(err);
+      return res.status(e.status).json({ error: e.message, code: e.code });
+    }
+  });
+
+  router.post('/copilot/sync-state', requireSession, (req, res) => {
+    const { tipChecks = [], challenges = [] } = req.body || {};
+    syncCopilotState({ db, userEmail: req.session.email, tipChecks, challenges });
+    const trades = db
+      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
+      .all(req.session.email);
+    return res.json(
+      computeBehavioralDiagnostics({
+        db,
+        userEmail: req.session.email,
+        trades,
+      })
+    );
+  });
+
+  // 9. Live Thesis-Drift & Price Alert Checker
+  router.post('/alerts/check-live', requireSession, async (req, res) => {
+    try {
+      const alerts = db
+        .prepare('SELECT * FROM price_alerts WHERE user_email = ? AND active = 1 ORDER BY created_at DESC LIMIT 20')
+        .all(req.session.email);
+      const trades = db
+        .prepare("SELECT * FROM journal_trades WHERE user_email = ? AND status = 'OPEN' ORDER BY created_at DESC LIMIT 10")
+        .all(req.session.email);
+
+      const symbols = Array.from(
+        new Set([...alerts.map((a) => a.symbol), ...trades.map((t) => t.symbol)].filter(Boolean))
+      ).slice(0, 8);
+
+      const quoteMap = new Map();
+      const riskHeadlinesMap = new Map();
+
+      await Promise.all(
+        symbols.map(async (sym) => {
+          const q = await (
+            sym === 'NIFTY 50' || sym === 'NIFTY50'
+              ? marketAdapter.getBenchmarkQuote()
+              : marketAdapter.getQuote(sym, { allowFixture: false })
+          ).catch(() => ({ normalized: null }));
+          if (q?.normalized) quoteMap.set(sym, q.normalized);
+
+          if (sym !== 'NIFTY 50') {
+            const ev = await gatherSymbolEvidence(db, { symbol: sym, marketAdapter }).catch(() => ({ items: [] }));
+            const negItems = (ev.items || []).filter(
+              (item) =>
+                item.trust_status !== 'quarantined_injection' &&
+                /(miss|downgrade|loss|lawsuit|sebi|penalty|investigation|default|resign|pledge|decline|weak|cut)/i.test(
+                  `${item.title || ''} ${item.excerpt || ''}`
+                )
+            );
+            if (negItems.length > 0) {
+              riskHeadlinesMap.set(
+                sym,
+                negItems.slice(0, 2).map((n) => ({ publisher: n.publisher, title: n.title, publishedAt: n.published_at }))
+              );
+            }
+          }
+        })
+      );
+
+      const alertUpdates = alerts.map((al) => {
+        const q = quoteMap.get(al.symbol);
+        const ltp = q?.lastPrice ?? null;
+        let hit = Boolean(al.triggered);
+        if (ltp !== null) {
+          if (al.condition === 'ABOVE' && ltp >= Number(al.target_value)) hit = true;
+          if (al.condition === 'BELOW' && ltp <= Number(al.target_value)) hit = true;
+          if (hit && !al.triggered) {
+            db.prepare('UPDATE price_alerts SET triggered = 1 WHERE id = ? AND user_email = ?').run(al.id, req.session.email);
+          }
+        }
+        return {
+          ...al,
+          triggered: hit ? 1 : 0,
+          livePrice: ltp,
+          changePct: q?.changePct ?? null,
+          riskHeadlines: riskHeadlinesMap.get(al.symbol) || [],
+        };
+      });
+
+      const openTradeDrift = trades.map((t) => {
+        const q = quoteMap.get(t.symbol);
+        const ltp = q?.lastPrice ?? null;
+        const stopBreached =
+          ltp !== null &&
+          Number(t.stop_loss) > 0 &&
+          (t.side === 'SHORT' ? ltp >= Number(t.stop_loss) : ltp <= Number(t.stop_loss));
+        const riskHeadlines = riskHeadlinesMap.get(t.symbol) || [];
+        return {
+          tradeId: t.id,
+          symbol: t.symbol,
+          side: t.side,
+          entryPrice: t.entry_price,
+          stopLoss: t.stop_loss,
+          livePrice: ltp,
+          stopBreached,
+          riskHeadlines,
+          thesisStatus: stopBreached ? 'STOP BREACHED' : riskHeadlines.length > 0 ? 'WEAKENED BY NEWS' : 'INTACT',
+        };
+      });
+
+      return res.json({
+        checkedAt: new Date().toISOString(),
+        alerts: alertUpdates,
+        openTradeDrift,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'Could not evaluate live alert thresholds.' });
     }
   });
 
