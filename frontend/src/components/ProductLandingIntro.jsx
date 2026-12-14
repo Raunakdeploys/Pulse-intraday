@@ -445,20 +445,20 @@ export default function ProductLandingIntro({
     switch (pageIdx) {
       case 0:
         return (
-          <div className="flex flex-col justify-between gap-5 sm:gap-7">
+          <div className="flex flex-col justify-between gap-3.5 sm:gap-5">
             <div>
               <p className="text-xs sm:text-sm font-semibold text-[#3B536D] tracking-tight">
                 <span className="brand-wordmark text-[13px] sm:text-[14px]">pulse intraday</span> · Clear Beginner Guide
               </p>
-              <h1 className="font-brand mt-2.5 text-balance text-[clamp(1.75rem,4.2vw,3.35rem)] font-bold tracking-[-0.02em] leading-[1.08] text-[#1E2022]">
+              <h1 className="font-brand mt-1.5 sm:mt-2 text-balance text-[clamp(1.5rem,3.1vw,2.75rem)] font-bold tracking-[-0.02em] leading-[1.08] text-[#1E2022]">
                 Learn Indian stocks step by step, in plain English.
               </h1>
-              <p className="mt-3.5 max-w-2xl text-sm sm:text-base lg:text-[17px] leading-[1.62] text-[#4B5158]">
+              <p className="mt-2 sm:mt-2.5 max-w-2xl text-xs sm:text-[15.5px] leading-[1.52] text-[#4B5158]">
                 No intimidating price charts on arrival. Scroll down to flip horizontally through all six tools inside <span className="brand-wordmark text-[#1E2022]">pulse intraday</span>—and see how each one helps beginners trade calmly.
               </p>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
               {INTRO_PAGES.slice(1, 7).map((item, idx) => {
                 const FeatureIcon = PAGE_ICONS[idx + 1];
                 return (
@@ -466,7 +466,7 @@ export default function ProductLandingIntro({
                     key={item.id}
                     type="button"
                     onClick={() => jumpToPage(idx + 1)}
-                    className="matte-paper-inset group text-left rounded-xl border border-[#E2DFD7] hover:border-[#C9C4B8] px-3.5 py-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40"
+                    className="matte-paper-inset group text-left rounded-xl border border-[#E2DFD7] hover:border-[#C9C4B8] px-3 py-2 sm:px-3.5 sm:py-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-[#3B536D] tabular-nums">
@@ -474,7 +474,7 @@ export default function ProductLandingIntro({
                       </span>
                       <FeatureIcon className="w-3.5 h-3.5 text-[#5E646C] group-hover:text-[#1E2022] transition-colors" />
                     </div>
-                    <p className="mt-1.5 text-xs sm:text-sm font-semibold text-[#1E2022]">
+                    <p className="mt-1 text-xs sm:text-sm font-semibold text-[#1E2022]">
                       {item.shortLabel.replace(/^\d+\s/, '')}
                     </p>
                   </button>
@@ -482,11 +482,11 @@ export default function ProductLandingIntro({
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={() => jumpToPage(1)}
-                className="h-11 px-6 rounded-full inline-flex items-center justify-center gap-2 text-sm font-semibold bg-[#1E2022] text-white border border-[#1E2022] hover:bg-[#31353A] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#3B536D]/35"
+                className="h-10 sm:h-11 px-5 sm:px-6 rounded-full inline-flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold bg-[#1E2022] text-white border border-[#1E2022] hover:bg-[#31353A] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#3B536D]/35"
               >
                 Start 6-feature tour
                 <ArrowRight className="w-4 h-4" />
@@ -494,7 +494,7 @@ export default function ProductLandingIntro({
               <button
                 type="button"
                 onClick={triggerHomeEntry}
-                className="h-11 px-5 rounded-full inline-flex items-center justify-center gap-2 text-sm font-semibold text-[#1E2022] bg-[#F6F5F1] border border-[#D8D4CA] hover:bg-[#ECEAE4] hover:border-[#C5C0B4] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#3B536D]/30"
+                className="h-10 sm:h-11 px-4 sm:px-5 rounded-full inline-flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold text-[#1E2022] bg-[#F6F5F1] border border-[#D8D4CA] hover:bg-[#ECEAE4] hover:border-[#C5C0B4] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#3B536D]/30"
               >
                 Skip to live workspace
               </button>
@@ -504,39 +504,39 @@ export default function ProductLandingIntro({
 
       case 1:
         return (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 lg:gap-8 items-center">
             <div className="lg:col-span-7">
               <p className="text-xs sm:text-sm font-semibold text-[#3B536D] tabular-nums">
                 01 / 06 · Trade Journal
               </p>
-              <h2 className="font-brand mt-2 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
+              <h2 className="font-brand mt-1.5 text-balance text-[clamp(1.35rem,2.75vw,2.35rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
                 Log paper or real NSE trades in seconds.
               </h2>
-              <p className="mt-3 text-sm sm:text-base leading-[1.65] text-[#4B5158]">
+              <p className="mt-2 sm:mt-2.5 text-xs sm:text-[15px] leading-[1.58] text-[#4B5158]">
                 Stop scattering notes across spreadsheets and screenshots. Record why you entered, your target, and your safety exit—Pulse calculates P&amp;L and win rate automatically.
               </p>
-              <ul className="mt-5 space-y-2.5 text-xs sm:text-sm text-[#2E3236]">
-                <li className="flex items-center gap-2.5">
+              <ul className="mt-3 sm:mt-4 space-y-1.5 sm:space-y-2 text-xs sm:text-[13.5px] text-[#2E3236]">
+                <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-[#345E4C] shrink-0" />
                   Automatic profit, loss, and win-rate tally on closed trades
                 </li>
-                <li className="flex items-center gap-2.5">
+                <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-[#345E4C] shrink-0" />
                   Practice safely with Paper Mode before using real capital
                 </li>
-                <li className="flex items-center gap-2.5">
+                <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-[#345E4C] shrink-0" />
                   One-click CSV and JSON backup anytime
                 </li>
               </ul>
             </div>
 
-            <div className="lg:col-span-5 matte-paper-inset rounded-xl border border-[#DFDCD4] p-4 sm:p-5 tabular-nums">
-              <div className="flex items-center justify-between text-xs text-[#5E646C] pb-3 border-b border-[#E3E0D8]">
+            <div className="lg:col-span-5 matte-paper-inset rounded-xl border border-[#DFDCD4] p-3.5 sm:p-5 tabular-nums">
+              <div className="flex items-center justify-between text-xs text-[#5E646C] pb-2.5 border-b border-[#E3E0D8]">
                 <span className="font-semibold text-[#1E2022]">RELIANCE · Paper Entry</span>
                 <span className="text-[#345E4C] font-semibold">+₹2,200 P&amp;L</span>
               </div>
-              <div className="mt-3.5 grid grid-cols-2 gap-3 text-xs">
+              <div className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3 text-xs">
                 <div>
                   <span className="text-[#5E646C] block">Entry Price</span>
                   <span className="text-[#1E2022] font-semibold mt-0.5 block">₹2,940</span>
@@ -554,7 +554,7 @@ export default function ProductLandingIntro({
                   <span className="text-[#1E2022] font-semibold mt-0.5 block">20 shares</span>
                 </div>
               </div>
-              <p className="mt-4 pt-3 border-t border-[#E3E0D8] text-xs text-[#4B5158]">
+              <p className="mt-3 pt-2.5 border-t border-[#E3E0D8] text-xs text-[#4B5158]">
                 Note: “Held steady above morning support with rising volume.”
               </p>
             </div>
@@ -563,19 +563,19 @@ export default function ProductLandingIntro({
 
       case 2:
         return (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 lg:gap-8 items-center">
             <div className="lg:col-span-7">
               <p className="text-xs sm:text-sm font-semibold text-[#3B536D] tabular-nums">
                 02 / 06 · Live NSE Price Alerts
               </p>
-              <h2 className="font-brand mt-2 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
+              <h2 className="font-brand mt-1.5 text-balance text-[clamp(1.35rem,2.75vw,2.35rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
                 Set watchpoints instead of staring at screens.
               </h2>
-              <p className="mt-3 text-sm sm:text-base leading-[1.65] text-[#4B5158]">
+              <p className="mt-2 sm:mt-2.5 text-xs sm:text-[15px] leading-[1.58] text-[#4B5158]">
                 Choose a price ceiling for upside entries or a protective floor for downside exits. Pulse monitors NSE quotes and highlights triggered alerts the moment levels hit.
               </p>
 
-              <div className="mt-5 flex flex-wrap gap-2">
+              <div className="mt-3.5 sm:mt-4 flex flex-wrap gap-2">
                 {ALERT_MODES.map((item) => {
                   const active = alertMode === item.id;
                   return (
@@ -605,7 +605,7 @@ export default function ProductLandingIntro({
                   animate={{ opacity: 1, y: 0 }}
                   exit={reducedMotion ? undefined : { opacity: 0, y: -4 }}
                   transition={{ duration: 0.18, ease: EASE_OUT }}
-                  className={cn('rounded-xl border p-4 sm:p-5', activeAlertObj.cardClass)}
+                  className={cn('rounded-xl border p-3.5 sm:p-5', activeAlertObj.cardClass)}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-bold text-[#1E2022]">{activeAlertObj.symbol}</span>
@@ -613,10 +613,10 @@ export default function ProductLandingIntro({
                       {activeAlertObj.label}
                     </span>
                   </div>
-                  <p className="mt-2.5 text-sm font-semibold text-[#1E2022] tabular-nums">
+                  <p className="mt-2 text-sm font-semibold text-[#1E2022] tabular-nums">
                     {activeAlertObj.condition}
                   </p>
-                  <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[#4B5158]">
+                  <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-[#4B5158]">
                     {activeAlertObj.why}
                   </p>
                 </motion.div>
@@ -631,14 +631,14 @@ export default function ProductLandingIntro({
             <p className="text-xs sm:text-sm font-semibold text-[#3B536D] tabular-nums">
               03 / 06 · Multi-AI Debate
             </p>
-            <h2 className="font-brand mt-2 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
+            <h2 className="font-brand mt-1.5 text-balance text-[clamp(1.35rem,2.75vw,2.35rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
               Two AIs argue. One neutral judge decides.
             </h2>
-            <p className="mt-2.5 max-w-2xl text-sm sm:text-base leading-[1.6] text-[#4B5158]">
+            <p className="mt-1.5 sm:mt-2 max-w-2xl text-xs sm:text-[15px] leading-[1.52] text-[#4B5158]">
               Before you trust any stock tip, Gemini and NVIDIA models debate the upside and hidden risks using verified NSE figures. Tap a role to preview:
             </p>
 
-            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="mt-3 sm:mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
               {DEBATE_ROLES.map((role) => {
                 const active = selectedRole === role.id;
                 return (
@@ -647,13 +647,13 @@ export default function ProductLandingIntro({
                     type="button"
                     onClick={() => setSelectedRole(role.id)}
                     className={cn(
-                      'text-left p-3.5 rounded-xl border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40',
+                      'text-left p-2.5 sm:p-3.5 rounded-xl border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40',
                       active ? role.activeCardClass : role.idleCardClass,
                     )}
                   >
-                    <p className={cn('text-xs font-bold', role.accentClass)}>{role.label}</p>
-                    <p className="mt-1 text-sm font-semibold text-[#1E2022]">{role.headline}</p>
-                    <p className="mt-1 text-xs leading-relaxed text-[#4B5158]">{role.summary}</p>
+                    <p className={cn('text-[11px] sm:text-xs font-bold', role.accentClass)}>{role.label}</p>
+                    <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm font-semibold text-[#1E2022]">{role.headline}</p>
+                    <p className="mt-0.5 sm:mt-1 text-[11px] sm:text-xs leading-snug sm:leading-relaxed text-[#4B5158]">{role.summary}</p>
                   </button>
                 );
               })}
@@ -666,7 +666,7 @@ export default function ProductLandingIntro({
                 animate={{ opacity: 1, y: 0 }}
                 exit={reducedMotion ? undefined : { opacity: 0, y: -4 }}
                 transition={{ duration: 0.16, ease: EASE_OUT }}
-                className="mt-4 matte-paper-inset rounded-xl border border-[#DFDCD4] px-4 py-3 text-xs sm:text-sm text-[#2E3236]"
+                className="mt-2.5 sm:mt-3.5 matte-paper-inset rounded-xl border border-[#DFDCD4] px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm text-[#2E3236]"
               >
                 <span className={cn('font-semibold mr-1.5', activeRoleObj.accentClass)}>
                   {activeRoleObj.label}:
@@ -683,14 +683,14 @@ export default function ProductLandingIntro({
             <p className="text-xs sm:text-sm font-semibold text-[#3B536D] tabular-nums">
               04 / 06 · Clear Verdict
             </p>
-            <h2 className="font-brand mt-2 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
+            <h2 className="font-brand mt-1.5 text-balance text-[clamp(1.35rem,2.75vw,2.35rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
               One simple call: Buy, Hold, or Sell.
             </h2>
-            <p className="mt-2.5 max-w-2xl text-sm sm:text-base leading-[1.6] text-[#4B5158]">
+            <p className="mt-1.5 sm:mt-2 max-w-2xl text-xs sm:text-[15px] leading-[1.52] text-[#4B5158]">
               Verified NSE data first—if proof is missing, Pulse stops rather than guessing. Select a verdict below to see what every report includes:
             </p>
 
-            <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="mt-3 sm:mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
               {VERDICT_OPTIONS.map((v) => {
                 const active = selectedVerdict === v.id;
                 return (
@@ -699,14 +699,14 @@ export default function ProductLandingIntro({
                     type="button"
                     onClick={() => setSelectedVerdict(v.id)}
                     className={cn(
-                      'text-left p-3.5 rounded-xl border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40',
+                      'text-left p-2.5 sm:p-3.5 rounded-xl border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40',
                       active ? v.activeCardClass : v.idleCardClass,
                     )}
                   >
-                    <span className={cn('text-base sm:text-lg font-bold', v.toneClass)}>
+                    <span className={cn('text-sm sm:text-lg font-bold', v.toneClass)}>
                       {v.label}
                     </span>
-                    <p className="mt-1 text-xs leading-relaxed text-[#4B5158]">{v.summary}</p>
+                    <p className="mt-0.5 sm:mt-1 text-[11px] sm:text-xs leading-snug sm:leading-relaxed text-[#4B5158]">{v.summary}</p>
                   </button>
                 );
               })}
@@ -719,7 +719,7 @@ export default function ProductLandingIntro({
                 animate={{ opacity: 1, y: 0 }}
                 exit={reducedMotion ? undefined : { opacity: 0, y: -4 }}
                 transition={{ duration: 0.16, ease: EASE_OUT }}
-                className="mt-4 matte-paper-inset rounded-xl border border-[#DFDCD4] px-4 py-3 text-xs sm:text-sm text-[#2E3236]"
+                className="mt-2.5 sm:mt-3.5 matte-paper-inset rounded-xl border border-[#DFDCD4] px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm text-[#2E3236]"
               >
                 <span className={cn('font-semibold mr-1.5', activeVerdictObj.toneClass)}>
                   What “{activeVerdictObj.label}” includes:
@@ -738,7 +738,7 @@ export default function ProductLandingIntro({
                 <p className="text-xs sm:text-sm font-semibold text-[#3B536D] tabular-nums">
                   05 / 06 · Stock Compare
                 </p>
-                <h2 className="font-brand mt-1.5 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
+                <h2 className="font-brand mt-1 text-balance text-[clamp(1.35rem,2.75vw,2.35rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
                   Compare two NSE stocks side by side.
                 </h2>
               </div>
@@ -761,21 +761,21 @@ export default function ProductLandingIntro({
               </div>
             </div>
 
-            <p className="mt-2.5 max-w-2xl text-sm sm:text-base leading-[1.6] text-[#4B5158]">
+            <p className="mt-1.5 sm:mt-2 max-w-2xl text-xs sm:text-[15px] leading-[1.52] text-[#4B5158]">
               Look at valuation (P/E), capital efficiency (ROE), and relative risk in one clean glance before picking the stronger company.
             </p>
 
-            <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3.5 tabular-nums">
+            <div className="mt-3 sm:mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5 tabular-nums">
               {[activeCompareObj.left, activeCompareObj.right].map((stock) => (
                 <div
                   key={stock.symbol}
-                  className="matte-paper-inset rounded-xl border border-[#DFDCD4] p-4"
+                  className="matte-paper-inset rounded-xl border border-[#DFDCD4] p-3 sm:p-4"
                 >
-                  <div className="flex items-center justify-between border-b border-[#E3E0D8] pb-2.5">
+                  <div className="flex items-center justify-between border-b border-[#E3E0D8] pb-2">
                     <span className="text-sm font-bold text-[#1E2022]">{stock.symbol}</span>
                     <span className="text-xs font-medium text-[#3B536D]">{stock.risk}</span>
                   </div>
-                  <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                  <div className="mt-2.5 grid grid-cols-2 gap-2.5 text-xs">
                     <div>
                       <span className="text-[#5E646C] block">P/E Ratio</span>
                       <span className="text-[#1E2022] font-semibold mt-0.5 block">{stock.pe}</span>
@@ -785,7 +785,7 @@ export default function ProductLandingIntro({
                       <span className="text-[#345E4C] font-semibold mt-0.5 block">{stock.roe}</span>
                     </div>
                   </div>
-                  <p className="mt-3 text-xs text-[#4B5158]">{stock.note}</p>
+                  <p className="mt-2 sm:mt-2.5 text-xs text-[#4B5158]">{stock.note}</p>
                 </div>
               ))}
             </div>
@@ -795,19 +795,19 @@ export default function ProductLandingIntro({
       case 6:
       default:
         return (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 lg:gap-8 items-center">
             <div className="lg:col-span-7">
               <p className="text-xs sm:text-sm font-semibold text-[#3B536D] tabular-nums">
                 06 / 06 · Risk Sizing &amp; Paper Practice
               </p>
-              <h2 className="font-brand mt-2 text-balance text-[clamp(1.55rem,3.3vw,2.6rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
+              <h2 className="font-brand mt-1.5 text-balance text-[clamp(1.35rem,2.75vw,2.35rem)] font-bold tracking-[-0.02em] leading-[1.12] text-[#1E2022]">
                 Cap your downside before risking a single rupee.
               </h2>
-              <p className="mt-3 text-sm sm:text-base leading-[1.65] text-[#4B5158]">
+              <p className="mt-2 sm:mt-2.5 text-xs sm:text-[15px] leading-[1.58] text-[#4B5158]">
                 Disciplined traders decide their maximum acceptable loss first (typically 1% of capital), then calculate how many shares fit inside that safety limit.
               </p>
 
-              <div className="mt-5 flex flex-wrap items-center gap-2">
+              <div className="mt-3.5 sm:mt-4 flex flex-wrap items-center gap-2">
                 <span className="text-xs text-[#5E646C] mr-1">Sample paper capital:</span>
                 {RISK_CAPITAL_PRESETS.map((amount) => (
                   <button
@@ -827,9 +827,9 @@ export default function ProductLandingIntro({
               </div>
             </div>
 
-            <div className="lg:col-span-5 matte-paper-inset rounded-xl border border-[#DFDCD4] p-4 sm:p-5 tabular-nums">
+            <div className="lg:col-span-5 matte-paper-inset rounded-xl border border-[#DFDCD4] p-3.5 sm:p-5 tabular-nums">
               <p className="text-xs font-semibold text-[#3B536D]">1% Safety Cap Preview</p>
-              <div className="mt-3.5 space-y-3 text-xs sm:text-sm">
+              <div className="mt-3 space-y-2.5 text-xs sm:text-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-[#4B5158]">Paper Capital</span>
                   <span className="font-semibold text-[#1E2022]">{formatInr(paperCapital)}</span>
@@ -842,7 +842,7 @@ export default function ProductLandingIntro({
                   <span className="text-[#4B5158]">Stop Distance / Share</span>
                   <span className="font-semibold text-[#1E2022]">₹{exampleRiskPerShare}</span>
                 </div>
-                <div className="pt-3 border-t border-[#E3E0D8] flex items-center justify-between">
+                <div className="pt-2.5 border-t border-[#E3E0D8] flex items-center justify-between">
                   <span className="font-semibold text-[#1E2022]">Safe Position Size</span>
                   <span className="font-bold text-[#345E4C]">{maxSuggestedShares} shares</span>
                 </div>
@@ -883,7 +883,7 @@ export default function ProductLandingIntro({
 
         {/* Pinned Notebook Stage (unpins smoothly once the 7th notebook page completes) */}
         <div className="sticky top-14 h-[calc(100dvh-3.5rem)] w-full overflow-hidden">
-          <div className="relative z-10 mx-auto h-full max-w-[1180px] px-3 sm:px-6 lg:px-10 py-3 sm:py-5 flex flex-col justify-between gap-3">
+          <div className="relative z-10 mx-auto h-full max-w-[1260px] px-3 sm:px-6 lg:px-8 py-2 sm:py-3.5 flex flex-col justify-between gap-2 sm:gap-2.5">
             {/* Top Chapter Stepper (includes Launch pill) */}
             <div className="flex items-center justify-between gap-3">
               <nav
@@ -903,7 +903,7 @@ export default function ProductLandingIntro({
                       aria-current={isActive ? 'step' : undefined}
                       onClick={() => jumpToPage(idx)}
                       className={cn(
-                        'relative h-8 px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40',
+                        'relative h-7 sm:h-8 px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40',
                         isActive ? 'text-[#1E2022]' : 'text-[#535961] hover:text-[#1E2022]',
                       )}
                     >
@@ -941,7 +941,7 @@ export default function ProductLandingIntro({
                     aria-hidden={!p.interactive}
                     inert={!p.interactive ? true : undefined}
                     className={cn(
-                      'notebook-paper-sheet absolute inset-x-0 mx-auto w-full max-w-[940px] max-h-full overflow-y-auto no-scrollbar rounded-[8px] border border-[#DFDBD0] pl-10 pr-5 py-6 sm:pl-20 sm:pr-8 sm:py-8 lg:pr-10 lg:py-9',
+                      'notebook-paper-sheet absolute inset-x-0 mx-auto w-full max-w-[1100px] min-h-[min(100%,440px)] sm:min-h-[min(100%,490px)] lg:min-h-[min(100%,530px)] max-h-full overflow-y-auto no-scrollbar flex flex-col rounded-[8px] border border-[#DFDBD0] pl-9 pr-4 py-3.5 sm:pl-20 sm:pr-9 sm:py-5 lg:pl-24 lg:pr-11 lg:py-6',
                       reducedMotion && 'transition-opacity duration-200',
                     )}
                     style={{
@@ -959,13 +959,13 @@ export default function ProductLandingIntro({
                     {/* Left vertical red/pink margin rule */}
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 left-[28px] sm:left-[60px] w-px bg-[#D9727B]/40"
+                      className="pointer-events-none absolute inset-y-0 left-[26px] sm:left-[60px] lg:left-[72px] w-px bg-[#D9727B]/40"
                     />
 
                     {/* Left binder spiral punched holes (hidden on narrow mobile to preserve readability) */}
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none hidden sm:flex absolute inset-y-0 left-3.5 w-4 flex-col justify-between py-7"
+                      className="pointer-events-none hidden sm:flex absolute inset-y-0 left-3.5 lg:left-4 w-4 flex-col justify-between py-6"
                     >
                       {BINDER_HOLES.map((hole) => (
                         <span
@@ -1007,26 +1007,26 @@ export default function ProductLandingIntro({
                       />
                     )}
 
-                    <div className="relative z-10">{renderPageContent(idx)}</div>
+                    <div className="relative z-10 my-auto w-full">{renderPageContent(idx)}</div>
                   </article>
                 );
               })}
             </div>
 
             {/* Bottom Horizontal Page-Turn Controls */}
-            <div className="flex items-center justify-between gap-3 pt-1">
+            <div className="flex items-center justify-between gap-3 pt-0.5">
               <button
                 type="button"
                 onClick={() => jumpToPage(activePage - 1)}
                 disabled={activePage <= 0}
                 aria-label="Previous tutorial page"
-                className="h-9 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold border border-[#D5D1C7] bg-[#F8F7F3] text-[#1E2022] hover:bg-[#FFFFFF] hover:border-[#BFBAB0] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40"
+                className="h-8 sm:h-9 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold border border-[#D5D1C7] bg-[#F8F7F3] text-[#1E2022] hover:bg-[#FFFFFF] hover:border-[#BFBAB0] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Prev
               </button>
 
-              <div className="flex-1 max-w-md flex flex-col items-center gap-1.5 min-w-0">
+              <div className="flex-1 max-w-md flex flex-col items-center gap-1 min-w-0">
                 <div className="w-full h-1 rounded-full bg-[#D8D5CD] overflow-hidden">
                   <div
                     className="h-full w-full origin-left bg-[#3B536D] transition-transform duration-150 ease-out"
@@ -1050,7 +1050,7 @@ export default function ProductLandingIntro({
                     ? 'Scroll to launch section'
                     : 'Next tutorial page'
                 }
-                className="h-9 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold border border-[#1E2022] bg-[#1E2022] text-white hover:bg-[#31353A] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40"
+                className="h-8 sm:h-9 px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold border border-[#1E2022] bg-[#1E2022] text-white hover:bg-[#31353A] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B536D]/40"
               >
                 Next
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1067,16 +1067,16 @@ export default function ProductLandingIntro({
         id={LAUNCH_PAGE.id}
         ref={launchSectionRef}
         data-testid="intro-launch-section"
-        className="border-t border-[#DCD8CE] py-16 sm:py-24 px-3 sm:px-6 lg:px-10"
+        className="border-t border-[#DCD8CE] py-14 sm:py-20 px-3 sm:px-6 lg:px-8"
       >
-        <div className="notebook-paper-sheet relative mx-auto max-w-[940px] rounded-[8px] border border-[#DFDBD0] pl-10 pr-5 py-8 sm:pl-20 sm:pr-10 sm:py-12">
+        <div className="notebook-paper-sheet relative mx-auto max-w-[1100px] rounded-[8px] border border-[#DFDBD0] pl-9 pr-4 py-7 sm:pl-20 sm:pr-10 sm:py-11 lg:pl-24 lg:pr-12">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-[28px] sm:left-[60px] w-px bg-[#D9727B]/40"
+            className="pointer-events-none absolute inset-y-0 left-[26px] sm:left-[60px] lg:left-[72px] w-px bg-[#D9727B]/40"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none hidden sm:flex absolute inset-y-0 left-3.5 w-4 flex-col justify-between py-7"
+            className="pointer-events-none hidden sm:flex absolute inset-y-0 left-3.5 lg:left-4 w-4 flex-col justify-between py-6"
           >
             {BINDER_HOLES.map((hole) => (
               <span
