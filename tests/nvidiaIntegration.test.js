@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
-import { initDatabase } from '../server/db/database.js';
+import { ensureSqliteBackendReady, initDatabase } from '../server/db/database.js';
+import { createSession, ensurePulseSchema } from '../server/db/pulseStore.js';
 import { MarketDataAdapter } from '../server/providers/marketData.js';
 import {
   clearNvidiaCooldowns,
   extractReasoningAndJson,
   invokeNvidiaStructured,
   isNvidiaConfigured,
+  pingNvidiaNim,
   runNvidiaQuickDebate,
   runNvidiaQuickReasoning,
 } from '../server/providers/nvidiaNim.js';
@@ -85,7 +87,7 @@ function createSampleMarketAdapter() {
   return adapter;
 }
 
-test('extractReasoningAndJson parses <think> traces, reasoning_content, and fenced JSON accurately', () => {
+test('extractReasoningAndJson parses <think> traces, unclosed <think>, reasoning_content, and fenced JSON accurately', () => {
   const parsed = extractReasoningAndJson({
     reasoning_content: 'Step 1: check 20D return.',
     content: '<think>Step 2: verify RSI < 70.</think>\n```json\n{"stance":"Neutral","confidence":0.62}\n```',
@@ -94,6 +96,12 @@ test('extractReasoningAndJson parses <think> traces, reasoning_content, and fenc
   assert.ok(parsed.reasoningTrace.includes('Step 2: verify RSI < 70.'));
   assert.equal(parsed.data.stance, 'Neutral');
   assert.equal(parsed.data.confidence, 0.62);
+
+  const unclosed = extractReasoningAndJson({
+    content: '<think>Reasoning without closing tag\n{"stance":"Bullish","confidence":0.71}',
+  });
+  assert.ok(unclosed.reasoningTrace.includes('Reasoning without closing tag'));
+  assert.equal(unclosed.data.stance, 'Bullish');
 });
 
 test('invokeNvidiaStructured refuses cleanly when NVIDIA_API_KEY is missing and falls back across models on 404/503', async () => {
@@ -102,10 +110,14 @@ test('invokeNvidiaStructured refuses cleanly when NVIDIA_API_KEY is missing and 
   delete process.env.NVIDIA_API_KEY;
   assert.equal(isNvidiaConfigured(), false);
 
+  const pingMissing = await pingNvidiaNim();
+  assert.equal(pingMissing.ok, false);
+  assert.equal(pingMissing.status, 'not_configured');
+
   await assert.rejects(
     () =>
       invokeNvidiaStructured({
-        primaryModel: 'nvidia/llama-3.3-nemotron-super-49b-v1.5',
+        primaryModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
         systemInstruction: 'sys',
         userPrompt: 'usr',
       }),
@@ -167,7 +179,7 @@ test('invokeNvidiaStructured refuses cleanly when NVIDIA_API_KEY is missing and 
       fetchImpl: async () => ({
         ok: true,
         json: async () => ({
-          model: 'qwen/qwq-32b',
+          model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
           choices: [
             {
               message: {
@@ -180,8 +192,21 @@ test('invokeNvidiaStructured refuses cleanly when NVIDIA_API_KEY is missing and 
       }),
     });
     assert.equal(debateOut.stance, 'mixed');
-    assert.equal(debateOut.modelUsed, 'qwen/qwq-32b');
+    assert.equal(debateOut.modelUsed, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
     assert.ok(debateOut.reasoningTrace.includes('Checking drawdown'));
+
+    const pingOk = await pingNvidiaNim({
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+          choices: [{ message: { content: '{"ok":true,"provider":"nvidia_nim"}' } }],
+        }),
+      }),
+    });
+    assert.equal(pingOk.ok, true);
+    assert.equal(pingOk.status, 'live');
+    assert.equal(pingOk.modelUsed, 'nvidia/nemotron-3.5-lightning-30b-a3b');
   } finally {
     clearNvidiaCooldowns();
     if (prevKey === undefined) delete process.env.NVIDIA_API_KEY;
@@ -190,8 +215,35 @@ test('invokeNvidiaStructured refuses cleanly when NVIDIA_API_KEY is missing and 
 });
 
 test('POST /api/analyze runs live NVIDIA reasoning & 3rd debate seat alongside Gemini without replacing Gemini', async () => {
+  await ensureSqliteBackendReady();
   const db = initDatabase(':memory:');
   const adapter = createSampleMarketAdapter();
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `INSERT OR IGNORE INTO instruments (id, symbol, exchange, company_name, sector, created_at)
+     VALUES ('inst_reliance', 'RELIANCE', 'NSE', 'Reliance Industries Limited', 'Energy', ?)`
+  ).run(nowIso);
+  db.prepare(
+    `INSERT INTO evidence_items (
+      id, instrument_id, symbol, evidence_type, title, publisher, url, canonical_url,
+      published_at, retrieved_at, excerpt, full_text_or_reference, content_hash, trust_status, is_synthetic
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+  ).run(
+    'ev_test_rel_1',
+    'inst_reliance',
+    'RELIANCE',
+    'exchange_filing',
+    'Reliance Industries Q4 Retail & Jio Margin Update',
+    'NSE Filing',
+    'https://www.nseindia.com',
+    'https://www.nseindia.com',
+    nowIso,
+    nowIso,
+    'Steady subscriber additions and retail expansion reported.',
+    'Steady subscriber additions and retail expansion reported.',
+    'hash_rel_1',
+    'verified_exchange'
+  );
 
   let sawModelCInJudge = false;
   const mockGeminiInvoke = async ({ systemInstruction, contents }) => {
@@ -217,7 +269,7 @@ test('POST /api/analyze runs live NVIDIA reasoning & 3rd debate seat alongside G
         }),
       };
     }
-    sawModelCInJudge = contents.includes('<MODEL_C_NVIDIA_DEBATE_CHALLENGER model="qwen/qwq-32b">');
+    sawModelCInJudge = contents.includes('<MODEL_C_NVIDIA_DEBATE_CHALLENGER model="nvidia/nemotron-3.5-super-vl-120b-a12b">');
     return {
       text: JSON.stringify({
         bias: 'Bullish',
@@ -247,7 +299,7 @@ test('POST /api/analyze runs live NVIDIA reasoning & 3rd debate seat alongside G
   const mockNvidiaRunner = {
     runQuickReasoning: async () => ({
       provider: 'nvidia_nim',
-      modelUsed: 'nvidia/llama-3.3-nemotron-super-49b-v1.5',
+      modelUsed: 'nvidia/nemotron-3.5-lightning-30b-a3b',
       confidence: 0.64,
       stance: 'Bullish (Cautious)',
       actionSuggestion: 'BUY ON DAILY CLOSE CONFIRMATION',
@@ -262,7 +314,7 @@ test('POST /api/analyze runs live NVIDIA reasoning & 3rd debate seat alongside G
     }),
     runQuickDebate: async () => ({
       provider: 'nvidia_nim',
-      modelUsed: 'qwen/qwq-32b',
+      modelUsed: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
       stance: 'mixed',
       thesis: 'Trend is positive, but missing quarterly margins warrant reduced sizing.',
       keyPoints: ['20D trend constructive', 'Fundamental gap requires strict stop'],
@@ -281,9 +333,14 @@ test('POST /api/analyze runs live NVIDIA reasoning & 3rd debate seat alongside G
   });
 
   try {
+    ensurePulseSchema(db);
+    const { token } = createSession(db, {
+      email: 'demo@pulse.local',
+      displayName: 'Demo Trader',
+      authMode: 'demo',
+      emailVerified: true,
+    });
     const base = `http://127.0.0.1:${server.address().port}/api`;
-    const authRes = await fetch(`${base}/auth/demo`, { method: 'POST' });
-    const { token } = await authRes.json();
 
     const res = await fetch(`${base}/analyze`, {
       method: 'POST',
@@ -295,10 +352,10 @@ test('POST /api/analyze runs live NVIDIA reasoning & 3rd debate seat alongside G
 
     assert.equal(sawModelCInJudge, true);
     assert.equal(json.analysis.bias, 'Bullish');
-    assert.equal(json.debateModels.nvidiaDebateModel, 'qwen/qwq-32b');
-    assert.equal(json.debateModels.nvidiaReasoningModel, 'nvidia/llama-3.3-nemotron-super-49b-v1.5');
-    assert.equal(json.debateTranscript.nvidia.modelUsed, 'qwen/qwq-32b');
-    assert.equal(json.nvidiaReasoning.modelUsed, 'nvidia/llama-3.3-nemotron-super-49b-v1.5');
+    assert.equal(json.debateModels.nvidiaDebateModel, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
+    assert.equal(json.debateModels.nvidiaReasoningModel, 'nvidia/nemotron-3.5-lightning-30b-a3b');
+    assert.equal(json.debateTranscript.nvidia.modelUsed, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
+    assert.equal(json.nvidiaReasoning.modelUsed, 'nvidia/nemotron-3.5-lightning-30b-a3b');
     assert.equal(json.nvidiaStatus.reasoningStatus, 'active');
     assert.equal(json.nvidiaStatus.debateStatus, 'active');
   } finally {
@@ -319,19 +376,19 @@ test('validateDebateRecord preserves Bull/Bear fields and attaches optional NVID
       nvidiaDebateReport: {
         id: 'rep_nv',
         agent: 'nvidia_debate_challenger',
-        modelName: 'qwen/qwq-32b',
+        modelName: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
         stance: 'mixed',
         summary: 'Blind spot check.',
         claims: [],
         missingEvidence: ['Q4 cash flow'],
       },
-      nvidiaReasoningReport: { modelName: 'nvidia/llama-3.3-nemotron-super-49b-v1.5' },
+      nvidiaReasoningReport: { modelName: 'nvidia/nemotron-3.5-lightning-30b-a3b' },
       evidenceMap: new Map(),
     }
   );
   assert.equal(rec.bullModel, 'gemini-4-hydrogen');
   assert.equal(rec.bearModel, 'gemini-3.5-flash-lite');
-  assert.equal(rec.nvidiaModel, 'qwen/qwq-32b');
-  assert.equal(rec.nvidiaReasoningModel, 'nvidia/llama-3.3-nemotron-super-49b-v1.5');
+  assert.equal(rec.nvidiaModel, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
+  assert.equal(rec.nvidiaReasoningModel, 'nvidia/nemotron-3.5-lightning-30b-a3b');
   assert.ok(rec.missingEvidence.includes('Q4 cash flow'));
 });

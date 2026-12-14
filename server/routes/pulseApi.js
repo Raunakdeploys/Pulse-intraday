@@ -30,6 +30,7 @@ import {
   formatNvidiaSafeError,
   getNvidiaModelConfig,
   isNvidiaConfigured,
+  pingNvidiaNim,
   runNvidiaQuickDebate,
   runNvidiaQuickReasoning,
 } from '../providers/nvidiaNim.js';
@@ -312,6 +313,15 @@ export function createPulseRouter({
       nvidiaModels: getNvidiaModelConfig(),
       tradesCount: tradesRow.count,
       providers,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  router.get('/health/nvidia', async (req, res) => {
+    const result = await pingNvidiaNim();
+    const statusCode = result.ok ? 200 : result.configured ? 502 : 503;
+    return res.status(statusCode).json({
+      ...result,
       timestamp: new Date().toISOString(),
     });
   });
