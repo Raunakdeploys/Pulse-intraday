@@ -67,7 +67,8 @@ export const pulseApi = {
   getTrades: () => request('/api/trades'),
   getTradeAutopsy: () => request('/api/trades/autopsy'),
   getPlanStatus: () => request('/api/plan'),
-  createPlanCheckout: () => request('/api/plan/checkout', { method: 'POST' }),
+  createPlanCheckout: (billingCycle = 'annual') =>
+    request('/api/plan/checkout', { method: 'POST', body: JSON.stringify({ billingCycle }) }),
   activateProPass: (code) =>
     request('/api/plan/activate-pass', { method: 'POST', body: JSON.stringify({ code }) }),
   createTrade: (payload) =>

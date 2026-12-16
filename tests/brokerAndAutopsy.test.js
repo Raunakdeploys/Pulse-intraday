@@ -240,6 +240,10 @@ test('computeIndianIntradayCharges and analyzeTradeAutopsy flag revenge, stop-ov
   assert.ok(leakIds.includes('OVERTRADING_SESSIONS'));
   assert.ok(autopsy.totalChargesInr > 0);
   assert.ok(autopsy.disciplineScore < 80);
+  assert.equal(autopsy.speculativeTurnoverInr, 800 + 600 + 160 + 150 + 100);
+  assert.ok(autopsy.chargesBreakdown.brokerageInr > 0);
+  assert.ok(autopsy.chargesBreakdown.sttInr > 0);
+  assert.ok(autopsy.govTaxesInr > 0);
 });
 
 test('API enforces daily AI quota metering, returns 429 on exhaustion, and serves autopsy + plan endpoints', async () => {
@@ -308,6 +312,24 @@ test('API enforces daily AI quota metering, returns 429 on exhaustion, and serve
     const autJson = await autRes.json();
     assert.equal(autJson.autopsy.totalTrades, 5);
     assert.ok(autJson.autopsy.leaks.some((l) => l.id === 'REVENGE_REENTRY'));
+    assert.ok(autJson.autopsy.speculativeTurnoverInr > 0);
+
+    const taxJsonRes = await fetch(`${app.baseUrl}/api/trades/tax-report?format=json`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(taxJsonRes.status, 200);
+    const taxJson = await taxJsonRes.json();
+    assert.equal(taxJson.summary.settledTrades, 4);
+    assert.equal(taxJson.summary.speculativeTurnoverInr, autJson.autopsy.speculativeTurnoverInr);
+    assert.equal(taxJson.rows.length, 5);
+
+    const taxCsvRes = await fetch(`${app.baseUrl}/api/trades/tax-report`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(taxCsvRes.status, 200);
+    const taxCsv = await taxCsvRes.text();
+    assert.ok(taxCsv.includes('abs_speculative_turnover_inr'));
+    assert.ok(taxCsv.includes('brokerage_inr'));
 
     // 3. Burn 5 Free-tier AI calls -> 6th returns 429 QUOTA_EXCEEDED
     for (let i = 0; i < 4; i += 1) {

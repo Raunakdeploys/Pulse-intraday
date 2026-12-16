@@ -64,7 +64,7 @@ import {
   runTipRealityCheck,
   syncCopilotState,
 } from '../services/copilotService.js';
-import { analyzeTradeAutopsy, computeIndianIntradayCharges } from '../services/tradeAutopsy.js';
+import { analyzeTradeAutopsy, buildTaxAuditRows, computeIndianIntradayCharges } from '../services/tradeAutopsy.js';
 
 async function resolveSymbolSafe(marketAdapter, db, rawInput) {
   if (typeof marketAdapter?.resolveSymbol === 'function') {
@@ -774,6 +774,9 @@ export function createPulseRouter({
   router.post('/plan/checkout', requireSession, async (req, res) => {
     const keyId = process.env.RAZORPAY_KEY_ID || '';
     const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
+    const billingCycle = String(req.body?.billingCycle || 'annual').toLowerCase() === 'monthly' ? 'monthly' : 'annual';
+    const amountPaise = billingCycle === 'monthly' ? 49900 : 399900;
+
     if (!keyId || !keySecret) {
       return res.status(501).json({
         error:
@@ -791,12 +794,13 @@ export function createPulseRouter({
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          amount: 49900,
+          amount: amountPaise,
           currency: 'INR',
           receipt: `pulse_${Date.now()}`,
           notes: {
             email: req.session.email,
             tier: 'PRO',
+            billingCycle,
           },
         }),
       });
@@ -811,6 +815,7 @@ export function createPulseRouter({
         orderId: orderJson.id,
         amount: orderJson.amount,
         currency: orderJson.currency,
+        billingCycle,
         keyId,
         planTier: 'PRO',
       });
@@ -1107,6 +1112,73 @@ export function createPulseRouter({
       chargesByTradeId[t.id] = computeIndianIntradayCharges(t);
     }
     res.json({ autopsy, chargesByTradeId });
+  });
+
+  router.get('/trades/tax-report', requireSession, (req, res) => {
+    const trades = db
+      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY session_date ASC, created_at ASC')
+      .all(req.session.email);
+    const autopsy = analyzeTradeAutopsy(trades);
+    const rows = buildTaxAuditRows(trades);
+    if (req.query.format === 'json') {
+      return res.json({
+        exportedAt: new Date().toISOString(),
+        accountEmail: req.session.email,
+        methodology: 'ICAI Speculative Intraday Business Turnover (sum of absolute profit and loss per closed trade)',
+        summary: {
+          settledTrades: autopsy.settledTrades,
+          speculativeTurnoverInr: autopsy.speculativeTurnoverInr,
+          grossPnlInr: autopsy.grossPnlInr,
+          totalChargesInr: autopsy.totalChargesInr,
+          netAfterChargesInr: autopsy.netAfterChargesInr,
+          chargesBreakdown: autopsy.chargesBreakdown,
+        },
+        rows,
+      });
+    }
+
+    const headers = [
+      'session_date',
+      'symbol',
+      'side',
+      'setup',
+      'status',
+      'quantity',
+      'entry_price',
+      'exit_price',
+      'gross_pnl_inr',
+      'abs_speculative_turnover_inr',
+      'brokerage_inr',
+      'stt_inr',
+      'exchange_txn_inr',
+      'sebi_fee_inr',
+      'stamp_duty_inr',
+      'gst_inr',
+      'total_charges_inr',
+      'net_after_charges_inr',
+    ];
+    const numericCols = new Set([
+      'quantity',
+      'entry_price',
+      'exit_price',
+      'gross_pnl_inr',
+      'abs_speculative_turnover_inr',
+      'brokerage_inr',
+      'stt_inr',
+      'exchange_txn_inr',
+      'sebi_fee_inr',
+      'stamp_duty_inr',
+      'gst_inr',
+      'total_charges_inr',
+      'net_after_charges_inr',
+    ]);
+    const csv = [
+      headers.join(','),
+      ...rows.map((r) => headers.map((h) => escapeCsvCell(r[h], numericCols.has(h))).join(',')),
+    ].join('\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="pulse-intraday-ca-tax-report.csv"');
+    return res.send(csv);
   });
 
   router.post('/trades', requireSession, async (req, res) => {

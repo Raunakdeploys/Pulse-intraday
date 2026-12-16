@@ -13,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Share2,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -35,6 +36,7 @@ import {
   TipRealityChecker,
 } from '@/components/AntiLossCopilot';
 import { pulseApi, getStoredToken } from '@/lib/api';
+import { buildScorecardShareText, downloadDisciplineScorecardPng } from '@/lib/disciplineScorecard';
 import { validateTradeFields } from '@/lib/journalBackup';
 import { validateQuoteIntegrity } from '@/lib/marketRange';
 import { cn, formatIndex, formatInr, formatSavedDateTime, formatSignedPct } from '@/lib/utils';
@@ -143,6 +145,21 @@ async function triggerJournalDownload(format) {
   const a = document.createElement('a');
   a.href = url;
   a.download = `pulse-intraday-journal.${format}`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function triggerTaxReportDownload() {
+  const token = getStoredToken();
+  const res = await fetch('/api/trades/tax-report', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error('CA Tax report export failed.');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'pulse-intraday-ca-tax-report.csv';
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -2294,30 +2311,66 @@ export function JournalView({
                   : ' · Close or import trades to unlock behavioral audit'}
               </h2>
             </div>
-            {onRunAiAudit && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  const leakTarget =
-                    trades.find((t) => t.status === 'CLOSED' && Number(t.pnl || 0) < 0) ||
-                    trades.find((t) => t.status === 'CLOSED') ||
-                    trades[0];
-                  onRunAiAudit({
-                    symbol: leakTarget?.symbol || 'RELIANCE',
-                    side: leakTarget?.side || 'LONG',
-                    setup: leakTarget?.setup || 'Mean Reversion',
-                    entry_price: leakTarget?.entry_price || 1312,
-                    stop_loss: leakTarget?.stop_loss || 1300,
-                    target_price: leakTarget?.target_price || 1332,
-                    notes: autopsy.coachPromptNotes,
-                  });
+                onClick={async () => {
+                  try {
+                    await triggerTaxReportDownload();
+                    toast.success('Downloaded CA-ready ITR-3 Speculative Turnover & Charges CSV.');
+                  } catch (err) {
+                    toast.error(err.message);
+                  }
                 }}
-                className="h-9 px-4 rounded-xl bg-[#1d1d1f] hover:bg-[#323236] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
+                className="h-9 px-3 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[#00b386]" />
-                Audit Leak with AI Coach
+                <Download className="w-3.5 h-3.5" />
+                CA Tax CSV
               </button>
-            )}
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await downloadDisciplineScorecardPng(autopsy);
+                    const text = buildScorecardShareText(autopsy);
+                    if (navigator.clipboard?.writeText && text) {
+                      navigator.clipboard.writeText(text).catch(() => {});
+                    }
+                    toast.success('Downloaded Verified Discipline Scorecard PNG (summary copied).');
+                  } catch (err) {
+                    toast.error(err.message);
+                  }
+                }}
+                className="h-9 px-3 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                Scorecard PNG
+              </button>
+              {onRunAiAudit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const leakTarget =
+                      trades.find((t) => t.status === 'CLOSED' && Number(t.pnl || 0) < 0) ||
+                      trades.find((t) => t.status === 'CLOSED') ||
+                      trades[0];
+                    onRunAiAudit({
+                      symbol: leakTarget?.symbol || 'RELIANCE',
+                      side: leakTarget?.side || 'LONG',
+                      setup: leakTarget?.setup || 'Mean Reversion',
+                      entry_price: leakTarget?.entry_price || 1312,
+                      stop_loss: leakTarget?.stop_loss || 1300,
+                      target_price: leakTarget?.target_price || 1332,
+                      notes: autopsy.coachPromptNotes,
+                    });
+                  }}
+                  className="h-9 px-4 rounded-xl bg-[#1d1d1f] hover:bg-[#323236] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#00b386]" />
+                  Audit Leak with AI Coach
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2360,6 +2413,18 @@ export function JournalView({
                 {autopsy.totalLeakInr > 0 ? `-${formatInr(autopsy.totalLeakInr)}` : '₹0.00'}
               </p>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6e6e73] border-t border-black/[0.06] pt-3">
+            <span>
+              ICAI Speculative Turnover (sum |P&amp;L|):{' '}
+              <strong className="text-[#1d1d1f]">{formatInr(autopsy.speculativeTurnoverInr || 0)}</strong>
+              {' · '}
+              Brokerage split: <strong className="text-[#1d1d1f]">{autopsy.brokerageSharePct || 0}%</strong>
+              {' · '}
+              Govt STT/GST/Stamp: <strong className="text-[#1d1d1f]">{formatInr(autopsy.govTaxesInr || 0)}</strong>
+            </span>
+            <span>Educational risk &amp; tax ledger analytics · Verify with your CA before ITR-3 filing</span>
           </div>
 
           {autopsy.leaks?.length > 0 && (
@@ -3576,6 +3641,7 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
   const queryClient = useQueryClient();
   const prefs = user?.preferences || {};
   const [busyKey, setBusyKey] = useState('');
+  const [billingCycle, setBillingCycle] = useState('annual');
   const [upgrading, setUpgrading] = useState(false);
   const [inviteCode, setInviteCode] = useState('');
   const [redeeming, setRedeeming] = useState(false);
@@ -3614,8 +3680,8 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
     setUpgrading(true);
     setCheckoutNote('');
     try {
-      const order = await pulseApi.createPlanCheckout();
-      setCheckoutNote(`Razorpay order ${order.orderId} ready (₹${(order.amount / 100).toFixed(0)} ${order.currency}).`);
+      const order = await pulseApi.createPlanCheckout(billingCycle);
+      setCheckoutNote(`Razorpay ${order.billingCycle} order ${order.orderId} ready (₹${(order.amount / 100).toFixed(0)} ${order.currency}).`);
       toast.success('Razorpay Pro checkout order created.');
     } catch (err) {
       setCheckoutNote(err.message);
@@ -3737,6 +3803,12 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {(plan.catalog || []).map((item) => {
               const isCurrent = item.tier === plan.tier;
+              const priceText =
+                item.monthlyPriceInr > 0
+                  ? billingCycle === 'annual' && item.annualPriceInr
+                    ? `₹${item.annualPriceInr}/yr (save ₹${item.annualSavingsInr || 1989})`
+                    : `₹${item.monthlyPriceInr}/mo`
+                  : 'Free';
               return (
                 <div
                   key={item.tier}
@@ -3747,9 +3819,7 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-[#1d1d1f]">{item.label}</span>
-                    <span className="text-xs font-bold text-[#1d1d1f]">
-                      {item.monthlyPriceInr > 0 ? `₹${item.monthlyPriceInr}/mo` : 'Free'}
-                    </span>
+                    <span className="text-xs font-bold text-[#1d1d1f] whitespace-nowrap">{priceText}</span>
                   </div>
                   <ul className="space-y-1 text-xs text-[#6e6e73]">
                     {(item.features || []).map((feat) => (
@@ -3767,8 +3837,30 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
           {plan.tier !== 'PRO' && (
             <div className="pt-3 border-t border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-2.5">
+                <div className="inline-flex rounded-lg bg-[#f4f5f7] p-0.5 gap-0.5">
+                  {[
+                    { id: 'annual', label: 'Annual ₹3,999/yr' },
+                    { id: 'monthly', label: 'Monthly ₹499/mo' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setBillingCycle(opt.id)}
+                      className={cn(
+                        'h-7 px-2.5 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors',
+                        billingCycle === opt.id ? 'bg-white text-[#1d1d1f] shadow-2xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
                 <Button variant="primary" size="sm" disabled={upgrading} onClick={handleStartUpgrade}>
-                  {upgrading ? 'Initializing Razorpay…' : 'Upgrade to Pro (₹499/mo)'}
+                  {upgrading
+                    ? 'Initializing Razorpay…'
+                    : billingCycle === 'annual'
+                      ? 'Upgrade Annual (₹3,999)'
+                      : 'Upgrade Monthly (₹499)'}
                 </Button>
                 {checkoutNote && <span className="text-xs text-[#6e6e73]">{checkoutNote}</span>}
               </div>
@@ -3837,6 +3929,21 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
               Import / Restore
             </Button>
           )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={async () => {
+              try {
+                await triggerTaxReportDownload();
+                toast.success('Exported CA ITR-3 Tax & Charges CSV.');
+              } catch (err) {
+                toast.error(err.message);
+              }
+            }}
+          >
+            <Download className="w-3.5 h-3.5" />
+            CA Tax CSV
+          </Button>
           <Button variant="outline" size="sm" onClick={() => handleDownload('csv')}>
             <Download className="w-3.5 h-3.5" />
             Export CSV

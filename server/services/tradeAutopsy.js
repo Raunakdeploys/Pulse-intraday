@@ -78,6 +78,15 @@ export function analyzeTradeAutopsy(trades = []) {
   let grossPnlInr = 0;
   let totalChargesInr = 0;
   let totalTurnoverInr = 0;
+  let speculativeTurnoverInr = 0;
+  const chargesBreakdown = {
+    brokerageInr: 0,
+    sttInr: 0,
+    exchangeTxnInr: 0,
+    sebiChargesInr: 0,
+    stampDutyInr: 0,
+    gstInr: 0,
+  };
   const settled = [];
   const openTrades = [];
   const byDay = new Map();
@@ -92,12 +101,22 @@ export function analyzeTradeAutopsy(trades = []) {
     grossPnlInr += tradeGross;
     totalChargesInr += charges.totalCharges;
     totalTurnoverInr += charges.turnover;
+    if (hasExit) {
+      speculativeTurnoverInr += Math.abs(tradeGross);
+    }
+    chargesBreakdown.brokerageInr += charges.breakdown.brokerage;
+    chargesBreakdown.sttInr += charges.breakdown.stt;
+    chargesBreakdown.exchangeTxnInr += charges.breakdown.exchangeTxn;
+    chargesBreakdown.sebiChargesInr += charges.breakdown.sebiCharges;
+    chargesBreakdown.stampDutyInr += charges.breakdown.stampDuty;
+    chargesBreakdown.gstInr += charges.breakdown.gst;
 
     const enriched = {
       ...t,
       grossPnl: round2(tradeGross),
       chargesInr: charges.totalCharges,
       netAfterCharges: round2(tradeNet),
+      chargesDetail: charges.breakdown,
     };
 
     if (hasExit) {
@@ -117,6 +136,10 @@ export function analyzeTradeAutopsy(trades = []) {
 
   grossPnlInr = round2(grossPnlInr);
   totalChargesInr = round2(totalChargesInr);
+  speculativeTurnoverInr = round2(speculativeTurnoverInr);
+  Object.keys(chargesBreakdown).forEach((k) => {
+    chargesBreakdown[k] = round2(chargesBreakdown[k]);
+  });
   const netAfterChargesInr = round2(grossPnlInr - totalChargesInr);
 
   const wins = settled.filter((t) => t.netAfterCharges > 0);
@@ -259,6 +282,10 @@ export function analyzeTradeAutopsy(trades = []) {
     ? `Post-market mistake autopsy: Net after charges ₹${netAfterChargesInr}, total Indian charges ₹${totalChargesInr}. Top habit leak: ${topLeak.title} (~₹${topLeak.leakInr}). ${topLeak.detail}`
     : `Post-market ledger check: ${settled.length} closed trades, net after charges ₹${netAfterChargesInr}, charges ₹${totalChargesInr}, win rate ${winRatePct}%.`;
 
+  const brokerageSharePct =
+    totalChargesInr > 0 ? round2((chargesBreakdown.brokerageInr / totalChargesInr) * 100) : 0;
+  const govTaxesInr = round2(chargesBreakdown.sttInr + chargesBreakdown.stampDutyInr + chargesBreakdown.gstInr);
+
   return {
     totalTrades: ordered.length,
     settledTrades: settled.length,
@@ -266,6 +293,11 @@ export function analyzeTradeAutopsy(trades = []) {
     grossPnlInr,
     totalChargesInr,
     netAfterChargesInr,
+    speculativeTurnoverInr,
+    totalVolumeInr: round2(totalTurnoverInr),
+    chargesBreakdown,
+    brokerageSharePct,
+    govTaxesInr,
     feeDragPct,
     winRatePct,
     avgWinInr,
@@ -278,4 +310,34 @@ export function analyzeTradeAutopsy(trades = []) {
     leaks,
     coachPromptNotes,
   };
+}
+
+export function buildTaxAuditRows(trades = []) {
+  return [...(Array.isArray(trades) ? trades : [])]
+    .sort((a, b) => String(a.session_date || '').localeCompare(String(b.session_date || '')))
+    .map((t) => {
+      const c = computeIndianIntradayCharges(t);
+      const gross = c.hasExit ? c.grossPnl : Number(t.pnl || 0);
+      const net = c.hasExit ? c.netAfterCharges : Number(t.pnl || 0);
+      return {
+        session_date: t.session_date || String(t.created_at || '').slice(0, 10),
+        symbol: t.symbol,
+        side: t.side,
+        setup: t.setup || '',
+        status: t.status,
+        quantity: Number(t.quantity || 0),
+        entry_price: Number(t.entry_price || 0),
+        exit_price: t.exit_price !== null && t.exit_price !== undefined ? Number(t.exit_price) : '',
+        gross_pnl_inr: round2(gross),
+        abs_speculative_turnover_inr: c.hasExit ? round2(Math.abs(gross)) : 0,
+        brokerage_inr: c.breakdown.brokerage,
+        stt_inr: c.breakdown.stt,
+        exchange_txn_inr: c.breakdown.exchangeTxn,
+        sebi_fee_inr: c.breakdown.sebiCharges,
+        stamp_duty_inr: c.breakdown.stampDuty,
+        gst_inr: c.breakdown.gst,
+        total_charges_inr: c.totalCharges,
+        net_after_charges_inr: round2(net),
+      };
+    });
 }
