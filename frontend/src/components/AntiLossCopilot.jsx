@@ -564,19 +564,25 @@ export function DevilsAdvocateChallenge({ userEmail, onDecisionRecorded }) {
 /**
  * 3. Overview Anti-Loss Dashboard Strip + Behavioral Tilt Autopsy + 8:45 AM Chai Brief + Crash Stress-Test
  */
-export function BehavioralCopilotSection({ diagnostics, onNavigateAnalyzer }) {
+export function BehavioralCopilotSection({
+  diagnostics,
+  tradesCount = 0,
+  onNavigateAnalyzer,
+  onOpenJournal,
+  onOpenImport,
+}) {
   const [briefLang, setBriefLang] = useState('en');
   const [briefLoading, setBriefLoading] = useState(false);
   const [brief, setBrief] = useState(null);
+  const [briefOpen, setBriefOpen] = useState(false);
   const [speakingBrief, setSpeakingBrief] = useState(false);
 
   const moneySaved = diagnostics?.moneySaved || { totalSavedInr: 0, skippedCount: 0, reducedCount: 0, flaggedTipsCount: 0 };
-  const disciplineScore = diagnostics?.disciplineScore ?? 100;
-  const disciplineGrade = diagnostics?.disciplineGrade || 'Steady';
   const tiltSignals = diagnostics?.tiltSignals || [];
   const scenarios = diagnostics?.stressTest?.scenarios || [];
 
   const handleGenerateBrief = async (langToUse = briefLang) => {
+    setBriefOpen(true);
     setBriefLoading(true);
     try {
       const res = await pulseApi.generateMorningBrief(langToUse);
@@ -606,268 +612,263 @@ export function BehavioralCopilotSection({ diagnostics, onNavigateAnalyzer }) {
   };
 
   return (
-    <section aria-label="Anti-Loss Co-Pilot Guardrails" className="space-y-5">
-      {/* Row 1: Anti-Loss Guardrail KPIs + Quick Launchers */}
+    <section aria-label="Choose your next focus" className="space-y-4">
+      <div className="flex items-baseline justify-between gap-4">
+        <div>
+          <h2 className="text-base font-semibold tracking-[-0.015em] text-[#111827]">
+            Where do you want to focus?
+          </h2>
+          <p className="text-xs text-[#6B7280] mt-0.5">
+            Pick one workflow below — full analytics and AI tools open inside their dedicated workspace.
+          </p>
+        </div>
+      </div>
+
+      {/* 3 Calm Intent Portals (Pull Users Into Options Instead of Dumping Walls of Info) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
-        <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-[#6B7280]">Discipline Score</p>
-            <span
-              className={cn(
-                'text-xs font-semibold',
-                disciplineScore >= 80 ? 'text-[#16a34a]' : disciplineScore >= 60 ? 'text-[#b45309]' : 'text-[#dc2626]'
-              )}
-            >
-              {disciplineGrade}
-            </span>
-          </div>
-          <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] text-[#111827] tabular-nums">
-            {disciplineScore}<span className="text-base font-medium text-[#9CA3AF]">/100</span>
-          </p>
-          <div className="mt-3 h-1.5 w-full rounded-full bg-[#EEF0F3] overflow-hidden">
-            <div
-              className={cn(
-                'h-full rounded-full transition-all',
-                disciplineScore >= 80 ? 'bg-[#16a34a]' : disciplineScore >= 60 ? 'bg-[#d97706]' : 'bg-[#dc2626]'
-              )}
-              style={{ width: `${disciplineScore}%` }}
-            />
-          </div>
-          <p className="mt-2 text-xs text-[#6B7280] tabular-nums">
-            {tiltSignals.length === 0
-              ? 'Zero emotional tilt leaks detected'
-              : `${tiltSignals.length} behavioral leak${tiltSignals.length > 1 ? 's' : ''} flagged below`}
-          </p>
-        </div>
-
-        <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
-          <p className="text-xs font-medium text-[#6B7280]">Capital Protected by Co-Pilot</p>
-          <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] text-[#16a34a] tabular-nums">
-            {formatInr(moneySaved.totalSavedInr)}
-          </p>
-          <p className="mt-2 text-xs text-[#6B7280] tabular-nums">
-            {moneySaved.skippedCount} bad setups skipped · {moneySaved.reducedCount} halved · {moneySaved.flaggedTipsCount} hype tips blocked
-          </p>
-          <button
-            type="button"
-            onClick={() => onNavigateAnalyzer?.('challenge')}
-            className="mt-2 text-xs font-semibold text-[#0071e3] hover:underline inline-flex items-center gap-1 cursor-pointer"
-          >
-            Test next trade idea
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5 flex flex-col justify-between">
+        {/* Portal 1: Tradebook Import & Mistake Autopsy */}
+        <div className="rounded-2xl bg-white border border-[#EEF0F3] p-5 flex flex-col justify-between gap-4 hover:border-[#D1D5DB] transition-colors">
           <div>
-            <p className="text-xs font-medium text-[#6B7280]">WhatsApp / Telegram Tip Audit</p>
-            <p className="mt-1.5 text-sm font-semibold text-[#111827]">
-              Got a forwarded &quot;sure-shot&quot; stock tip?
-            </p>
-            <p className="mt-1 text-xs text-[#6B7280]">
-              Verify against live NSE corporate filings before risking a single rupee.
+            <p className="text-xs font-medium text-[#6B7280]">Journal &amp; Mistake Autopsy</p>
+            <h3 className="mt-1.5 text-base font-semibold text-[#111827]">
+              {tiltSignals.length > 0
+                ? `${tiltSignals.length} habit leak${tiltSignals.length > 1 ? 's' : ''} ready to audit`
+                : 'Audit habits & net NSE charges'}
+            </h3>
+            <p className="mt-1.5 text-xs text-[#6B7280] leading-relaxed">
+              {tiltSignals.length > 0
+                ? tiltSignals[0].title + (tiltSignals[0].leakAmountInr > 0 ? ` (-${formatInr(tiltSignals[0].leakAmountInr)} estimated leak).` : '.')
+                : tradesCount === 0
+                  ? 'Upload Zerodha, Groww, Dhan, or Upstox CSVs to uncover hidden fee drag and behavioral leaks.'
+                  : 'Inspect gross vs STT/brokerage net take-home, CA tax turnover, and behavioral discipline.'}
             </p>
           </div>
-          <div className="pt-3 flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#EEF0F3]">
+            <button
+              type="button"
+              onClick={() => onOpenJournal?.()}
+              className="text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Open Journal &amp; Autopsy
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            {onOpenImport && (
+              <button
+                type="button"
+                onClick={onOpenImport}
+                className="text-xs font-medium text-[#6B7280] hover:text-[#111827] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Import CSV
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Portal 2: Pre-Trade AI Research & Anti-Loss Checkers */}
+        <div className="rounded-2xl bg-white border border-[#EEF0F3] p-5 flex flex-col justify-between gap-4 hover:border-[#D1D5DB] transition-colors">
+          <div>
+            <p className="text-xs font-medium text-[#6B7280]">AI Desk &amp; Pre-Trade Guardrails</p>
+            <h3 className="mt-1.5 text-base font-semibold text-[#111827]">
+              Stress-test a stock or tip first
+            </h3>
+            <p className="mt-1.5 text-xs text-[#6B7280] leading-relaxed">
+              {moneySaved.totalSavedInr > 0
+                ? `${formatInr(moneySaved.totalSavedInr)} protected so far across ${moneySaved.skippedCount + moneySaved.flaggedTipsCount} blocked traps.`
+                : 'Run a Bull vs Bear research debate, fact-check WhatsApp stock tips, or challenge your thesis.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-[#EEF0F3]">
+            <button
+              type="button"
+              onClick={() => onNavigateAnalyzer?.('multi_agent_desk')}
+              className="text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              AI Analyzer
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-[#D1D5DB]" aria-hidden="true">·</span>
             <button
               type="button"
               onClick={() => onNavigateAnalyzer?.('tip_check')}
-              className="h-9 px-3.5 rounded-[10px] bg-[#111827] hover:bg-[#1f2937] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="text-xs font-medium text-[#4B5563] hover:text-[#111827] cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              Check a Tip
+              Tip Check
             </button>
+            <span className="text-[#D1D5DB]" aria-hidden="true">·</span>
             <button
               type="button"
               onClick={() => onNavigateAnalyzer?.('challenge')}
-              className="h-9 px-3 rounded-[10px] border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] text-xs font-medium text-[#374151] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="text-xs font-medium text-[#4B5563] hover:text-[#111827] cursor-pointer whitespace-nowrap shrink-0"
             >
               Devil&apos;s Advocate
             </button>
           </div>
         </div>
+
+        {/* Portal 3: On-Demand 8:45 AM Chai Brief */}
+        <div className="rounded-2xl bg-white border border-[#EEF0F3] p-5 flex flex-col justify-between gap-4 hover:border-[#D1D5DB] transition-colors">
+          <div>
+            <p className="text-xs font-medium text-[#6B7280]">8:45 AM Chai Brief &amp; Stress Check</p>
+            <h3 className="mt-1.5 text-base font-semibold text-[#111827]">
+              {brief ? brief.headline : '60-sec morning market pulse'}
+            </h3>
+            <p className="mt-1.5 text-xs text-[#6B7280] leading-relaxed">
+              {brief
+                ? 'Generated from live NSE quotes & your watched setups.'
+                : 'Listen in English or हिंदी before the bell, or preview portfolio -15% crash impact on demand.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#EEF0F3]">
+            <button
+              type="button"
+              disabled={briefLoading}
+              onClick={() => {
+                if (!brief && !briefOpen) {
+                  handleGenerateBrief(briefLang);
+                } else {
+                  setBriefOpen((prev) => !prev);
+                }
+              }}
+              className="text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+            >
+              <Coffee className="w-3.5 h-3.5" />
+              {briefLoading ? 'Preparing brief…' : briefOpen ? 'Hide brief' : brief ? 'Open brief' : 'Open 8:45 AM brief'}
+            </button>
+            <span className="text-[11px] text-[#9CA3AF]">EN / हिंदी</span>
+          </div>
+        </div>
       </div>
 
-      {/* Row 2: Tilt Autopsy + 8:45 AM Chai Brief + Portfolio Shock Stress-Test */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Tilt Autopsy & Behavioral Leaks */}
-        <div className="lg:col-span-6 rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-6 space-y-4">
-          <div className="flex items-center justify-between gap-3">
+      {/* Progressive Disclosure: Expanded Only When User Chooses to Open Chai Brief / Stress Check */}
+      {briefOpen && (
+        <div className="rounded-2xl bg-white border border-[#EEF0F3] p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#EEF0F3]">
             <div>
-              <h2 className="text-base font-semibold text-[#111827]">Tilt &amp; Habit Autopsy</h2>
-              <p className="text-xs text-[#6B7280] mt-0.5">
-                Computed deterministically from your real journal executions
-              </p>
-            </div>
-            <Activity className="w-4 h-4 text-[#0071e3] shrink-0" />
-          </div>
-
-          {tiltSignals.length === 0 ? (
-            <div className="rounded-xl bg-[#ECFDF5] border border-[#BBF7D0] px-4 py-3 text-xs text-[#15803d] flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                Clean execution habits so far — no stop-loss slips, revenge re-entries, or oversized single-trade risks detected.
-              </span>
-            </div>
-          ) : (
-            <div className="divide-y divide-[#EEF0F3]">
-              {tiltSignals.map((sig) => (
-                <div key={sig.code} className="py-3 first:pt-0 last:pb-0 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#111827] flex items-center gap-1.5">
-                      <AlertTriangle
-                        className={cn(
-                          'w-3.5 h-3.5 shrink-0',
-                          sig.severity === 'HIGH' ? 'text-[#dc2626]' : 'text-[#d97706]'
-                        )}
-                      />
-                      {sig.title}
-                    </span>
-                    {sig.leakAmountInr > 0 && (
-                      <span className="text-xs font-semibold text-[#dc2626] tabular-nums shrink-0">
-                        -{formatInr(sig.leakAmountInr)} leak
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-[#6B7280] leading-relaxed pl-5">{sig.detail}</p>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Crash Stress-Test Preview */}
-          {scenarios.length > 0 && (
-            <div className="pt-4 border-t border-[#EEF0F3] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-[#111827]">Portfolio Crash Stress-Test</p>
-                <span className="text-[11px] text-[#6B7280]">{diagnostics?.stressTest?.basisLabel}</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 tabular-nums">
-                {scenarios.map((sc) => (
-                  <div key={sc.id} className="rounded-xl bg-[#F9FAFB] border border-[#EEF0F3] px-3 py-2.5">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-medium text-[#374151] truncate">{sc.name}</span>
-                      <span className={cn('font-semibold shrink-0', sc.breachesLimit ? 'text-[#dc2626]' : 'text-[#b45309]')}>
-                        {sc.drawdownPct}%
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#6B7280] mt-0.5">
-                      Est. impact: {sc.projectedPnlInr >= 0 ? '+' : '-'}{formatInr(sc.projectedPnlInr)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Right: Personalized 8:45 AM Chai Brief */}
-        <div className="lg:col-span-6 rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold text-[#111827] flex items-center gap-2">
+              <h3 className="text-base font-semibold text-[#111827] flex items-center gap-2">
                 <Coffee className="w-4 h-4 text-[#0071e3]" />
                 8:45 AM Chai Brief
-              </h2>
+              </h3>
               <p className="text-xs text-[#6B7280] mt-0.5">
-                Live 60-sec briefing across your watched NSE stocks &amp; recent habits
+                Live 60-sec briefing across watched NSE stocks &amp; portfolio crash guardrails
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <div className="inline-flex rounded-xl bg-[#F3F4F6] p-0.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg bg-[#F3F4F6] p-0.5 text-xs">
                 <button
                   type="button"
-                  onClick={() => setBriefLang('en')}
+                  onClick={() => {
+                    setBriefLang('en');
+                    if (brief) handleGenerateBrief('en');
+                  }}
                   className={cn(
-                    'px-2.5 py-1 rounded-lg font-medium cursor-pointer',
-                    briefLang === 'en' ? 'bg-white text-[#111827] shadow-xs' : 'text-[#6B7280]'
+                    'px-2.5 py-1 rounded-md font-medium cursor-pointer whitespace-nowrap',
+                    briefLang === 'en' ? 'bg-white text-[#111827] shadow-2xs' : 'text-[#6B7280]'
                   )}
                 >
                   EN
                 </button>
                 <button
                   type="button"
-                  onClick={() => setBriefLang('hi')}
+                  onClick={() => {
+                    setBriefLang('hi');
+                    if (brief) handleGenerateBrief('hi');
+                  }}
                   className={cn(
-                    'px-2.5 py-1 rounded-lg font-medium cursor-pointer',
-                    briefLang === 'hi' ? 'bg-white text-[#111827] shadow-xs' : 'text-[#6B7280]'
+                    'px-2.5 py-1 rounded-md font-medium cursor-pointer whitespace-nowrap',
+                    briefLang === 'hi' ? 'bg-white text-[#111827] shadow-2xs' : 'text-[#6B7280]'
                   )}
                 >
                   हिंदी
                 </button>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="primary"
-                disabled={briefLoading}
-                onClick={() => handleGenerateBrief(briefLang)}
-              >
-                <RefreshCw className={cn('w-3.5 h-3.5', briefLoading && 'animate-spin')} />
-                {briefLoading ? 'Generating…' : brief ? 'Refresh' : 'Generate Brief'}
-              </Button>
-            </div>
-          </div>
-
-          {!brief ? (
-            <div className="rounded-xl bg-[#F9FAFB] border border-[#EEF0F3] p-5 text-xs text-[#6B7280] leading-relaxed space-y-2">
-              <p className="font-medium text-[#111827]">
-                Ready before 9:15 AM bell — grounded 100% in live NSE quotes &amp; filings.
-              </p>
-              <p>
-                Click <strong>Generate Brief</strong> for a personalized audio &amp; text pulse of NIFTY 50, your active holdings, and one risk guardrail for today.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3.5">
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-sm font-semibold text-[#111827]">{brief.headline}</p>
+              {brief?.spokenScript && (
                 <button
                   type="button"
                   onClick={handleSpeakBrief}
-                  className="h-8 px-2.5 rounded-lg border border-[#E5E7EB] text-xs font-medium text-[#374151] hover:text-[#0071e3] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="h-8 px-3 rounded-lg border border-[#E5E7EB] text-xs font-medium text-[#374151] hover:text-[#0071e3] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   {speakingBrief ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                   {speakingBrief ? 'Stop' : 'Listen'}
                 </button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={briefLoading}
+                onClick={() => handleGenerateBrief(briefLang)}
+              >
+                <RefreshCw className={cn('w-3.5 h-3.5', briefLoading && 'animate-spin')} />
+                {briefLoading ? 'Refreshing…' : 'Refresh'}
+              </Button>
+              <button
+                type="button"
+                onClick={() => setBriefOpen(false)}
+                className="text-xs font-medium text-[#6B7280] hover:text-[#111827] px-2 py-1 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+
+          {brief ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-7 space-y-3">
+                <p className="text-sm font-semibold text-[#111827]">{brief.headline}</p>
+                <p className="text-xs text-[#374151] leading-relaxed">{brief.spokenScript}</p>
+                {brief.guardrailTip && (
+                  <p className="text-xs text-[#0071e3] font-medium pt-1">
+                    Today&apos;s guardrail: {brief.guardrailTip}
+                  </p>
+                )}
               </div>
 
-              <p className="text-xs text-[#374151] leading-relaxed bg-[#F9FAFB] border border-[#EEF0F3] rounded-xl p-3.5">
-                {brief.spokenScript}
-              </p>
+              <div className="lg:col-span-5 space-y-3">
+                {brief.watchItems?.length > 0 && (
+                  <div className="divide-y divide-[#EEF0F3]">
+                    {brief.watchItems.slice(0, 4).map((w, i) => (
+                      <div key={i} className="py-2 first:pt-0 flex items-start justify-between gap-3 text-xs">
+                        <span className="font-semibold text-[#111827] shrink-0">{w.symbol}</span>
+                        <span className="text-[#4B5563] flex-1">{w.note}</span>
+                        <span
+                          className={cn(
+                            'text-[11px] font-semibold shrink-0',
+                            w.riskTone === 'CAUTION'
+                              ? 'text-[#dc2626]'
+                              : w.riskTone === 'WATCH'
+                                ? 'text-[#b45309]'
+                                : 'text-[#16a34a]'
+                          )}
+                        >
+                          {w.riskTone}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
-              {brief.watchItems?.length > 0 && (
-                <div className="divide-y divide-[#EEF0F3]">
-                  {brief.watchItems.slice(0, 4).map((w, i) => (
-                    <div key={i} className="py-2 flex items-start justify-between gap-3 text-xs">
-                      <span className="font-semibold text-[#111827] shrink-0">{w.symbol}</span>
-                      <span className="text-[#4B5563] flex-1">{w.note}</span>
-                      <span
-                        className={cn(
-                          'text-[11px] font-semibold shrink-0',
-                          w.riskTone === 'CAUTION'
-                            ? 'text-[#dc2626]'
-                            : w.riskTone === 'WATCH'
-                              ? 'text-[#b45309]'
-                              : 'text-[#16a34a]'
-                        )}
-                      >
-                        {w.riskTone}
-                      </span>
+                {scenarios.length > 0 && (
+                  <div className="pt-3 border-t border-[#EEF0F3] space-y-1.5 tabular-nums">
+                    <p className="text-[11px] font-semibold text-[#6B7280]">Crash Stress Preview</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {scenarios.slice(0, 2).map((sc) => (
+                        <div key={sc.id} className="text-xs">
+                          <span className="text-[#374151] block truncate">{sc.name}</span>
+                          <strong className={cn(sc.breachesLimit ? 'text-[#dc2626]' : 'text-[#b45309]')}>
+                            {sc.drawdownPct}% ({sc.projectedPnlInr >= 0 ? '+' : '-'}{formatInr(sc.projectedPnlInr)})
+                          </strong>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
-
-              {brief.guardrailTip && (
-                <p className="text-xs text-[#0071e3] font-medium">
-                  Today&apos;s guardrail: {brief.guardrailTip}
-                </p>
-              )}
+                  </div>
+                )}
+              </div>
             </div>
+          ) : (
+            <p className="text-xs text-[#6B7280]">Preparing morning briefing from live NSE feeds…</p>
           )}
         </div>
-      </div>
+      )}
     </section>
   );
 }

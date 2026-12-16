@@ -414,8 +414,11 @@ export function OverviewView({
   onNavigateAnalyzer,
 }) {
   const [seedingSample, setSeedingSample] = useState(false);
-  const [guideDismissed, setGuideDismissed] = useState(false);
-  const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
+
+  const disciplineScore = diagnostics?.disciplineScore ?? 100;
+  const disciplineGrade = diagnostics?.disciplineGrade || 'Steady';
+  const tiltCount = diagnostics?.tiltSignals?.length || 0;
+  const protectedInr = diagnostics?.moneySaved?.totalSavedInr || 0;
 
   const stats = useMemo(() => {
     const netPnl = trades.reduce((acc, t) => acc + Number(t.pnl || 0), 0);
@@ -485,29 +488,17 @@ export function OverviewView({
     }
   };
 
-  const handleOpenAnalyzer = () => {
-    if (launchingAnalyzer) return;
-    setLaunchingAnalyzer(true);
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    window.setTimeout(() => {
-      setLaunchingAnalyzer(false);
-      onNavigate('analyzer');
-    }, reduced ? 80 : 300);
-  };
-
   return (
     <div className="-mx-4 -my-5 px-6 py-6 sm:-mx-6 sm:-my-8 sm:px-8 sm:py-8 lg:-mx-10 lg:-my-10 lg:px-8 lg:py-8 bg-[#F7F8FA]">
-      <div className="mx-auto max-w-[1120px] space-y-6">
-        {/* 1. Top Header */}
+      <div className="mx-auto max-w-[1120px] space-y-7">
+        {/* 1. Calm Header */}
         <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-[#6B7280]">
-              Educational NSE Paper Journal · Track entries, stop limits, and strategy habits
+              NSE Paper Journal · Execution &amp; Risk Desk
             </p>
             <h1 className="text-[28px] sm:text-[32px] font-semibold tracking-[-0.025em] leading-[1.15] text-[#111827] mt-1">
-              Intraday Overview
+              Overview
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -517,7 +508,7 @@ export function OverviewView({
               className="h-10 px-3.5 rounded-[10px] text-sm font-medium text-[#4B5563] hover:text-[#111827] hover:bg-[#EEF0F3]/80 inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
             >
               <FileUp className="w-4 h-4" />
-              Import backup
+              Import CSV
             </button>
             <button
               type="button"
@@ -530,33 +521,32 @@ export function OverviewView({
           </div>
         </header>
 
-        {/* 2. Hero P&L Card (Focal Point) */}
+        {/* 2. Unified Focal Portfolio Surface (Single Elevation + Hairline 4-Column Summary Strip) */}
         <section
           aria-labelledby="overview-hero-pnl"
-          className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-6 sm:p-7"
+          className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
             <div>
-              <p id="overview-hero-pnl" className="text-xs font-medium text-[#6B7280]">
-                Net Paper / Trade P&amp;L
-              </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-3">
-                <p
-                  className={cn(
-                    'text-[40px] sm:text-[48px] font-bold tracking-[-0.03em] leading-none tabular-nums',
-                    stats.netPnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
-                  )}
-                >
-                  {stats.netPnl >= 0 ? '+' : ''}
-                  {formatInr(stats.netPnl)}
-                </p>
-                <span className="inline-flex items-center rounded-full bg-[#F3F4F6] border border-[#E5E7EB] px-3 py-1 text-xs font-medium text-[#4B5563] tabular-nums">
+              <p id="overview-hero-pnl" className="text-xs font-medium text-[#6B7280] flex flex-wrap items-center gap-2">
+                <span>Net Paper P&amp;L</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">
                   {stats.closedCount} closed · {stats.openCount} open · {stats.reviewCount} review
                 </span>
-              </div>
+              </p>
+              <p
+                className={cn(
+                  'mt-2.5 text-[40px] sm:text-[48px] font-bold tracking-[-0.03em] leading-none tabular-nums',
+                  stats.netPnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
+                )}
+              >
+                {stats.netPnl >= 0 ? '+' : ''}
+                {formatInr(stats.netPnl)}
+              </p>
               {trades.length === 0 && (
-                <p className="mt-2 text-xs text-[#6B7280]">
-                  Log your first paper or live NSE trade to see net return and curve updates.
+                <p className="mt-2.5 text-xs text-[#6B7280]">
+                  Log a trade or import a Zerodha / Groww CSV to populate your equity curve.
                 </p>
               )}
             </div>
@@ -568,141 +558,66 @@ export function OverviewView({
               />
             )}
           </div>
-        </section>
 
-        {/* 3. KPI Row: 3 Separate Compact Stat Cards */}
-        <section aria-label="Key trading metrics" className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
-          {/* Win Rate */}
-          <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
-            <p className="text-xs font-medium text-[#6B7280]">Win Rate</p>
-            <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] leading-tight text-[#111827] tabular-nums">
-              {stats.winRate}%
-            </p>
-            <div className="mt-3 h-1.5 w-full rounded-full bg-[#EEF0F3] overflow-hidden" aria-hidden="true">
-              <div
-                className={cn(
-                  'h-full rounded-full transition-all duration-150',
-                  stats.closedCount > 0 ? 'bg-[#16a34a]' : 'bg-[#D1D5DB]'
-                )}
-                style={{ width: `${Math.min(100, Math.max(0, stats.winRate))}%` }}
-              />
+          <div
+            aria-label="Key trading metrics"
+            className="border-t border-[#EEF0F3] grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#EEF0F3] tabular-nums"
+          >
+            <div className="px-6 py-4">
+              <p className="text-xs font-medium text-[#6B7280]">Win Rate</p>
+              <p className="mt-1 text-xl font-bold text-[#111827]">{stats.winRate}%</p>
+              <p className="mt-0.5 text-[11px] text-[#6B7280]">
+                {stats.winCount} of {stats.closedCount} closed
+              </p>
             </div>
-            <p className="mt-2 text-xs text-[#6B7280] tabular-nums">
-              {stats.winCount} winning of {stats.closedCount} closed
-            </p>
-          </div>
 
-          {/* Open & Needs Review */}
-          <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
-            <p className="text-xs font-medium text-[#6B7280]">Open &amp; Needs Review</p>
-            <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] leading-tight text-[#111827] tabular-nums">
-              {stats.openCount + stats.reviewCount}
-            </p>
-            <p className="mt-3 flex flex-wrap items-center gap-x-2 text-xs text-[#4B5563] tabular-nums">
-              <span className="font-medium text-[#0071e3]">{stats.openCount} active</span>
-              <span className="text-[#D1D5DB]" aria-hidden="true">·</span>
-              <span className="font-medium text-[#B45309]">{stats.reviewCount} needs review</span>
-            </p>
-          </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('journal')}
+              className="px-6 py-4 text-left hover:bg-[#F9FAFB] transition-colors cursor-pointer"
+            >
+              <p className="text-xs font-medium text-[#6B7280]">Discipline</p>
+              <p className="mt-1 text-xl font-bold text-[#111827]">
+                {disciplineScore}
+                <span className="text-sm font-medium text-[#9CA3AF]">/100</span>
+              </p>
+              <p className={cn('mt-0.5 text-[11px] font-medium', tiltCount > 0 ? 'text-[#b45309]' : 'text-[#16a34a]')}>
+                {tiltCount > 0 ? `${tiltCount} habit leak${tiltCount > 1 ? 's' : ''} →` : `${disciplineGrade} →`}
+              </p>
+            </button>
 
-          {/* Active Price Alerts */}
-          <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
-            <p className="text-xs font-medium text-[#6B7280]">Active Price Alerts</p>
-            <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] leading-tight text-[#0071e3] tabular-nums">
-              {stats.activeAlerts}
-            </p>
-            <p className="mt-2 text-xs text-[#6B7280]">
-              Threshold watchers tracking NSE levels
-            </p>
+            <button
+              type="button"
+              onClick={() => (onNavigateAnalyzer ? onNavigateAnalyzer('challenge') : onNavigate('analyzer'))}
+              className="px-6 py-4 text-left hover:bg-[#F9FAFB] transition-colors cursor-pointer"
+            >
+              <p className="text-xs font-medium text-[#6B7280]">Capital Protected</p>
+              <p className="mt-1 text-xl font-bold text-[#16a34a]">{formatInr(protectedInr)}</p>
+              <p className="mt-0.5 text-[11px] text-[#0071e3] font-medium">Stress-test next trade →</p>
+            </button>
+
             <button
               type="button"
               onClick={() => onNavigate('alerts')}
-              className="mt-2 text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] hover:underline inline-flex items-center gap-1 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
+              className="px-6 py-4 text-left hover:bg-[#F9FAFB] transition-colors cursor-pointer"
             >
-              Manage NSE watchers
-              <ArrowRight className="w-3.5 h-3.5" />
+              <p className="text-xs font-medium text-[#6B7280]">Price Watchers</p>
+              <p className="mt-1 text-xl font-bold text-[#0071e3]">{stats.activeAlerts}</p>
+              <p className="mt-0.5 text-[11px] text-[#0071e3] font-medium">Manage alerts →</p>
             </button>
           </div>
         </section>
 
-        {/* 3.5 Anti-Loss Co-Pilot: Discipline Score, Capital Protected, Tilt Autopsy, 8:45 AM Chai Brief */}
+        {/* 3. Progressive-Disclosure Intent Portals (Pull User Into Specific Workflows) */}
         <BehavioralCopilotSection
           diagnostics={diagnostics}
+          tradesCount={trades.length}
+          onOpenJournal={() => onNavigate('journal')}
+          onOpenImport={onOpenImportModal}
           onNavigateAnalyzer={(targetMode) =>
             onNavigateAnalyzer ? onNavigateAnalyzer(targetMode) : onNavigate('analyzer')
           }
         />
-
-        {/* 4. Slim Dismissible-Style "How to use" Stepper */}
-        {!guideDismissed ? (
-          <section
-            aria-label="How to use this workspace"
-            className="rounded-2xl bg-[#F2F7FF] border border-[#DCE8FA] px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3"
-          >
-            <div className="flex flex-col md:flex-row md:items-center gap-2.5 md:gap-4 flex-1 min-w-0">
-              <span className="text-xs font-semibold text-[#374151] whitespace-nowrap shrink-0">
-                How to use
-              </span>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
-                <button
-                  type="button"
-                  onClick={onOpenLogModal}
-                  className="inline-flex items-center gap-2 text-xs font-medium text-[#374151] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
-                >
-                  <span className="w-5 h-5 rounded-full bg-[#0071e3]/12 text-[#0071e3] text-[11px] font-semibold inline-flex items-center justify-center shrink-0 tabular-nums">
-                    1
-                  </span>
-                  <span>Log a trade &amp; safety stop</span>
-                </button>
-
-                <div className="hidden md:block flex-1 h-px bg-[#D5E4FA] min-w-4" aria-hidden="true" />
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('journal')}
-                  className="inline-flex items-center gap-2 text-xs font-medium text-[#374151] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
-                >
-                  <span className="w-5 h-5 rounded-full bg-[#0071e3]/12 text-[#0071e3] text-[11px] font-semibold inline-flex items-center justify-center shrink-0 tabular-nums">
-                    2
-                  </span>
-                  <span>Close &amp; track P&amp;L</span>
-                </button>
-
-                <div className="hidden md:block flex-1 h-px bg-[#D5E4FA] min-w-4" aria-hidden="true" />
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('analyzer')}
-                  className="inline-flex items-center gap-2 text-xs font-medium text-[#374151] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
-                >
-                  <span className="w-5 h-5 rounded-full bg-[#0071e3]/12 text-[#0071e3] text-[11px] font-semibold inline-flex items-center justify-center shrink-0 tabular-nums">
-                    3
-                  </span>
-                  <span>Check any stock with AI</span>
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setGuideDismissed(true)}
-              aria-label="Dismiss quick guide"
-              className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#6B7280] hover:text-[#111827] hover:bg-white/70 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </section>
-        ) : (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setGuideDismissed(false)}
-              className="text-xs font-medium text-[#6B7280] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
-            >
-              Show 3-step guide
-            </button>
-          </div>
-        )}
 
         {/* 5. Two-Column Section (2/3 Recent Trades + 1/3 By Strategy) */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -880,42 +795,6 @@ export function OverviewView({
                 })}
               </div>
             )}
-          </div>
-        </section>
-
-        {/* 6. Full-Width AI Research & Debate Banner (Single Elevation) */}
-        <section
-          aria-labelledby="overview-ai-debate-title"
-          className="rounded-2xl border border-[#DCE8FA] bg-gradient-to-r from-[#EFF6FF] via-[#F7FAFF] to-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-6 sm:p-7"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-            <div className="max-w-xl">
-              <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
-                AI Research &amp; Debate
-              </p>
-              <h2
-                id="overview-ai-debate-title"
-                className="text-[20px] font-semibold tracking-[-0.015em] text-[#111827] mt-1"
-              >
-                Check any stock before risking capital
-              </h2>
-              <p className="text-sm text-[#6B7280] mt-1 leading-relaxed">
-                Pick any NSE symbol to run our live Gemini &amp; NVIDIA Bull vs Bear debate with cited filings and stop limits.
-              </p>
-            </div>
-
-            <div className="shrink-0">
-              <button
-                type="button"
-                disabled={launchingAnalyzer}
-                onClick={handleOpenAnalyzer}
-                className="h-11 px-5 rounded-xl bg-[#0071e3] hover:bg-[#0062c4] text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/45"
-              >
-                <Sparkles className="w-4 h-4" />
-                {launchingAnalyzer ? 'Opening analyzer…' : 'Open AI Analyzer'}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
           </div>
         </section>
       </div>
