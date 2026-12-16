@@ -179,7 +179,8 @@ const RISK_POLICY_CAPS = {
   shockDropRatio: 0.15,
 };
 
-function loadSavedCalcDefaults() {
+function loadSavedCalcDefaults(isGuest = false) {
+  if (isGuest) return { capital: '1000000', riskPct: '1' };
   try {
     const raw = window.localStorage.getItem(RISK_CALC_STORAGE_KEY);
     if (!raw) return { capital: '1000000', riskPct: '1' };
@@ -698,8 +699,9 @@ function PositionSizeCalculator({
   openExposure,
   onCreateTrade,
   loadedTradeRequest,
+  isGuest = false,
 }) {
-  const savedDefaults = useMemo(() => loadSavedCalcDefaults(), []);
+  const savedDefaults = useMemo(() => loadSavedCalcDefaults(isGuest), [isGuest]);
   const [riskPct, setRiskPct] = useState(savedDefaults.riskPct);
   const [selectedSeedId, setSelectedSeedId] = useState('');
   const [side, setSide] = useState('LONG');
@@ -739,6 +741,10 @@ function PositionSizeCalculator({
   };
 
   const handleSaveDefaults = () => {
+    if (isGuest) {
+      toast.info('Guest mode does not save defaults. Sign in with Email or Google to save progress.');
+      return;
+    }
     try {
       window.localStorage.setItem(
         RISK_CALC_STORAGE_KEY,
@@ -751,7 +757,7 @@ function PositionSizeCalculator({
   };
 
   const handleReset = () => {
-    const def = loadSavedCalcDefaults();
+    const def = loadSavedCalcDefaults(isGuest);
     onCapitalChange(def.capital);
     setRiskPct(def.riskPct);
     setSelectedSeedId('');
@@ -1163,6 +1169,7 @@ function PositionSizeCalculator({
 
 export function JournalView({
   trades,
+  isGuest = false,
   compactRows,
   onSelectTrade,
   onCreateTrade,
@@ -1172,7 +1179,7 @@ export function JournalView({
   onOpenLogModal,
   onOpenImportModal,
 }) {
-  const savedCalcDefaults = useMemo(() => loadSavedCalcDefaults(), []);
+  const savedCalcDefaults = useMemo(() => loadSavedCalcDefaults(isGuest), [isGuest]);
   const [capitalInput, setCapitalInput] = useState(savedCalcDefaults.capital);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -1183,10 +1190,10 @@ export function JournalView({
   const [calcSeedReq, setCalcSeedReq] = useState(null);
 
   const paperCapital = Math.max(1000, Number(capitalInput) || 1000000);
-  const autopsySignature = `${trades.length}_${trades[0]?.id || ''}_${trades[0]?.status || ''}_${trades[0]?.pnl ?? ''}`;
+  const autopsySignature = `${trades.length}_${trades[0]?.id || ''}_${trades[0]?.status || ''}_${trades[0]?.pnl ?? ''}_${isGuest ? 'g' : 'u'}`;
   const { data: autopsyData } = useQuery({
     queryKey: ['pulse-autopsy', autopsySignature],
-    queryFn: () => pulseApi.getTradeAutopsy(),
+    queryFn: () => pulseApi.getTradeAutopsy(isGuest ? trades : null),
     staleTime: 20_000,
     retry: false,
   });
@@ -1834,6 +1841,7 @@ export function JournalView({
         openExposure={journalMetrics.openExposure}
         onCreateTrade={onCreateTrade}
         loadedTradeRequest={calcSeedReq}
+        isGuest={isGuest}
       />
     </div>
   );
@@ -2895,7 +2903,7 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
   );
 }
 
-export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
+export function SettingsView({ user, onUpdatePreferences, onOpenImportModal, onExitGuestToSignIn }) {
   const queryClient = useQueryClient();
   const prefs = user?.preferences || {};
   const [busyKey, setBusyKey] = useState('');
@@ -2997,7 +3005,8 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
     },
   ];
 
-  const isUnlimited = Boolean(plan?.unlimited || plan?.tier === 'FOUNDER');
+  const isGuestSession = Boolean(user?.isGuest || user?.authMode === 'guest' || plan?.isGuest);
+  const isUnlimited = Boolean(plan?.unlimited || plan?.tier === 'FOUNDER' || plan?.tier === 'GUEST');
   const usagePct = isUnlimited
     ? 100
     : plan && plan.dailyAiLimit > 0
@@ -3030,11 +3039,17 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
           )}
           <div className="min-w-0">
             <h2 className="text-base font-semibold text-[#1d1d1f] truncate">{user?.displayName || 'Trader'}</h2>
-            <p className="text-xs text-[#6e6e73] truncate">{user?.email}</p>
+            <p className="text-xs text-[#6e6e73] truncate">
+              {isGuestSession ? 'Temporary session · No progress saved' : user?.email}
+            </p>
           </div>
         </div>
         <span className="text-xs font-medium text-[#6e6e73] capitalize shrink-0">
-          {user?.authMode === 'google' ? 'Google Account' : `${user?.authMode || 'account'} session`}
+          {user?.authMode === 'google'
+            ? 'Google Account'
+            : isGuestSession
+              ? 'Guest mode (ephemeral)'
+              : `${user?.authMode || 'account'} session`}
         </span>
       </div>
 
@@ -3048,19 +3063,36 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
               </p>
               <h2 className="text-lg font-bold text-[#1d1d1f] mt-1">
                 {plan.planLabel} ·{' '}
-                {isUnlimited
-                  ? 'Owner Access (No daily cap)'
-                  : plan.monthlyPriceInr > 0
-                    ? `₹${plan.monthlyPriceInr}/month`
-                    : '₹0/month'}
+                {isGuestSession
+                  ? 'Session Only (No progress saved)'
+                  : isUnlimited
+                    ? 'Owner Access (No daily cap)'
+                    : plan.monthlyPriceInr > 0
+                      ? `₹${plan.monthlyPriceInr}/month`
+                      : '₹0/month'}
               </h2>
             </div>
             <span className="text-xs font-semibold text-[#1d1d1f]">
-              {isUnlimited
-                ? 'Unlimited AI debates · Founder Access'
-                : `${plan.remainingToday} / ${plan.dailyAiLimit} AI debates remaining today`}
+              {isGuestSession
+                ? 'Unlimited AI for this session'
+                : isUnlimited
+                  ? 'Unlimited AI debates · Founder Access'
+                  : `${plan.remainingToday} / ${plan.dailyAiLimit} AI debates remaining today`}
             </span>
           </div>
+
+          {isGuestSession && (
+            <div className="rounded-xl border border-[#f59e0b]/35 bg-[#fffbeb] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#92400e]">
+              <span>
+                Your trades, alerts, and AI audits stay in browser memory only and vanish as soon as you refresh.
+              </span>
+              {onExitGuestToSignIn && (
+                <Button variant="primary" size="sm" onClick={onExitGuestToSignIn}>
+                  Sign in with Google / Email
+                </Button>
+              )}
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs text-[#6e6e73]">

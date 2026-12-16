@@ -27,6 +27,17 @@ const FOUNDER_PLAN_META = {
   unlimited: true,
 };
 
+const GUEST_PLAN_META = {
+  tier: 'GUEST',
+  label: 'Guest Unlimited',
+  monthlyPriceInr: 0,
+  annualPriceInr: 0,
+  annualSavingsInr: 0,
+  dailyAiLimit: 999999,
+  unlimited: true,
+  isGuest: true,
+};
+
 export function getFounderEmailSet() {
   const envList = String(process.env.FOUNDER_EMAILS || '')
     .split(',')
@@ -633,6 +644,37 @@ export function createSession(
   };
 }
 
+export function createGuestSession(displayName = 'Guest Trader') {
+  const cleanName = String(displayName || 'Guest Trader').trim() || 'Guest Trader';
+  const guestEmail = `guest_${crypto.randomBytes(6).toString('hex')}@guest.pulse.local`;
+  const token = signHmacToken(
+    {
+      email: guestEmail,
+      displayName: cleanName,
+      authMode: 'guest',
+      isGuest: true,
+      emailVerified: false,
+      iat: Date.now(),
+      jti: crypto.randomBytes(10).toString('hex'),
+    },
+    'pulse_v1'
+  );
+
+  return {
+    token,
+    user: {
+      email: guestEmail,
+      displayName: cleanName,
+      authMode: 'guest',
+      isGuest: true,
+      avatarUrl: null,
+      googleSub: null,
+      emailVerified: false,
+      preferences: { ...DEFAULT_USER_PREFERENCES },
+    },
+  };
+}
+
 export function getSessionByToken(db, token) {
   if (!token || typeof token !== 'string') return null;
 
@@ -653,6 +695,7 @@ export function getSessionByToken(db, token) {
       email: row.email,
       displayName: row.display_name,
       authMode: row.auth_mode,
+      isGuest: false,
       avatarUrl: row.avatar_url || account?.avatar_url || null,
       googleSub: row.google_sub || account?.google_sub || null,
       emailVerified: Boolean(row.email_verified || account?.email_verified),
@@ -662,6 +705,21 @@ export function getSessionByToken(db, token) {
 
   const verified = verifyHmacToken(token, 'pulse_v1');
   if (!verified?.email) return null;
+
+  // Ephemeral guest sessions never touch registered_accounts or user_sessions
+  if (verified.isGuest || verified.authMode === 'guest') {
+    return {
+      token,
+      email: verified.email,
+      displayName: verified.displayName || 'Guest Trader',
+      authMode: 'guest',
+      isGuest: true,
+      avatarUrl: null,
+      googleSub: null,
+      emailVerified: false,
+      preferences: { ...DEFAULT_USER_PREFERENCES },
+    };
+  }
 
   const account = getAccountByEmail(db, verified.email);
   const prefs = account
@@ -734,9 +792,36 @@ export function hashOtp(email, code) {
   return sha256(`${String(email).trim().toLowerCase()}:${String(code).trim()}`);
 }
 
-export function getUserQuotaSnapshot(db, email, now = new Date()) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
+export function getUserQuotaSnapshot(db, emailOrSession, now = new Date()) {
+  const isGuest =
+    typeof emailOrSession === 'object' &&
+    Boolean(emailOrSession?.isGuest || emailOrSession?.authMode === 'guest');
   const todayIst = getTodayIstDate(now);
+  if (isGuest) {
+    return {
+      tier: GUEST_PLAN_META.tier,
+      planLabel: GUEST_PLAN_META.label,
+      unlimited: true,
+      isGuest: true,
+      monthlyPriceInr: 0,
+      annualPriceInr: 0,
+      annualSavingsInr: 0,
+      dailyAiUsed: 0,
+      dailyAiLimit: GUEST_PLAN_META.dailyAiLimit,
+      remainingToday: GUEST_PLAN_META.dailyAiLimit,
+      totalAiCalls: 0,
+      estimatedAiCostInr: 0,
+      usageDate: todayIst,
+      paymentGatewayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+      catalog: Object.values(PLAN_CATALOG),
+    };
+  }
+
+  const cleanEmail = String(
+    typeof emailOrSession === 'object' ? emailOrSession?.email || '' : emailOrSession || ''
+  )
+    .trim()
+    .toLowerCase();
   const account = cleanEmail ? getAccountByEmail(db, cleanEmail) : null;
   const isFounder = isFounderUnlimitedAccount(account, cleanEmail);
   const rawTier = isFounder ? 'FOUNDER' : String(account?.plan_tier || 'FREE').toUpperCase();
@@ -751,6 +836,7 @@ export function getUserQuotaSnapshot(db, email, now = new Date()) {
     tier: planMeta.tier,
     planLabel: planMeta.label,
     unlimited: Boolean(planMeta.unlimited),
+    isGuest: false,
     monthlyPriceInr: planMeta.monthlyPriceInr,
     annualPriceInr: planMeta.annualPriceInr,
     annualSavingsInr: planMeta.annualSavingsInr,
@@ -765,8 +851,22 @@ export function getUserQuotaSnapshot(db, email, now = new Date()) {
   };
 }
 
-export function consumeAiQuota(db, email, { estimatedCostInr = 0.65, now = new Date() } = {}) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
+export function consumeAiQuota(db, emailOrSession, { estimatedCostInr = 0.65, now = new Date() } = {}) {
+  const isGuest =
+    typeof emailOrSession === 'object' &&
+    Boolean(emailOrSession?.isGuest || emailOrSession?.authMode === 'guest');
+  if (isGuest) {
+    return {
+      allowed: true,
+      quota: getUserQuotaSnapshot(db, emailOrSession, now),
+    };
+  }
+
+  const cleanEmail = String(
+    typeof emailOrSession === 'object' ? emailOrSession?.email || '' : emailOrSession || ''
+  )
+    .trim()
+    .toLowerCase();
   if (!cleanEmail) {
     return { allowed: false, quota: getUserQuotaSnapshot(db, '', now) };
   }

@@ -10,7 +10,7 @@ import { ImportReviewModal, LegalModal, LogTradeModal, TradeInspectorDrawer } fr
 import { AiAnalyzerView, AlertsView, JournalView, OverviewView, SettingsView } from '@/components/WorkspaceViews';
 import { BrandWordmark } from '@/components/ui/BrandWordmark';
 import { Button } from '@/components/ui/button';
-import { getStoredToken, pulseApi, setStoredToken } from '@/lib/api';
+import { getStoredToken, isEphemeralMemorySession, pulseApi, setStoredToken } from '@/lib/api';
 import { consumeGoogleOAuthCallback, disableGoogleAutoSelect } from '@/lib/googleAuth';
 import {
   computeAlertsSyncPayloadIfNeeded,
@@ -141,6 +141,7 @@ function PulseAppShell() {
 
   const user = meData?.user || null;
   const isAuthenticated = Boolean(user);
+  const isGuest = Boolean(user?.isGuest || user?.authMode === 'guest' || isEphemeralMemorySession());
 
   // Live NSE MCP intraday data for hero 3D graph
   const { data: intradayPayload, isLoading: intradayLoading } = useQuery({
@@ -150,32 +151,35 @@ function PulseAppShell() {
     refetchInterval: user?.preferences?.autoRefreshQuotes ? 45_000 : false,
   });
 
-  // Authenticated workspace queries
+  // Authenticated workspace queries (guest state stays strictly in session memory)
   const { data: tradesData } = useQuery({
     queryKey: ['pulse-trades'],
     queryFn: () => pulseApi.getTrades(),
     enabled: isAuthenticated,
+    staleTime: isGuest ? Infinity : 0,
   });
 
   const { data: alertsData } = useQuery({
     queryKey: ['pulse-alerts'],
     queryFn: () => pulseApi.getAlerts(),
     enabled: isAuthenticated,
+    staleTime: isGuest ? Infinity : 0,
   });
 
   const { data: diagnosticsData } = useQuery({
     queryKey: ['pulse-copilot-diagnostics'],
     queryFn: () => pulseApi.getCopilotDiagnostics(),
     enabled: isAuthenticated,
+    staleTime: isGuest ? Infinity : 0,
   });
 
   const trades = tradesData?.trades || [];
   const alerts = alertsData?.alerts || [];
   const diagnostics = diagnosticsData || null;
 
-  // Reconcile server journal with browser localStorage backup across page refreshes / ephemeral serverless containers
+  // Reconcile server journal with browser localStorage backup (Email/Google only — NEVER for guests)
   useEffect(() => {
-    if (!isAuthenticated || !user?.email || !tradesData?.trades) return;
+    if (!isAuthenticated || isGuest || !user?.email || !tradesData?.trades) return;
     let cancelled = false;
     const syncPayload = computeSyncPayloadIfNeeded(user.email, tradesData.trades);
     if (!syncPayload) return;
@@ -193,11 +197,11 @@ function PulseAppShell() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, user?.email, tradesData?.trades, qc]);
+  }, [isAuthenticated, isGuest, user?.email, tradesData?.trades, qc]);
 
-  // Reconcile server alerts with browser localStorage backup across serverless containers
+  // Reconcile server alerts with browser localStorage backup (Email/Google only — NEVER for guests)
   useEffect(() => {
-    if (!isAuthenticated || !user?.email || !alertsData?.alerts) return;
+    if (!isAuthenticated || isGuest || !user?.email || !alertsData?.alerts) return;
     let cancelled = false;
     const syncPayload = computeAlertsSyncPayloadIfNeeded(user.email, alertsData.alerts);
     if (!syncPayload) return;
@@ -215,11 +219,11 @@ function PulseAppShell() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, user?.email, alertsData?.alerts, qc]);
+  }, [isAuthenticated, isGuest, user?.email, alertsData?.alerts, qc]);
 
-  // Reconcile server Anti-Loss Co-Pilot state with browser localStorage backup across serverless restarts
+  // Reconcile server Anti-Loss Co-Pilot state with browser localStorage backup (Email/Google only)
   useEffect(() => {
-    if (!isAuthenticated || !user?.email || !diagnosticsData) return;
+    if (!isAuthenticated || isGuest || !user?.email || !diagnosticsData) return;
     let cancelled = false;
     const syncPayload = computeCopilotSyncIfNeeded(user.email, diagnosticsData);
     if (!syncPayload) return;
@@ -240,11 +244,19 @@ function PulseAppShell() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, user?.email, diagnosticsData, qc]);
+  }, [isAuthenticated, isGuest, user?.email, diagnosticsData, qc]);
 
   const createTradeMut = useMutation({
     mutationFn: (payload) => pulseApi.createTrade(payload),
     onSuccess: (res) => {
+      if (isGuest) {
+        if (res?.trade) {
+          qc.setQueryData(['pulse-trades'], (old) => ({
+            trades: [res.trade, ...(old?.trades || []).filter((t) => t.id !== res.trade.id)],
+          }));
+        }
+        return;
+      }
       if (user?.email && res?.trade) {
         recordBackupUpsert(user.email, res.trade);
       }
@@ -256,6 +268,15 @@ function PulseAppShell() {
   const updateTradeMut = useMutation({
     mutationFn: ({ id, payload }) => pulseApi.updateTrade(id, payload),
     onSuccess: (res) => {
+      if (isGuest) {
+        if (res?.trade) {
+          qc.setQueryData(['pulse-trades'], (old) => ({
+            trades: (old?.trades || []).map((t) => (t.id === res.trade.id ? { ...t, ...res.trade } : t)),
+          }));
+          setInspectedTrade((cur) => (cur && cur.id === res.trade.id ? { ...cur, ...res.trade } : cur));
+        }
+        return;
+      }
       if (user?.email && res?.trade) {
         recordBackupUpsert(user.email, res.trade);
       }
@@ -268,6 +289,13 @@ function PulseAppShell() {
   const deleteTradeMut = useMutation({
     mutationFn: (id) => pulseApi.deleteTrade(id),
     onSuccess: (_, id) => {
+      if (isGuest) {
+        qc.setQueryData(['pulse-trades'], (old) => ({
+          trades: (old?.trades || []).filter((t) => t.id !== id),
+        }));
+        setInspectedTrade((cur) => (cur && cur.id === id ? null : cur));
+        return;
+      }
       if (user?.email && id) {
         recordBackupDelete(user.email, id);
       }
@@ -280,6 +308,14 @@ function PulseAppShell() {
   const createAlertMut = useMutation({
     mutationFn: (payload) => pulseApi.createAlert(payload),
     onSuccess: (res) => {
+      if (isGuest) {
+        if (res?.alert) {
+          qc.setQueryData(['pulse-alerts'], (old) => ({
+            alerts: [res.alert, ...(old?.alerts || []).filter((a) => a.id !== res.alert.id)],
+          }));
+        }
+        return;
+      }
       if (user?.email && res?.alert) {
         recordAlertBackupUpsert(user.email, res.alert);
       }
@@ -289,7 +325,15 @@ function PulseAppShell() {
 
   const toggleAlertMut = useMutation({
     mutationFn: ({ id, active }) => pulseApi.updateAlert(id, { active }),
-    onSuccess: (res) => {
+    onSuccess: (res, vars) => {
+      if (isGuest) {
+        qc.setQueryData(['pulse-alerts'], (old) => ({
+          alerts: (old?.alerts || []).map((a) =>
+            a.id === vars.id ? { ...a, active: res?.alert?.active ?? (vars.active ? 1 : 0) } : a
+          ),
+        }));
+        return;
+      }
       if (user?.email && res?.alert) {
         recordAlertBackupUpsert(user.email, res.alert);
       }
@@ -300,6 +344,12 @@ function PulseAppShell() {
   const deleteAlertMut = useMutation({
     mutationFn: (id) => pulseApi.deleteAlert(id),
     onSuccess: (_, id) => {
+      if (isGuest) {
+        qc.setQueryData(['pulse-alerts'], (old) => ({
+          alerts: (old?.alerts || []).filter((a) => a.id !== id),
+        }));
+        return;
+      }
       if (user?.email && id) {
         recordAlertBackupDelete(user.email, id);
       }
@@ -309,15 +359,28 @@ function PulseAppShell() {
 
   const updatePrefsMut = useMutation({
     mutationFn: (prefs) => pulseApi.updatePreferences(prefs),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pulse-me'] }),
+    onSuccess: (res) => {
+      if (isGuest) {
+        qc.setQueryData(['pulse-me'], (old) =>
+          old?.user ? { user: { ...old.user, preferences: res?.preferences || old.user.preferences } } : old
+        );
+        return;
+      }
+      qc.invalidateQueries({ queryKey: ['pulse-me'] });
+    },
   });
 
   const handleAuthenticated = async (loggedInUser) => {
     const nextRoute = postAuthRedirect || '/workspace/overview';
     setPostAuthRedirect('/workspace/overview');
     qc.setQueryData(['pulse-me'], { user: loggedInUser });
-    await qc.invalidateQueries({ queryKey: ['pulse-trades'] });
-    await qc.invalidateQueries({ queryKey: ['pulse-alerts'] });
+    if (loggedInUser?.isGuest || loggedInUser?.authMode === 'guest') {
+      qc.setQueryData(['pulse-trades'], { trades: [] });
+      qc.setQueryData(['pulse-alerts'], { alerts: [] });
+    } else {
+      await qc.invalidateQueries({ queryKey: ['pulse-trades'] });
+      await qc.invalidateQueries({ queryKey: ['pulse-alerts'] });
+    }
     navigate(nextRoute);
   };
 
@@ -400,6 +463,14 @@ function PulseAppShell() {
 
   const handleCreateBatch = async (rows) => {
     const res = await pulseApi.importTrades(rows);
+    if (isGuest) {
+      if (Array.isArray(res?.created)) {
+        qc.setQueryData(['pulse-trades'], (old) => ({
+          trades: [...res.created, ...(old?.trades || [])],
+        }));
+      }
+      return res;
+    }
     if (user?.email && Array.isArray(res?.trades)) {
       saveJournalBackup(user.email, res.trades, []);
       qc.setQueryData(['pulse-trades'], { trades: res.trades });
@@ -525,6 +596,14 @@ function PulseAppShell() {
               </>
             ) : (
               <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="hidden sm:inline-flex"
+                  onClick={() => setAuthModalState({ open: true, mode: 'guest' })}
+                >
+                  Guest
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -704,7 +783,7 @@ function PulseAppShell() {
                   onDeleteTrade={(id) => deleteTradeMut.mutateAsync(id)}
                   onCreateBatch={async (rows) => {
                     const out = await handleCreateBatch(rows);
-                    qc.invalidateQueries({ queryKey: ['pulse-copilot-diagnostics'] });
+                    if (!isGuest) qc.invalidateQueries({ queryKey: ['pulse-copilot-diagnostics'] });
                     return out;
                   }}
                   onRunAiAudit={(t) => {
@@ -717,15 +796,19 @@ function PulseAppShell() {
                     setAnalyzerModeIntent(modeTarget || 'multi_agent_desk');
                     navigate('/workspace/analyzer');
                   }}
-                  onDiagnosticsUpdated={() =>
-                    qc.invalidateQueries({ queryKey: ['pulse-copilot-diagnostics'] })
-                  }
+                  onDiagnosticsUpdated={() => {
+                    if (!isGuest) qc.invalidateQueries({ queryKey: ['pulse-copilot-diagnostics'] });
+                  }}
                   onOpenLogModal={() => setLogModalOpen(true)}
                   onOpenImportModal={() => setImportModalOpen(true)}
                   onCreateAlert={(p) => createAlertMut.mutateAsync(p)}
                   onToggleAlert={(id, active) => toggleAlertMut.mutateAsync({ id, active })}
                   onDeleteAlert={(id) => deleteAlertMut.mutateAsync(id)}
                   onUpdatePreferences={(prefs) => updatePrefsMut.mutateAsync(prefs)}
+                  onExitGuestToSignIn={async () => {
+                    await handleLogout();
+                    setAuthModalState({ open: true, mode: 'signin' });
+                  }}
                 />
               )
             }
@@ -857,17 +940,36 @@ function WorkspaceRouteRouter({
   onToggleAlert,
   onDeleteAlert,
   onUpdatePreferences,
+  onExitGuestToSignIn,
 }) {
   const location = useLocation();
   const navigate = useNavigate();
   const tab = location.pathname.replace('/workspace/', '').split('/')[0] || 'overview';
   const compactRows = Boolean(user?.preferences?.compactRows);
+  const isGuest = Boolean(user?.isGuest || user?.authMode === 'guest');
 
   return (
     <div className="mx-auto max-w-[1280px] px-4 py-5 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
+      {isGuest && (
+        <div className="mb-5 rounded-2xl border border-[#f59e0b]/35 bg-[#fffbeb] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400e]">
+          <span>
+            <strong>Guest Unlimited Session</strong> · Full app unlocked for this tab. Progress is not saved—refreshing logs you out immediately.
+          </span>
+          {onExitGuestToSignIn && (
+            <button
+              type="button"
+              onClick={onExitGuestToSignIn}
+              className="font-semibold text-[#1d1d1f] underline hover:text-[#0071e3] cursor-pointer whitespace-nowrap"
+            >
+              Sign in with Google / Email to save
+            </button>
+          )}
+        </div>
+      )}
       {tab === 'journal' ? (
         <JournalView
           trades={trades}
+          isGuest={isGuest}
           compactRows={compactRows}
           onSelectTrade={onSelectTrade}
           onCreateTrade={onCreateTrade}
@@ -889,7 +991,7 @@ function WorkspaceRouteRouter({
           key={`${analyzerSeedTrade?.id || 'default'}_${analyzerModeIntent || 'none'}`}
           seedTrade={analyzerSeedTrade}
           initialMode={analyzerModeIntent}
-          userEmail={user?.email}
+          userEmail={isGuest ? '' : user?.email}
           diagnostics={diagnostics}
           onDiagnosticsUpdated={onDiagnosticsUpdated}
           user={user}
@@ -900,6 +1002,7 @@ function WorkspaceRouteRouter({
           user={user}
           onUpdatePreferences={onUpdatePreferences}
           onOpenImportModal={onOpenImportModal}
+          onExitGuestToSignIn={onExitGuestToSignIn}
         />
       ) : (
         <OverviewView

@@ -392,8 +392,13 @@ export function DevilsAdvocateChallenge({ userEmail, onDecisionRecorded, onChall
     if (!challenge?.id) return;
     setSavingDecision(true);
     try {
-      const res = await pulseApi.recordChallengeDecision(challenge.id, decision);
-      setChallenge(res.challenge);
+      const res = await pulseApi.recordChallengeDecision(challenge.id, {
+        decision,
+        plannedCapital: challenge.plannedCapital,
+        entryPrice: challenge.entryPrice,
+        stopLoss: challenge.stopLoss,
+      });
+      setChallenge((prev) => (prev ? { ...prev, ...res.challenge } : res.challenge));
       if (userEmail && res.challenge) recordChallengeBackup(userEmail, res.challenge);
       onDecisionRecorded?.(res);
       if (decision === 'SKIP') {

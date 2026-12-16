@@ -356,6 +356,7 @@ export async function runTipRealityCheck({
   explicitSymbol = '',
   sourceUrl = '',
   invokeModelFn = null,
+  persistResult = true,
 }) {
   const cleanInput = String(rawText || '').trim();
   if (cleanInput.length < 8) {
@@ -487,29 +488,31 @@ RULES:
   }));
   const nextSafeCheck = String(data.nextSafeCheck || 'Verify official NSE Corporate Announcements before acting.');
 
-  db.prepare(`
-    INSERT INTO user_tip_checks (
-      id, user_email, symbol, input_text, source_url, verdict_label, risk_score,
-      summary_plain, summary_pro, hindi_summary, matched_evidence_json, red_flags_json,
-      next_safe_check, model_used, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    userEmail,
-    detectedSymbol,
-    sanitizedTip.safeText.slice(0, 1200),
-    claimAudit.source_url || null,
-    verdictLabel,
-    riskScore,
-    summaryPlain,
-    summaryPro,
-    hindiSummary,
-    JSON.stringify(matchedEvidence),
-    JSON.stringify(redFlags),
-    nextSafeCheck,
-    aiRes.modelUsed,
-    now
-  );
+  if (persistResult) {
+    db.prepare(`
+      INSERT INTO user_tip_checks (
+        id, user_email, symbol, input_text, source_url, verdict_label, risk_score,
+        summary_plain, summary_pro, hindi_summary, matched_evidence_json, red_flags_json,
+        next_safe_check, model_used, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      userEmail,
+      detectedSymbol,
+      sanitizedTip.safeText.slice(0, 1200),
+      claimAudit.source_url || null,
+      verdictLabel,
+      riskScore,
+      summaryPlain,
+      summaryPro,
+      hindiSummary,
+      JSON.stringify(matchedEvidence),
+      JSON.stringify(redFlags),
+      nextSafeCheck,
+      aiRes.modelUsed,
+      now
+    );
+  }
 
   return {
     id,
@@ -546,6 +549,7 @@ export async function runDevilsAdvocateChallenge({
   stopLoss = null,
   userThesis = '',
   invokeModelFn = null,
+  persistResult = true,
 }) {
   const resolution = await resolveSymbolSafe(marketAdapter, db, symbol || 'RELIANCE');
   const cleanSymbol = resolution.resolvedSymbol || String(symbol || '').trim().toUpperCase();
@@ -630,29 +634,31 @@ RULES:
   const summaryPro = sanitizeFalseReasoningText(String(data.summaryPro || '')).text;
   const hindiSummary = String(data.hindiSummary || '');
 
-  db.prepare(`
-    INSERT INTO user_challenge_decisions (
-      id, user_email, symbol, side, planned_capital, entry_price, stop_loss,
-      user_thesis, bull_points_json, bear_counterpoints_json, decision, saved_amount_inr,
-      risk_warning_level, ai_verdict_json, model_used, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    userEmail,
-    cleanSymbol,
-    cleanSide,
-    capitalNum,
-    refEntry,
-    refStop,
-    cleanThesis.safeText.slice(0, 600),
-    JSON.stringify(bullPoints),
-    JSON.stringify(bearCounterpoints),
-    riskWarningLevel,
-    JSON.stringify({ positionRealityCheck, summaryPlain, summaryPro, hindiSummary }),
-    aiRes.modelUsed,
-    now,
-    now
-  );
+  if (persistResult) {
+    db.prepare(`
+      INSERT INTO user_challenge_decisions (
+        id, user_email, symbol, side, planned_capital, entry_price, stop_loss,
+        user_thesis, bull_points_json, bear_counterpoints_json, decision, saved_amount_inr,
+        risk_warning_level, ai_verdict_json, model_used, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      userEmail,
+      cleanSymbol,
+      cleanSide,
+      capitalNum,
+      refEntry,
+      refStop,
+      cleanThesis.safeText.slice(0, 600),
+      JSON.stringify(bullPoints),
+      JSON.stringify(bearCounterpoints),
+      riskWarningLevel,
+      JSON.stringify({ positionRealityCheck, summaryPlain, summaryPro, hindiSummary }),
+      aiRes.modelUsed,
+      now,
+      now
+    );
+  }
 
   return {
     id,

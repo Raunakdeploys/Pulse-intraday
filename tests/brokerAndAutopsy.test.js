@@ -738,4 +738,179 @@ test('Verified founder Google account gets Founder Unlimited AI access while unv
   }
 });
 
+test('Guest mode requires code quant, grants unlimited AI access, and persists zero progress to database', async () => {
+  const mockInvokeModelFn = async () => ({
+    text: JSON.stringify({
+      verdictLabel: 'UNVERIFIED HYPE',
+      riskScore: 70,
+      riskWarningLevel: 'MODERATE',
+      summaryPlain: 'Range-bound session around VWAP.',
+      summaryPro: 'Evidence neutral with balanced order flow.',
+      hindiSummary: 'रिलायंस अभी संतुलित दायरे में है।',
+      plainLanguageHindi: 'रिलायंस अभी संतुलित दायरे में है।',
+      redFlags: ['Verify NSE filing directly'],
+      nextSafeCheck: 'Check NSE corporate announcements.',
+      bearCounterpoints: ['Overhead resistance near 1322'],
+      bullPoints: ['Holding above 1305 support'],
+      positionRealityCheck: 'Keep risk within 1% capital.',
+      stance: 'Neutral',
+      thesis: 'Range-bound session around VWAP.',
+      keyPoints: ['Steady volume near 1316'],
+      rebuttalToOpposite: 'No breakdown confirmed.',
+      suggestedStopRule: 'Exit below 1305',
+      citations: ['NSE Quote 1316'],
+      bias: 'Neutral',
+      conviction: 'Moderate',
+      recommendedAction: 'Wait for Confirmation',
+      estimatedOutperformanceProb: 0.52,
+      sizingGuidance: 'Limit risk to 1% of paper capital.',
+      headline: 'RELIANCE: Consolidation near VWAP',
+      summary: 'Price is holding steady near 1316.',
+      bullCase: 'Holding above 1305 support.',
+      bearCase: 'Resistance near 1322.',
+      debateSummary: 'Balanced session.',
+      keyLevels: ['Support 1305', 'Resistance 1322'],
+      riskChecks: ['Verify live bid/ask depth'],
+      invalidation: 'Close below 1305',
+      whenToBuy: ['Break above 1322'],
+      whenToHoldOrExit: ['Exit below 1305'],
+      pros: ['Stable liquidity'],
+      cons: ['Tight intraday range'],
+      unresolvedDisagreements: ['Follow-through volume'],
+    }),
+  });
+
+  const app = await startTestApp({ invokeModelFn: mockInvokeModelFn });
+  try {
+    // 1. Wrong code fails
+    const badRes = await fetch(`${app.baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'wrong' }),
+    });
+    assert.equal(badRes.status, 401);
+    assert.equal((await badRes.json()).code, 'INVALID_GUEST_CODE');
+
+    // 2. Correct code "quant" unlocks ephemeral Guest Unlimited session
+    const guestRes = await fetch(`${app.baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'quant' }),
+    });
+    assert.equal(guestRes.status, 200);
+    const guestJson = await guestRes.json();
+    assert.equal(guestJson.user.authMode, 'guest');
+    assert.equal(guestJson.user.isGuest, true);
+
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${guestJson.token}`,
+    };
+
+    const meRes = await fetch(`${app.baseUrl}/api/auth/me`, { headers });
+    const meJson = await meRes.json();
+    assert.equal(meJson.user.plan.tier, 'GUEST');
+    assert.equal(meJson.user.plan.unlimited, true);
+
+    // 3. Guest can run 7+ AI calls in a row without hitting 5/day limit
+    for (let i = 0; i < 6; i += 1) {
+      const aRes = await fetch(`${app.baseUrl}/api/analyze`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ symbol: 'RELIANCE', mode: 'equity_deep_dive' }),
+      });
+      assert.equal(aRes.status, 200);
+    }
+
+    const tipRes = await fetch(`${app.baseUrl}/api/copilot/tip-check`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ rawText: 'Buy RELIANCE urgent jackpot call tomorrow 2x' }),
+    });
+    assert.equal(tipRes.status, 201);
+
+    const chgRes = await fetch(`${app.baseUrl}/api/copilot/challenge`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol: 'RELIANCE', side: 'LONG', plannedCapital: 50000, entryPrice: 1316, stopLoss: 1300 }),
+    });
+    assert.equal(chgRes.status, 201);
+    const chgJson = await chgRes.json();
+
+    const decRes = await fetch(`${app.baseUrl}/api/copilot/challenge/${encodeURIComponent(chgJson.id)}/decision`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        decision: 'SKIP',
+        plannedCapital: 50000,
+        entryPrice: 1316,
+        stopLoss: 1300,
+      }),
+    });
+    assert.equal(decRes.status, 200);
+    const decJson = await decRes.json();
+    assert.equal(decJson.challenge.decision, 'SKIP');
+    assert.ok(decJson.challenge.savedAmountInr > 0);
+
+    // 4. Guest can log & import trades, compute POST /api/trades/autopsy, create alerts, update preferences...
+    const tradeRes = await fetch(`${app.baseUrl}/api/trades`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        symbol: 'RELIANCE',
+        side: 'LONG',
+        setup: 'ORB Breakout',
+        quantity: 10,
+        entry_price: 1310,
+        stop_loss: 1300,
+        exit_price: 1325,
+        status: 'CLOSED',
+      }),
+    });
+    assert.equal(tradeRes.status, 201);
+    const tradeJson = await tradeRes.json();
+    assert.equal(tradeJson.guestNoSave, true);
+
+    const autRes = await fetch(`${app.baseUrl}/api/trades/autopsy`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ trades: [tradeJson.trade] }),
+    });
+    assert.equal(autRes.status, 200);
+    assert.equal((await autRes.json()).autopsy.settledTrades, 1);
+
+    const alertRes = await fetch(`${app.baseUrl}/api/alerts`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ symbol: 'RELIANCE', condition: 'ABOVE', target_value: 1350 }),
+    });
+    assert.equal(alertRes.status, 201);
+
+    // 5. ...and ZERO rows were written for the guest to any account/session/progress SQLite table!
+    assert.equal(app.db.prepare('SELECT COUNT(*) AS c FROM registered_accounts').get().c, 0);
+    assert.equal(app.db.prepare('SELECT COUNT(*) AS c FROM user_sessions').get().c, 0);
+    assert.equal(
+      app.db.prepare("SELECT COUNT(*) AS c FROM journal_trades WHERE user_email != 'demo@pulseintraday.in'").get().c,
+      0
+    );
+    assert.equal(
+      app.db.prepare("SELECT COUNT(*) AS c FROM price_alerts WHERE user_email != 'demo@pulseintraday.in'").get().c,
+      0
+    );
+    assert.equal(app.db.prepare('SELECT COUNT(*) AS c FROM user_tip_checks').get().c, 0);
+    assert.equal(app.db.prepare('SELECT COUNT(*) AS c FROM user_challenge_decisions').get().c, 0);
+
+    // Billing endpoints cleanly block guest sessions
+    const billRes = await fetch(`${app.baseUrl}/api/plan/checkout`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ billingCycle: 'annual' }),
+    });
+    assert.equal(billRes.status, 403);
+  } finally {
+    await app.close();
+  }
+});
+
+
 

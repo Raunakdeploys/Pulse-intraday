@@ -1,6 +1,8 @@
 const SESSION_KEY = 'pulse_intraday_session_token';
+let memorySessionToken = '';
 
 export function getStoredToken() {
+  if (memorySessionToken) return memorySessionToken;
   try {
     return window.localStorage.getItem(SESSION_KEY) || '';
   } catch {
@@ -8,13 +10,35 @@ export function getStoredToken() {
   }
 }
 
-export function setStoredToken(token) {
+export function setStoredToken(token, { persist = true } = {}) {
+  if (!token) {
+    memorySessionToken = '';
+    try {
+      window.localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    return;
+  }
+  if (!persist) {
+    memorySessionToken = token;
+    try {
+      window.localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    return;
+  }
+  memorySessionToken = '';
   try {
-    if (token) window.localStorage.setItem(SESSION_KEY, token);
-    else window.localStorage.removeItem(SESSION_KEY);
+    window.localStorage.setItem(SESSION_KEY, token);
   } catch {
     // Ignore storage errors
   }
+}
+
+export function isEphemeralMemorySession() {
+  return Boolean(memorySessionToken);
 }
 
 async function request(url, options = {}) {
@@ -61,12 +85,17 @@ export const pulseApi = {
     request('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
   loginAccount: (payload) =>
     request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+  enterGuestMode: (code) =>
+    request('/api/auth/guest', { method: 'POST', body: JSON.stringify({ code }) }),
   getMe: () => request('/api/auth/me'),
   updatePreferences: (prefs) =>
     request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(prefs) }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   getTrades: () => request('/api/trades'),
-  getTradeAutopsy: () => request('/api/trades/autopsy'),
+  getTradeAutopsy: (trades = null) =>
+    Array.isArray(trades)
+      ? request('/api/trades/autopsy', { method: 'POST', body: JSON.stringify({ trades }) })
+      : request('/api/trades/autopsy'),
   getPlanStatus: () => request('/api/plan'),
   createPlanCheckout: (billingCycle = 'annual') =>
     request('/api/plan/checkout', { method: 'POST', body: JSON.stringify({ billingCycle }) }),
@@ -133,11 +162,14 @@ export const pulseApi = {
   getTipChecks: () => request('/api/copilot/tip-checks'),
   runChallenge: (payload) =>
     request('/api/copilot/challenge', { method: 'POST', body: JSON.stringify(payload) }),
-  recordChallengeDecision: (id, decision) =>
-    request(`/api/copilot/challenge/${encodeURIComponent(id)}/decision`, {
+  recordChallengeDecision: (id, payloadOrDecision) => {
+    const body =
+      typeof payloadOrDecision === 'string' ? { decision: payloadOrDecision } : payloadOrDecision || {};
+    return request(`/api/copilot/challenge/${encodeURIComponent(id)}/decision`, {
       method: 'POST',
-      body: JSON.stringify({ decision }),
-    }),
+      body: JSON.stringify(body),
+    });
+  },
   getCopilotDiagnostics: (capital = 500000) =>
     request(`/api/copilot/diagnostics?capital=${encodeURIComponent(capital)}`),
   generateMorningBrief: (lang = 'en') =>
