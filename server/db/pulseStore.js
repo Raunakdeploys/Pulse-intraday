@@ -11,6 +11,36 @@ export const DEFAULT_USER_PREFERENCES = {
   theme: 'light-editorial',
 };
 
+export const PLAN_CATALOG = {
+  FREE: {
+    tier: 'FREE',
+    label: 'Starter Free',
+    monthlyPriceInr: 0,
+    dailyAiLimit: 5,
+    features: [
+      '5 multi-model AI debates per day',
+      'Zerodha / Groww / Upstox / Dhan CSV FIFO tradebook import',
+      'Indian brokerage & STT charges + Mistake Autopsy',
+    ],
+  },
+  PRO: {
+    tier: 'PRO',
+    label: 'Active Trader Pro',
+    monthlyPriceInr: 499,
+    dailyAiLimit: 100,
+    features: [
+      '100 multi-model AI debates per day',
+      'Priority multi-stock head-to-head comparisons',
+      'Full Mistake Autopsy & AI Coach handoff',
+    ],
+  },
+};
+
+export function getTodayIstDate(now = new Date()) {
+  const istMs = now.getTime() + 5.5 * 60 * 60 * 1000;
+  return new Date(istMs).toISOString().slice(0, 10);
+}
+
 function ensureColumn(db, table, column, definition) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   if (!cols.includes(column)) {
@@ -170,6 +200,11 @@ export function ensurePulseSchema(customDb = null) {
   ensureColumn(db, 'registered_accounts', 'last_login_at', 'TEXT');
   ensureColumn(db, 'registered_accounts', 'created_at', 'TEXT');
   ensureColumn(db, 'registered_accounts', 'updated_at', 'TEXT');
+  ensureColumn(db, 'registered_accounts', 'plan_tier', "TEXT NOT NULL DEFAULT 'FREE'");
+  ensureColumn(db, 'registered_accounts', 'usage_date', 'TEXT');
+  ensureColumn(db, 'registered_accounts', 'daily_ai_used', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'registered_accounts', 'total_ai_calls', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'registered_accounts', 'estimated_ai_cost_inr', 'REAL NOT NULL DEFAULT 0');
 
   db.exec('UPDATE journal_trades SET updated_at = created_at WHERE updated_at IS NULL;');
   db.exec('CREATE INDEX IF NOT EXISTS idx_journal_user_created ON journal_trades(user_email, created_at DESC);');
@@ -650,3 +685,89 @@ export function revokeSessionToken(db, token) {
 export function hashOtp(email, code) {
   return sha256(`${String(email).trim().toLowerCase()}:${String(code).trim()}`);
 }
+
+export function getUserQuotaSnapshot(db, email, now = new Date()) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const todayIst = getTodayIstDate(now);
+  const account = cleanEmail ? getAccountByEmail(db, cleanEmail) : null;
+  const rawTier = String(account?.plan_tier || 'FREE').toUpperCase();
+  const planMeta = PLAN_CATALOG[rawTier] || PLAN_CATALOG.FREE;
+  const sameDay = account?.usage_date === todayIst;
+  const dailyAiUsed = sameDay ? Math.max(0, Number(account?.daily_ai_used || 0)) : 0;
+  const remainingToday = Math.max(0, planMeta.dailyAiLimit - dailyAiUsed);
+
+  return {
+    tier: planMeta.tier,
+    planLabel: planMeta.label,
+    monthlyPriceInr: planMeta.monthlyPriceInr,
+    dailyAiUsed,
+    dailyAiLimit: planMeta.dailyAiLimit,
+    remainingToday,
+    totalAiCalls: Math.max(0, Number(account?.total_ai_calls || 0)),
+    estimatedAiCostInr: Number(Number(account?.estimated_ai_cost_inr || 0).toFixed(2)),
+    usageDate: todayIst,
+    paymentGatewayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+    catalog: Object.values(PLAN_CATALOG),
+  };
+}
+
+export function consumeAiQuota(db, email, { estimatedCostInr = 0.65, now = new Date() } = {}) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) {
+    return { allowed: false, quota: getUserQuotaSnapshot(db, '', now) };
+  }
+
+  const todayIst = getTodayIstDate(now);
+  let account = getAccountByEmail(db, cleanEmail);
+  if (!account) {
+    upsertAccount(db, {
+      email: cleanEmail,
+      displayName: cleanEmail.split('@')[0],
+      authProvider: 'session',
+    });
+    account = getAccountByEmail(db, cleanEmail);
+  }
+
+  const currentSnapshot = getUserQuotaSnapshot(db, cleanEmail, now);
+  if (currentSnapshot.dailyAiUsed >= currentSnapshot.dailyAiLimit) {
+    return {
+      allowed: false,
+      quota: currentSnapshot,
+    };
+  }
+
+  const nextDaily = currentSnapshot.dailyAiUsed + 1;
+  const nextTotal = Math.max(0, Number(account?.total_ai_calls || 0)) + 1;
+  const nextCost = Number(
+    (Math.max(0, Number(account?.estimated_ai_cost_inr || 0)) + Math.max(0, Number(estimatedCostInr || 0))).toFixed(2)
+  );
+  const nowIso = now.toISOString();
+
+  db.prepare(`
+    UPDATE registered_accounts
+    SET usage_date = ?,
+        daily_ai_used = ?,
+        total_ai_calls = ?,
+        estimated_ai_cost_inr = ?,
+        updated_at = ?
+    WHERE email = ?
+  `).run(todayIst, nextDaily, nextTotal, nextCost, nowIso, cleanEmail);
+
+  return {
+    allowed: true,
+    quota: getUserQuotaSnapshot(db, cleanEmail, now),
+  };
+}
+
+export function setUserPlanTier(db, email, tier = 'PRO') {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const targetTier = PLAN_CATALOG[String(tier || '').toUpperCase()] ? String(tier).toUpperCase() : 'FREE';
+  const nowIso = new Date().toISOString();
+  db.prepare(`
+    UPDATE registered_accounts
+    SET plan_tier = ?, updated_at = ?
+    WHERE email = ?
+  `).run(targetTier, nowIso, cleanEmail);
+  return getUserQuotaSnapshot(db, cleanEmail);
+}
+

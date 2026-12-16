@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   AlertTriangle,
@@ -1919,6 +1920,14 @@ export function JournalView({
   const [calcSeedReq, setCalcSeedReq] = useState(null);
 
   const paperCapital = Math.max(1000, Number(capitalInput) || 1000000);
+  const autopsySignature = `${trades.length}_${trades[0]?.id || ''}_${trades[0]?.status || ''}_${trades[0]?.pnl ?? ''}`;
+  const { data: autopsyData } = useQuery({
+    queryKey: ['pulse-autopsy', autopsySignature],
+    queryFn: () => pulseApi.getTradeAutopsy(),
+    staleTime: 20_000,
+    retry: false,
+  });
+  const autopsy = autopsyData?.autopsy || null;
 
   const journalMetrics = useMemo(() => {
     const netPnl = trades.reduce((acc, t) => acc + Number(t.pnl || 0), 0);
@@ -2264,6 +2273,126 @@ export function JournalView({
           </div>
         </div>
       </section>
+
+      {/* 3.5 Post-Market Mistake Autopsy & Indian Statutory Charges */}
+      {autopsy && (
+        <section
+          aria-label="Post-market mistake autopsy"
+          className="rounded-2xl bg-white border border-black/[0.07] p-6 sm:p-7 space-y-5 tabular-nums"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#6e6e73]">
+                Post-Market Mistake Autopsy · Indian Statutory Net P&amp;L
+              </p>
+              <h2 className="text-lg font-bold tracking-[-0.02em] text-[#1d1d1f] mt-1">
+                Discipline Score: {autopsy.disciplineScore}/100
+                {autopsy.settledTrades > 0
+                  ? autopsy.leaks?.length > 0
+                    ? ` · ${autopsy.leaks.length} habit leak${autopsy.leaks.length === 1 ? '' : 's'} detected`
+                    : ' · Clean discipline across closed trades'
+                  : ' · Close or import trades to unlock behavioral audit'}
+              </h2>
+            </div>
+            {onRunAiAudit && (
+              <button
+                type="button"
+                onClick={() => {
+                  const leakTarget =
+                    trades.find((t) => t.status === 'CLOSED' && Number(t.pnl || 0) < 0) ||
+                    trades.find((t) => t.status === 'CLOSED') ||
+                    trades[0];
+                  onRunAiAudit({
+                    symbol: leakTarget?.symbol || 'RELIANCE',
+                    side: leakTarget?.side || 'LONG',
+                    setup: leakTarget?.setup || 'Mean Reversion',
+                    entry_price: leakTarget?.entry_price || 1312,
+                    stop_loss: leakTarget?.stop_loss || 1300,
+                    target_price: leakTarget?.target_price || 1332,
+                    notes: autopsy.coachPromptNotes,
+                  });
+                }}
+                className="h-9 px-4 rounded-xl bg-[#1d1d1f] hover:bg-[#323236] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 self-start sm:self-auto"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#00b386]" />
+                Audit Leak with AI Coach
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
+              <span className="text-[11px] font-medium text-[#6e6e73]">Gross P&amp;L</span>
+              <p
+                className={cn(
+                  'mt-1 text-lg font-bold',
+                  autopsy.grossPnlInr >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'
+                )}
+              >
+                {autopsy.grossPnlInr >= 0 ? '+' : ''}
+                {formatInr(autopsy.grossPnlInr)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
+              <span className="text-[11px] font-medium text-[#6e6e73]">Est. NSE Charges &amp; STT</span>
+              <p className="mt-1 text-lg font-bold text-[#d97706]">-{formatInr(autopsy.totalChargesInr)}</p>
+            </div>
+            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
+              <span className="text-[11px] font-medium text-[#6e6e73]">Net Take-Home P&amp;L</span>
+              <p
+                className={cn(
+                  'mt-1 text-lg font-bold',
+                  autopsy.netAfterChargesInr >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'
+                )}
+              >
+                {autopsy.netAfterChargesInr >= 0 ? '+' : ''}
+                {formatInr(autopsy.netAfterChargesInr)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
+              <span className="text-[11px] font-medium text-[#6e6e73]">₹ Leaked to Bad Habits</span>
+              <p
+                className={cn(
+                  'mt-1 text-lg font-bold',
+                  autopsy.totalLeakInr > 0 ? 'text-[#dc2626]' : 'text-[#00b386]'
+                )}
+              >
+                {autopsy.totalLeakInr > 0 ? `-${formatInr(autopsy.totalLeakInr)}` : '₹0.00'}
+              </p>
+            </div>
+          </div>
+
+          {autopsy.leaks?.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {autopsy.leaks.map((leak) => (
+                <div
+                  key={leak.id}
+                  className="rounded-xl border border-black/[0.07] bg-[#fafafa] p-4 flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#1d1d1f] flex items-center gap-1.5">
+                        <AlertTriangle
+                          className={cn(
+                            'w-3.5 h-3.5 shrink-0',
+                            leak.severity === 'HIGH' ? 'text-[#dc2626]' : 'text-[#d97706]'
+                          )}
+                        />
+                        {leak.title}
+                      </span>
+                      <span className="text-xs font-bold text-[#dc2626]">-{formatInr(leak.leakInr)}</span>
+                    </div>
+                    <p className="text-xs text-[#6e6e73] mt-1.5 leading-relaxed">{leak.detail}</p>
+                  </div>
+                  <p className="text-[11px] font-medium text-[#1d1d1f] pt-2 border-t border-black/[0.05]">
+                    Fix: {leak.prescription}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 4. Groww-Screener Style Interactive Trade Ledger */}
       <section className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
@@ -2661,7 +2790,8 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
   );
 }
 
-export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics, onDiagnosticsUpdated }) {
+export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics, onDiagnosticsUpdated, user, onNavigate }) {
+  const queryClient = useQueryClient();
   const [mode, setMode] = useState(
     seedTrade ? 'trade_review' : initialMode || 'multi_agent_desk'
   );
@@ -2681,6 +2811,15 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
   const [report, setReport] = useState(null);
   const [lang, setLang] = useState('en');
   const [speaking, setSpeaking] = useState(false);
+
+  const { data: planData } = useQuery({
+    queryKey: ['pulse-plan'],
+    queryFn: () => pulseApi.getPlanStatus(),
+    staleTime: 30_000,
+    retry: false,
+    enabled: Boolean(user?.email || userEmail),
+  });
+  const liveQuota = report?.quota || planData?.plan || user?.plan || null;
 
   const handleSpeak = (text, locale = 'en-IN') => {
     if (!window.speechSynthesis || !text) return;
@@ -2713,12 +2852,18 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
         notes,
       });
       setReport(res);
+      queryClient.invalidateQueries({ queryKey: ['pulse-me'] });
+      queryClient.invalidateQueries({ queryKey: ['pulse-plan'] });
       if (res.insufficientData) {
         toast.warning(`Insufficient verified exchange data for ${res.symbol}. Directional advice withheld.`);
       } else {
         toast.success(`Gemini audit ready for ${res.symbol}.`);
       }
     } catch (err) {
+      if (err?.code === 'QUOTA_EXCEEDED') {
+        queryClient.invalidateQueries({ queryKey: ['pulse-me'] });
+        queryClient.invalidateQueries({ queryKey: ['pulse-plan'] });
+      }
       toast.error(err.message);
     } finally {
       setLoading(false);
@@ -2729,7 +2874,26 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
     <div className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-medium text-[#6e6e73]">Signal Desk · NSE Live Research & Paper Simulation</p>
+          <p className="text-[11px] font-medium text-[#6e6e73] flex flex-wrap items-center gap-2">
+            <span>Signal Desk · NSE Live Research &amp; Paper Simulation</span>
+            {liveQuota && (
+              <span className="inline-flex items-center gap-1.5 text-[#1d1d1f] tabular-nums">
+                ·{' '}
+                <strong>
+                  {liveQuota.planLabel}: {liveQuota.remainingToday}/{liveQuota.dailyAiLimit} AI audits left today
+                </strong>
+                {liveQuota.remainingToday === 0 && liveQuota.tier === 'FREE' && onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('settings')}
+                    className="underline text-[#0071e3] cursor-pointer"
+                  >
+                    Upgrade in Settings
+                  </button>
+                )}
+              </span>
+            )}
+          </p>
           <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.03em] text-[#1d1d1f]">
             AI Stock Analyzer
           </h1>
@@ -3409,8 +3573,21 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
 }
 
 export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
+  const queryClient = useQueryClient();
   const prefs = user?.preferences || {};
   const [busyKey, setBusyKey] = useState('');
+  const [upgrading, setUpgrading] = useState(false);
+  const [inviteCode, setInviteCode] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+  const [checkoutNote, setCheckoutNote] = useState('');
+
+  const { data: planRes } = useQuery({
+    queryKey: ['pulse-plan'],
+    queryFn: () => pulseApi.getPlanStatus(),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const plan = planRes?.plan || user?.plan || null;
 
   const handleToggle = async (key) => {
     setBusyKey(key);
@@ -3433,6 +3610,39 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
     }
   };
 
+  const handleStartUpgrade = async () => {
+    setUpgrading(true);
+    setCheckoutNote('');
+    try {
+      const order = await pulseApi.createPlanCheckout();
+      setCheckoutNote(`Razorpay order ${order.orderId} ready (₹${(order.amount / 100).toFixed(0)} ${order.currency}).`);
+      toast.success('Razorpay Pro checkout order created.');
+    } catch (err) {
+      setCheckoutNote(err.message);
+      toast.info(err.message);
+    } finally {
+      setUpgrading(false);
+    }
+  };
+
+  const handleRedeemInvite = async (e) => {
+    e.preventDefault();
+    if (!inviteCode.trim()) return;
+    setRedeeming(true);
+    try {
+      await pulseApi.activateProPass(inviteCode.trim());
+      setInviteCode('');
+      setCheckoutNote('');
+      queryClient.invalidateQueries({ queryKey: ['pulse-plan'] });
+      queryClient.invalidateQueries({ queryKey: ['pulse-me'] });
+      toast.success('Active Trader Pro unlocked (100 AI debates/day).');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
   const rows = [
     {
       key: 'compactRows',
@@ -3450,6 +3660,8 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
       desc: 'Flag EOD or delayed market quotes cleanly before running AI audits.',
     },
   ];
+
+  const usagePct = plan && plan.dailyAiLimit > 0 ? Math.min(100, (plan.dailyAiUsed / plan.dailyAiLimit) * 100) : 0;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -3484,6 +3696,98 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
           {user?.authMode === 'google' ? 'Google Account' : `${user?.authMode || 'account'} session`}
         </span>
       </div>
+
+      {/* Plan, Daily AI Quota & Unit Economics */}
+      {plan && (
+        <div className="rounded-2xl bg-white border border-black/[0.07] p-6 space-y-5 tabular-nums">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#6e6e73]">
+                Plan, Daily AI Quota &amp; Unit Economics
+              </p>
+              <h2 className="text-lg font-bold text-[#1d1d1f] mt-1">
+                {plan.planLabel} ·{' '}
+                {plan.monthlyPriceInr > 0 ? `₹${plan.monthlyPriceInr}/month` : '₹0/month'}
+              </h2>
+            </div>
+            <span className="text-xs font-semibold text-[#1d1d1f]">
+              {plan.remainingToday} / {plan.dailyAiLimit} AI debates remaining today
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-[#6e6e73]">
+              <span>Today&apos;s AI usage ({plan.usageDate} IST)</span>
+              <span className="font-semibold text-[#1d1d1f]">
+                {plan.dailyAiUsed} / {plan.dailyAiLimit} used · {plan.totalAiCalls} lifetime calls (~
+                {formatInr(plan.estimatedAiCostInr)} est. compute)
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-[#e5e7eb] overflow-hidden">
+              <div
+                className={cn(
+                  'h-full rounded-full transition-all',
+                  plan.remainingToday === 0 ? 'bg-[#dc2626]' : 'bg-[#00b386]'
+                )}
+                style={{ width: `${usagePct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {(plan.catalog || []).map((item) => {
+              const isCurrent = item.tier === plan.tier;
+              return (
+                <div
+                  key={item.tier}
+                  className={cn(
+                    'rounded-xl border p-4 space-y-2',
+                    isCurrent ? 'border-[#00b386] bg-[#00b386]/[0.04]' : 'border-black/[0.08] bg-[#fafafa]'
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-[#1d1d1f]">{item.label}</span>
+                    <span className="text-xs font-bold text-[#1d1d1f]">
+                      {item.monthlyPriceInr > 0 ? `₹${item.monthlyPriceInr}/mo` : 'Free'}
+                    </span>
+                  </div>
+                  <ul className="space-y-1 text-xs text-[#6e6e73]">
+                    {(item.features || []).map((feat) => (
+                      <li key={feat} className="flex items-start gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-[#00b386] shrink-0 mt-0.5" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+
+          {plan.tier !== 'PRO' && (
+            <div className="pt-3 border-t border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button variant="primary" size="sm" disabled={upgrading} onClick={handleStartUpgrade}>
+                  {upgrading ? 'Initializing Razorpay…' : 'Upgrade to Pro (₹499/mo)'}
+                </Button>
+                {checkoutNote && <span className="text-xs text-[#6e6e73]">{checkoutNote}</span>}
+              </div>
+              <form onSubmit={handleRedeemInvite} className="flex items-center gap-2">
+                <Input
+                  type="text"
+                  placeholder="Founder pass code"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  className="h-9 w-40 text-xs"
+                />
+                <Button type="submit" variant="outline" size="sm" disabled={redeeming || !inviteCode.trim()}>
+                  {redeeming ? 'Checking…' : 'Apply Pass'}
+                </Button>
+              </form>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Preference Toggles */}
       <div className="rounded-2xl bg-white border border-black/[0.07] p-6 divide-y divide-black/[0.06]">

@@ -4,13 +4,16 @@ import { ThinkingLevel, Type } from '@google/genai';
 import { buildDefaultInvokeModelFn, createAiClient, getModelConfig } from '../agents/researchDesk.js';
 import { createId, ensureInstrument } from '../db/database.js';
 import {
+  consumeAiQuota,
   createSession,
   ensurePulseSchema,
   getAccountByEmail,
   getSessionByToken,
+  getUserQuotaSnapshot,
   hashOtp,
   hashPassword,
   revokeSessionToken,
+  setUserPlanTier,
   updateAccountPreferences,
   upsertAccount,
   verifyPassword,
@@ -61,6 +64,7 @@ import {
   runTipRealityCheck,
   syncCopilotState,
 } from '../services/copilotService.js';
+import { analyzeTradeAutopsy, computeIndianIntradayCharges } from '../services/tradeAutopsy.js';
 
 async function resolveSymbolSafe(marketAdapter, db, rawInput) {
   if (typeof marketAdapter?.resolveSymbol === 'function') {
@@ -752,13 +756,91 @@ export function createPulseRouter({
 
   router.get('/auth/me', requireSession, (req, res) => {
     const account = getAccountByEmail(db, req.session.email);
+    const plan = getUserQuotaSnapshot(db, req.session.email);
     res.json({
       user: {
         ...req.session,
         loginCount: account?.login_count || 1,
         lastLoginAt: account?.last_login_at || null,
+        plan,
       },
     });
+  });
+
+  router.get('/plan', requireSession, (req, res) => {
+    res.json({ plan: getUserQuotaSnapshot(db, req.session.email) });
+  });
+
+  router.post('/plan/checkout', requireSession, async (req, res) => {
+    const keyId = process.env.RAZORPAY_KEY_ID || '';
+    const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
+    if (!keyId || !keySecret) {
+      return res.status(501).json({
+        error:
+          'Live Razorpay checkout requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in server environment variables.',
+        code: 'PAYMENT_GATEWAY_NOT_CONFIGURED',
+      });
+    }
+
+    try {
+      const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`, 'utf8').toString('base64')}`;
+      const orderRes = await fetchFn('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: 49900,
+          currency: 'INR',
+          receipt: `pulse_${Date.now()}`,
+          notes: {
+            email: req.session.email,
+            tier: 'PRO',
+          },
+        }),
+      });
+      const orderJson = await orderRes.json().catch(() => ({}));
+      if (!orderRes.ok || !orderJson?.id) {
+        return res.status(502).json({
+          error: orderJson?.error?.description || 'Failed to create Razorpay checkout order.',
+          code: 'RAZORPAY_ORDER_FAILED',
+        });
+      }
+      return res.status(201).json({
+        orderId: orderJson.id,
+        amount: orderJson.amount,
+        currency: orderJson.currency,
+        keyId,
+        planTier: 'PRO',
+      });
+    } catch (err) {
+      return res.status(502).json({
+        error: err?.message || 'Razorpay checkout initialization failed.',
+        code: 'RAZORPAY_ORDER_FAILED',
+      });
+    }
+  });
+
+  router.post('/plan/activate-pass', requireSession, (req, res) => {
+    const configuredCode = String(process.env.PRO_INVITE_CODE || '').trim();
+    const submittedCode = String(req.body?.code || '').trim();
+    if (!configuredCode) {
+      return res.status(501).json({
+        error: 'Founder invite pass redemption is not enabled on this server.',
+        code: 'INVITE_PASS_NOT_CONFIGURED',
+      });
+    }
+    const a = Buffer.from(configuredCode, 'utf8');
+    const b = Buffer.from(submittedCode, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(400).json({
+        error: 'Invalid Pro invite code.',
+        code: 'INVALID_INVITE_CODE',
+      });
+    }
+    const plan = setUserPlanTier(db, req.session.email, 'PRO');
+    return res.json({ ok: true, plan });
   });
 
   router.patch('/auth/preferences', requireSession, (req, res) => {
@@ -1013,6 +1095,18 @@ export function createPulseRouter({
       .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
       .all(req.session.email);
     res.json({ trades });
+  });
+
+  router.get('/trades/autopsy', requireSession, (req, res) => {
+    const trades = db
+      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
+      .all(req.session.email);
+    const autopsy = analyzeTradeAutopsy(trades);
+    const chargesByTradeId = {};
+    for (const t of trades) {
+      chargesByTradeId[t.id] = computeIndianIntradayCharges(t);
+    }
+    res.json({ autopsy, chargesByTradeId });
   });
 
   router.post('/trades', requireSession, async (req, res) => {
@@ -1579,6 +1673,15 @@ export function createPulseRouter({
   // 5. Server-Side Multi-Model Gemini AI Debate Analyzer (No fake heuristics; honest errors when unconfigured)
   router.post('/analyze', requireSession, async (req, res) => {
     try {
+      const preQuota = getUserQuotaSnapshot(db, req.session.email);
+      if (preQuota.remainingToday <= 0) {
+        return res.status(429).json({
+          error: `Daily AI debate quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
+          code: 'QUOTA_EXCEEDED',
+          quota: preQuota,
+        });
+      }
+
       const { mode = 'equity_deep_dive', symbol = 'RELIANCE', side = 'LONG', entryPrice, stopLoss, targetPrice, setup = '', notes = '' } = req.body || {};
       const resolution = await resolveSymbolSafe(marketAdapter, db, symbol || 'RELIANCE');
       const cleanSymbol = resolution.resolvedSymbol || String(symbol || 'RELIANCE').trim().toUpperCase();
@@ -1692,6 +1795,17 @@ export function createPulseRouter({
           error:
             'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets or Vercel Environment Variables to run the multi-model AI debate.',
           code: 'GEMINI_KEY_MISSING',
+        });
+      }
+
+      const quotaUsage = consumeAiQuota(db, req.session.email, {
+        estimatedCostInr: mode === 'multi_agent_desk' ? 0.85 : 0.45,
+      });
+      if (!quotaUsage.allowed) {
+        return res.status(429).json({
+          error: `Daily AI debate quota reached (${quotaUsage.quota.dailyAiUsed}/${quotaUsage.quota.dailyAiLimit}).`,
+          code: 'QUOTA_EXCEEDED',
+          quota: quotaUsage.quota,
         });
       }
 
@@ -2201,6 +2315,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         marketRegime,
         analyticsSummary: analytics.plainLanguageSummary,
         analysis,
+        quota: quotaUsage.quota,
       });
     } catch (err) {
       const safeMsg = sanitizeErrorMessage(err);
@@ -2215,6 +2330,15 @@ Decide which model had stronger verified evidence, explain their exact clash in 
   // 6. Live Multi-Stock Comparison & Cross-Model Debate Endpoint
   router.post('/compare', requireSession, async (req, res) => {
     try {
+      const preQuota = getUserQuotaSnapshot(db, req.session.email);
+      if (preQuota.remainingToday <= 0) {
+        return res.status(429).json({
+          error: `Daily AI debate quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
+          code: 'QUOTA_EXCEEDED',
+          quota: preQuota,
+        });
+      }
+
       const { symbols, capital, riskPct, horizonDays, userGoal } = req.body || {};
       const result = await runStockComparison(db, marketAdapter, {
         symbols,
@@ -2224,6 +2348,10 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         userGoal,
         invokeModelFn: injectedInvokeModelFn,
       });
+      if (result && !result.insufficientData) {
+        const quotaUsage = consumeAiQuota(db, req.session.email, { estimatedCostInr: 0.95 });
+        return res.json({ ...result, quota: quotaUsage.quota });
+      }
       return res.json(result);
     } catch (err) {
       return res.status(err.status || 500).json({

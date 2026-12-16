@@ -892,6 +892,8 @@ function WorkspaceRouteRouter({
           userEmail={user?.email}
           diagnostics={diagnostics}
           onDiagnosticsUpdated={onDiagnosticsUpdated}
+          user={user}
+          onNavigate={(nextTab) => navigate(`/workspace/${nextTab}`)}
         />
       ) : tab === 'settings' ? (
         <SettingsView

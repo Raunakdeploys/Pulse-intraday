@@ -65,6 +65,11 @@ export const pulseApi = {
     request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(prefs) }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   getTrades: () => request('/api/trades'),
+  getTradeAutopsy: () => request('/api/trades/autopsy'),
+  getPlanStatus: () => request('/api/plan'),
+  createPlanCheckout: () => request('/api/plan/checkout', { method: 'POST' }),
+  activateProPass: (code) =>
+    request('/api/plan/activate-pass', { method: 'POST', body: JSON.stringify({ code }) }),
   createTrade: (payload) =>
     request('/api/trades', { method: 'POST', body: JSON.stringify(payload) }),
   importTrades: (trades) =>

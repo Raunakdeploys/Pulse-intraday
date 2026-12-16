@@ -6,7 +6,12 @@ import { Input, Select } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import { pulseApi } from '@/lib/api';
-import { parseJournalImportInput, validateTradeFields } from '@/lib/journalBackup';
+import {
+  SAMPLE_ZERODHA_CSV,
+  computeIndianIntradayChargesClient,
+  parseBrokerOrBackupImport,
+} from '@/lib/brokerTradebookParser';
+import { validateTradeFields } from '@/lib/journalBackup';
 import { cn, formatInr, formatSavedDateTime, formatSignedPct } from '@/lib/utils';
 
 const SETUPS = ['ORB Breakout', 'VWAP Pullback', 'Gap & Go', 'Mean Reversion', 'Range Reclaim', 'Momentum Scalp'];
@@ -665,7 +670,7 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
   const [brokerPreview, setBrokerPreview] = useState(null);
   const fileInputRef = useRef(null);
 
-  const localParsed = useMemo(() => parseJournalImportInput(rawText), [rawText]);
+  const localParsed = useMemo(() => parseBrokerOrBackupImport(rawText), [rawText]);
   const parsed = useMemo(() => {
     if (brokerPreview && Array.isArray(brokerPreview.rows) && brokerPreview.rows.length > 0) {
       return {
@@ -675,8 +680,33 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
         rawFillCount: brokerPreview.rawFillCount,
       };
     }
-    return localParsed;
+    return {
+      ...localParsed,
+      format: localParsed.brokerLabel || localParsed.format,
+    };
   }, [brokerPreview, localParsed]);
+
+  const chargeSummary = useMemo(() => {
+    let grossPnl = 0;
+    let totalCharges = 0;
+    let netAfterCharges = 0;
+    let closedCount = 0;
+    for (const row of parsed.rows) {
+      const c = computeIndianIntradayChargesClient(row);
+      if (c.hasExit) {
+        closedCount += 1;
+        grossPnl += c.grossPnl;
+        totalCharges += c.totalCharges;
+        netAfterCharges += c.netAfterCharges;
+      }
+    }
+    return {
+      closedCount,
+      grossPnl: Number(grossPnl.toFixed(2)),
+      totalCharges: Number(totalCharges.toFixed(2)),
+      netAfterCharges: Number(netAfterCharges.toFixed(2)),
+    };
+  }, [parsed.rows]);
 
   useEffect(() => {
     const trimmed = rawText.trim();
@@ -744,8 +774,11 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
     }
     setImporting(true);
     try {
-      const res = await onCreateBatch(parsed.rows);
-      const imported = res?.importedCount ?? parsed.rows.length;
+      const cleanRows = parsed.rows.map((row) =>
+        Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith('_preview')))
+      );
+      const res = await onCreateBatch(cleanRows);
+      const imported = res?.importedCount ?? cleanRows.length;
       const dupes = res?.skippedDuplicates?.length || 0;
       const invalidServer = res?.invalidRows?.length || 0;
 
@@ -808,10 +841,25 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
             onChange={handleFileChange}
             className="hidden"
           />
-          <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-            <Upload className="w-3.5 h-3.5" />
-            Choose file
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setImportMode('zerodha');
+                setRawText(SAMPLE_ZERODHA_CSV);
+                setFileName('sample-zerodha-tradebook.csv');
+                toast.info('Loaded sample Zerodha Kite tradebook CSV.');
+              }}
+            >
+              Sample Zerodha CSV
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+              <Upload className="w-3.5 h-3.5" />
+              Choose file
+            </Button>
+          </div>
         </div>
 
         <textarea
@@ -838,6 +886,28 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
               {parsed.rows.length} trade{parsed.rows.length === 1 ? '' : 's'} ready · {parsed.invalidLines.length} skipped
             </span>
           </div>
+          {chargeSummary.closedCount > 0 && (
+            <div className="pt-2 border-t border-black/[0.06] grid grid-cols-3 gap-2 text-[11px]">
+              <div>
+                <span className="text-[#6e6e73]">Gross P&amp;L: </span>
+                <strong className={chargeSummary.grossPnl >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'}>
+                  {chargeSummary.grossPnl >= 0 ? '+' : ''}
+                  {formatInr(chargeSummary.grossPnl)}
+                </strong>
+              </div>
+              <div>
+                <span className="text-[#6e6e73]">Est. NSE Charges: </span>
+                <strong className="text-[#d97706]">-{formatInr(chargeSummary.totalCharges)}</strong>
+              </div>
+              <div>
+                <span className="text-[#6e6e73]">Net Take-Home: </span>
+                <strong className={chargeSummary.netAfterCharges >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'}>
+                  {chargeSummary.netAfterCharges >= 0 ? '+' : ''}
+                  {formatInr(chargeSummary.netAfterCharges)}
+                </strong>
+              </div>
+            </div>
+          )}
           {parsed.invalidLines.length > 0 && (
             <div className="pt-2 border-t border-black/[0.06] space-y-1 text-[11px] text-[#dc2626]">
               {parsed.invalidLines.slice(0, 3).map((item, idx) => (
