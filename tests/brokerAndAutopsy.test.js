@@ -646,6 +646,28 @@ test('Verified founder Google account gets Founder Unlimited AI access while unv
     });
     assert.equal(spoofEnv.status, 403);
 
+    const spoofSecondFounder = await fetch(`${app.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'roy.raunak0607@gmail.com',
+        password: 'StrongPassword123',
+        displayName: 'Spoofer 3',
+      }),
+    });
+    assert.equal(spoofSecondFounder.status, 403);
+
+    const spoofThirdFounder = await fetch(`${app.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'sohomb52@gmail.com',
+        password: 'StrongPassword123',
+        displayName: 'Spoofer 4',
+      }),
+    });
+    assert.equal(spoofThirdFounder.status, 403);
+
     // 2. Unverified account row in DB does NOT receive unlimited quota
     upsertAccount(app.db, {
       email: 'topmostproffesor234@gmail.com',
@@ -656,7 +678,19 @@ test('Verified founder Google account gets Founder Unlimited AI access while unv
     assert.equal(getUserQuotaSnapshot(app.db, 'topmostproffesor234@gmail.com').tier, 'FREE');
     assert.equal(getUserQuotaSnapshot(app.db, 'topmostproffesor234@gmail.com').unlimited, false);
 
-    // 3. Verified Google Sign-In grants Founder Unlimited automatically
+    // 3. Verified Google Sign-In grants Founder Unlimited automatically for all configured founder emails
+    for (const extraEmail of ['roy.raunak0607@gmail.com', 'sohomb52@gmail.com']) {
+      upsertAccount(app.db, {
+        email: extraEmail,
+        displayName: extraEmail.split('@')[0],
+        emailVerified: true,
+        authProvider: 'google',
+        googleSub: `google-sub-${extraEmail}`,
+      });
+      assert.equal(getUserQuotaSnapshot(app.db, extraEmail).tier, 'FOUNDER');
+      assert.equal(getUserQuotaSnapshot(app.db, extraEmail).unlimited, true);
+    }
+
     const account = upsertAccount(app.db, {
       email: 'topmostproffesor234@gmail.com',
       displayName: 'Founder',

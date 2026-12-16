@@ -11,7 +11,11 @@ export const DEFAULT_USER_PREFERENCES = {
   theme: 'light-editorial',
 };
 
-export const DEFAULT_FOUNDER_EMAILS = ['topmostproffesor234@gmail.com'];
+export const DEFAULT_FOUNDER_EMAILS = [
+  'topmostproffesor234@gmail.com',
+  'roy.raunak0607@gmail.com',
+  'sohomb52@gmail.com',
+];
 
 const FOUNDER_PLAN_META = {
   tier: 'FOUNDER',
