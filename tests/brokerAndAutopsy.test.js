@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import express from 'express';
 import { ensureSqliteBackendReady, initDatabase } from '../server/db/database.js';
-import { consumeAiQuota, ensurePulseSchema, getUserQuotaSnapshot } from '../server/db/pulseStore.js';
+import {
+  consumeAiQuota,
+  createSession,
+  ensurePulseSchema,
+  getUserQuotaSnapshot,
+  upsertAccount,
+} from '../server/db/pulseStore.js';
 import { createPulseRouter } from '../server/routes/pulseApi.js';
 import { analyzeTradeAutopsy, computeIndianIntradayCharges } from '../server/services/tradeAutopsy.js';
 import { SAMPLE_ZERODHA_CSV, parseBrokerOrBackupImport } from '../frontend/src/lib/brokerTradebookParser.js';
@@ -85,17 +92,24 @@ function createMockMarketAdapter() {
   };
 }
 
-async function startTestApp({ invokeModelFn } = {}) {
+async function startTestApp({ invokeModelFn, fetchFn } = {}) {
   const db = initDatabase(':memory:');
   ensurePulseSchema(db);
   const app = express();
-  app.use(express.json());
+  app.use(
+    express.json({
+      verify: (req, _res, buf) => {
+        req.rawBody = buf;
+      },
+    })
+  );
   app.use(
     '/api',
     createPulseRouter({
       marketAdapter: createMockMarketAdapter(),
       db,
       invokeModelFn,
+      fetchFn,
     })
   );
   const server = createServer(app);
@@ -373,3 +387,321 @@ test('API enforces daily AI quota metering, returns 429 on exhaustion, and serve
     await app.close();
   }
 });
+
+test('Razorpay checkout creates order, verifies HMAC signature idempotently, handles webhooks, and unlocks Pro copilot quota', async () => {
+  const prevKeyId = process.env.RAZORPAY_KEY_ID;
+  const prevSecret = process.env.RAZORPAY_KEY_SECRET;
+  const prevHookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  process.env.RAZORPAY_KEY_ID = 'rzp_test_pulse123';
+  process.env.RAZORPAY_KEY_SECRET = 'rzp_secret_pulse_verify_999';
+  process.env.RAZORPAY_WEBHOOK_SECRET = 'rzp_webhook_secret_888';
+
+  const mockFetch = async (url, opts) => {
+    if (String(url).endsWith('/v1/orders')) {
+      const payload = JSON.parse(opts.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: 'order_PulseTest001',
+          amount: payload.amount,
+          currency: payload.currency,
+          notes: payload.notes,
+        }),
+      };
+    }
+    throw new Error(`Unexpected fetch URL in billing test: ${url}`);
+  };
+
+  const mockInvoke = async () => ({
+    text: JSON.stringify({
+      verdictLabel: 'UNVERIFIED HYPE',
+      riskScore: 72,
+      summaryPlain: 'Tip claim unverified against NSE filings.',
+      summaryPro: 'Zero corporate filing confirms this target.',
+      hindiSummary: 'इस दावे की कोई आधिकारिक पुष्टि नहीं मिली।',
+      redFlags: ['No NSE filing match'],
+      nextSafeCheck: 'Check NSE corporate announcements.',
+    }),
+  });
+
+  const app = await startTestApp({ invokeModelFn: mockInvoke, fetchFn: mockFetch });
+  try {
+    const regRes = await fetch(`${app.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'billing.trader@pulse.in',
+        password: 'StrongPassword123',
+        displayName: 'Billing Trader',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const { token } = await regRes.json();
+
+    // Burn all 5 daily AI calls on Free plan, verify Co-Pilot tip-check enforces 429
+    for (let i = 0; i < 5; i += 1) {
+      const q = consumeAiQuota(app.db, 'billing.trader@pulse.in', { estimatedCostInr: 0.35 });
+      assert.equal(q.allowed, true);
+    }
+
+    const blockedTipRes = await fetch(`${app.baseUrl}/api/copilot/tip-check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ rawText: 'Buy RELIANCE urgent jackpot call tomorrow 2x' }),
+    });
+    assert.equal(blockedTipRes.status, 429);
+    const blockedJson = await blockedTipRes.json();
+    assert.equal(blockedJson.code, 'QUOTA_EXCEEDED');
+
+    // 1. Create Razorpay annual checkout order
+    const orderRes = await fetch(`${app.baseUrl}/api/plan/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ billingCycle: 'annual' }),
+    });
+    assert.equal(orderRes.status, 201);
+    const orderJson = await orderRes.json();
+    assert.equal(orderJson.orderId, 'order_PulseTest001');
+    assert.equal(orderJson.amount, 399900);
+    assert.equal(orderJson.keyId, 'rzp_test_pulse123');
+
+    // 2. Reject forged signature
+    const badVerify = await fetch(`${app.baseUrl}/api/plan/verify-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        razorpay_order_id: 'order_PulseTest001',
+        razorpay_payment_id: 'pay_Fake999',
+        razorpay_signature: 'deadbeef',
+      }),
+    });
+    assert.equal(badVerify.status, 400);
+    assert.equal((await badVerify.json()).code, 'INVALID_PAYMENT_SIGNATURE');
+
+    // 3. Reject ownership hijack from another user even with valid HMAC
+    const reg2 = await fetch(`${app.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'other.trader@pulse.in',
+        password: 'StrongPassword123',
+        displayName: 'Other Trader',
+      }),
+    });
+    const { token: otherToken } = await reg2.json();
+    const validPaymentId = 'pay_RealRazorpay001';
+    const validSig = crypto
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+      .update(`order_PulseTest001|${validPaymentId}`)
+      .digest('hex');
+
+    const hijackRes = await fetch(`${app.baseUrl}/api/plan/verify-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${otherToken}` },
+      body: JSON.stringify({
+        razorpay_order_id: 'order_PulseTest001',
+        razorpay_payment_id: validPaymentId,
+        razorpay_signature: validSig,
+      }),
+    });
+    assert.equal(hijackRes.status, 403);
+    assert.equal((await hijackRes.json()).code, 'ORDER_OWNERSHIP_MISMATCH');
+
+    // 4. Legitimate owner verifies payment -> idempotent PRO upgrade & receipt stored
+    const okVerify = await fetch(`${app.baseUrl}/api/plan/verify-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        razorpay_order_id: 'order_PulseTest001',
+        razorpay_payment_id: validPaymentId,
+        razorpay_signature: validSig,
+      }),
+    });
+    assert.equal(okVerify.status, 200);
+    const okJson = await okVerify.json();
+    assert.equal(okJson.ok, true);
+    assert.equal(okJson.plan.tier, 'PRO');
+    assert.equal(okJson.plan.dailyAiLimit, 100);
+
+    // Co-Pilot tip-check now succeeds and deducts 1 Pro quota!
+    const unlockedTipRes = await fetch(`${app.baseUrl}/api/copilot/tip-check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ rawText: 'Buy RELIANCE urgent jackpot call tomorrow 2x' }),
+    });
+    assert.equal(unlockedTipRes.status, 201);
+    const unlockedTipJson = await unlockedTipRes.json();
+    assert.equal(unlockedTipJson.quota.tier, 'PRO');
+    assert.equal(unlockedTipJson.quota.dailyAiUsed, 6);
+
+    // Plan endpoint includes verified billing receipt
+    const planRes = await fetch(`${app.baseUrl}/api/plan`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const planJson = await planRes.json();
+    assert.equal(planJson.orders[0].status, 'PAID');
+    assert.equal(planJson.orders[0].razorpay_payment_id, validPaymentId);
+
+    // 5. Webhook verification works with signed payload for order.paid
+    const hookPayload = JSON.stringify({
+      event: 'order.paid',
+      payload: {
+        order: {
+          entity: {
+            id: 'order_WebhookMonthly002',
+            amount: 49900,
+            currency: 'INR',
+            notes: { email: 'other.trader@pulse.in', billingCycle: 'monthly' },
+          },
+        },
+        payment: {
+          entity: { id: 'pay_Hook002' },
+        },
+      },
+    });
+    const hookSig = crypto
+      .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET)
+      .update(hookPayload)
+      .digest('hex');
+
+    const hookRes = await fetch(`${app.baseUrl}/api/plan/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-razorpay-signature': hookSig,
+      },
+      body: hookPayload,
+    });
+    assert.equal(hookRes.status, 200);
+    assert.equal(getUserQuotaSnapshot(app.db, 'other.trader@pulse.in').tier, 'PRO');
+  } finally {
+    if (prevKeyId === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = prevKeyId;
+    if (prevSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = prevSecret;
+    if (prevHookSecret === undefined) delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    else process.env.RAZORPAY_WEBHOOK_SECRET = prevHookSecret;
+    await app.close();
+  }
+});
+
+test('Verified founder Google account gets Founder Unlimited AI access while unverified password registration is blocked', async () => {
+  const prevFounderEnv = process.env.FOUNDER_EMAILS;
+  process.env.FOUNDER_EMAILS = 'cofounder@pulse.in';
+
+  const mockInvokeModelFn = async () => ({
+    text: JSON.stringify({
+      stance: 'Bullish',
+      thesis: 'Strong institutional accumulation above VWAP.',
+      keyPoints: ['Rising volume near 1316'],
+      rebuttalToOpposite: 'Pullbacks held.',
+      suggestedStopRule: 'Exit below 1305',
+      citations: ['NSE Quote 1316'],
+      bias: 'Bullish',
+      conviction: 'High',
+      recommendedAction: 'Monitor Breakout',
+      estimatedOutperformanceProb: 0.64,
+      sizingGuidance: 'Limit risk to 1% of paper capital.',
+      headline: 'RELIANCE: Constructive uptrend',
+      summary: 'Momentum remains constructive.',
+      plainLanguageHindi: 'रिलायंस में मजबूत खरीदारी दिख रही है।',
+      bullCase: 'Sustained hold above 1310.',
+      bearCase: 'Supply near 1330.',
+      debateSummary: 'Consensus leans constructive.',
+      keyLevels: ['Support 1305', 'Resistance 1330'],
+      riskChecks: ['Verify live market depth'],
+      invalidation: 'Close below 1305',
+      whenToBuy: ['Break above 1322'],
+      whenToHoldOrExit: ['Exit below 1305'],
+      pros: ['Institutional volume'],
+      cons: ['Overhead resistance'],
+      unresolvedDisagreements: ['Follow-through persistence'],
+    }),
+  });
+
+  const app = await startTestApp({ invokeModelFn: mockInvokeModelFn });
+  try {
+    // 1. Reject unverified password registration attempting to claim default or configured founder email
+    const spoofDefault = await fetch(`${app.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'topmostproffesor234@gmail.com',
+        password: 'StrongPassword123',
+        displayName: 'Spoofer',
+      }),
+    });
+    assert.equal(spoofDefault.status, 403);
+    assert.equal((await spoofDefault.json()).code, 'FOUNDER_GOOGLE_AUTH_REQUIRED');
+
+    const spoofEnv = await fetch(`${app.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'cofounder@pulse.in',
+        password: 'StrongPassword123',
+        displayName: 'Spoofer 2',
+      }),
+    });
+    assert.equal(spoofEnv.status, 403);
+
+    // 2. Unverified account row in DB does NOT receive unlimited quota
+    upsertAccount(app.db, {
+      email: 'topmostproffesor234@gmail.com',
+      displayName: 'Unverified Row',
+      emailVerified: false,
+      authProvider: 'session',
+    });
+    assert.equal(getUserQuotaSnapshot(app.db, 'topmostproffesor234@gmail.com').tier, 'FREE');
+    assert.equal(getUserQuotaSnapshot(app.db, 'topmostproffesor234@gmail.com').unlimited, false);
+
+    // 3. Verified Google Sign-In grants Founder Unlimited automatically
+    const account = upsertAccount(app.db, {
+      email: 'topmostproffesor234@gmail.com',
+      displayName: 'Founder',
+      emailVerified: true,
+      authProvider: 'google',
+      googleSub: 'google-sub-founder-1',
+    });
+    const { token } = createSession(app.db, {
+      email: account.email,
+      displayName: account.displayName,
+      authMode: 'google',
+      emailVerified: true,
+      googleSub: 'google-sub-founder-1',
+    });
+
+    const planRes = await fetch(`${app.baseUrl}/api/plan`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(planRes.status, 200);
+    const planJson = await planRes.json();
+    assert.equal(planJson.plan.tier, 'FOUNDER');
+    assert.equal(planJson.plan.planLabel, 'Founder Unlimited');
+    assert.equal(planJson.plan.unlimited, true);
+
+    // Burn past the 5/day Free limit -> 8th live /api/analyze call still succeeds with 200!
+    for (let i = 0; i < 7; i += 1) {
+      const q = consumeAiQuota(app.db, 'topmostproffesor234@gmail.com', { estimatedCostInr: 0.65 });
+      assert.equal(q.allowed, true);
+    }
+
+    const eighthRes = await fetch(`${app.baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ symbol: 'RELIANCE', mode: 'equity_deep_dive' }),
+    });
+    assert.equal(eighthRes.status, 200);
+    const eighthJson = await eighthRes.json();
+    assert.equal(eighthJson.quota.tier, 'FOUNDER');
+    assert.equal(eighthJson.quota.unlimited, true);
+    assert.equal(eighthJson.quota.dailyAiUsed, 8);
+  } finally {
+    if (prevFounderEnv === undefined) delete process.env.FOUNDER_EMAILS;
+    else process.env.FOUNDER_EMAILS = prevFounderEnv;
+    await app.close();
+  }
+});
+
+

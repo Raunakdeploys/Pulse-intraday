@@ -37,6 +37,7 @@ async function request(url, options = {}) {
     const error = new Error(data.error || `Request failed (${res.status})`);
     error.status = res.status;
     error.code = data.code;
+    if (data.quota) error.quota = data.quota;
     throw error;
   }
   return data;
@@ -69,6 +70,8 @@ export const pulseApi = {
   getPlanStatus: () => request('/api/plan'),
   createPlanCheckout: (billingCycle = 'annual') =>
     request('/api/plan/checkout', { method: 'POST', body: JSON.stringify({ billingCycle }) }),
+  verifyPlanPayment: (payload) =>
+    request('/api/plan/verify-payment', { method: 'POST', body: JSON.stringify(payload) }),
   activateProPass: (code) =>
     request('/api/plan/activate-pass', { method: 'POST', body: JSON.stringify({ code }) }),
   createTrade: (payload) =>

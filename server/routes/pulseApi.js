@@ -8,10 +8,15 @@ import {
   createSession,
   ensurePulseSchema,
   getAccountByEmail,
+  getBillingOrderByOrderId,
+  getFounderEmailSet,
   getSessionByToken,
+  getUserBillingOrders,
   getUserQuotaSnapshot,
   hashOtp,
   hashPassword,
+  markBillingOrderPaidAndUpgrade,
+  recordBillingOrder,
   revokeSessionToken,
   setUserPlanTier,
   updateAccountPreferences,
@@ -585,6 +590,12 @@ export function createPulseRouter({
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ error: 'Enter a valid email address.' });
     }
+    if (getFounderEmailSet().has(email)) {
+      return res.status(403).json({
+        error: 'Founder accounts must sign in using verified Google Sign-In.',
+        code: 'FOUNDER_GOOGLE_AUTH_REQUIRED',
+      });
+    }
     if (password.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     }
@@ -768,7 +779,10 @@ export function createPulseRouter({
   });
 
   router.get('/plan', requireSession, (req, res) => {
-    res.json({ plan: getUserQuotaSnapshot(db, req.session.email) });
+    res.json({
+      plan: getUserQuotaSnapshot(db, req.session.email),
+      orders: getUserBillingOrders(db, req.session.email, 5),
+    });
   });
 
   router.post('/plan/checkout', requireSession, async (req, res) => {
@@ -811,10 +825,17 @@ export function createPulseRouter({
           code: 'RAZORPAY_ORDER_FAILED',
         });
       }
+      recordBillingOrder(db, {
+        userEmail: req.session.email,
+        orderId: orderJson.id,
+        billingCycle,
+        amountPaise: orderJson.amount || amountPaise,
+        currency: orderJson.currency || 'INR',
+      });
       return res.status(201).json({
         orderId: orderJson.id,
-        amount: orderJson.amount,
-        currency: orderJson.currency,
+        amount: orderJson.amount || amountPaise,
+        currency: orderJson.currency || 'INR',
         billingCycle,
         keyId,
         planTier: 'PRO',
@@ -825,6 +846,146 @@ export function createPulseRouter({
         code: 'RAZORPAY_ORDER_FAILED',
       });
     }
+  });
+
+  router.post('/plan/verify-payment', requireSession, async (req, res) => {
+    const keyId = process.env.RAZORPAY_KEY_ID || '';
+    const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
+    if (!keyId || !keySecret) {
+      return res.status(501).json({
+        error: 'Payment verification requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.',
+        code: 'PAYMENT_GATEWAY_NOT_CONFIGURED',
+      });
+    }
+
+    const orderId = String(req.body?.razorpay_order_id || '').trim();
+    const paymentId = String(req.body?.razorpay_payment_id || '').trim();
+    const signature = String(req.body?.razorpay_signature || '').trim();
+
+    if (!orderId || !paymentId || !signature) {
+      return res.status(400).json({
+        error: 'Missing Razorpay order ID, payment ID, or signature.',
+        code: 'MISSING_PAYMENT_PROOF',
+      });
+    }
+
+    const expectedSig = crypto
+      .createHmac('sha256', keySecret)
+      .update(`${orderId}|${paymentId}`)
+      .digest('hex');
+
+    const sigBuf = Buffer.from(signature, 'utf8');
+    const expBuf = Buffer.from(expectedSig, 'utf8');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return res.status(400).json({
+        error: 'Payment signature verification failed.',
+        code: 'INVALID_PAYMENT_SIGNATURE',
+      });
+    }
+
+    let localOrder = getBillingOrderByOrderId(db, orderId);
+    let billingCycle = localOrder?.billing_cycle || 'annual';
+    let amountPaise = localOrder?.amount_paise || 399900;
+    let currency = localOrder?.currency || 'INR';
+
+    if (localOrder) {
+      if (String(localOrder.user_email || '').toLowerCase() !== String(req.session.email || '').toLowerCase()) {
+        return res.status(403).json({
+          error: 'Order does not belong to the signed-in account.',
+          code: 'ORDER_OWNERSHIP_MISMATCH',
+        });
+      }
+    } else {
+      // Ephemeral serverless cold start fallback: confirm order ownership from Razorpay API notes
+      try {
+        const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`, 'utf8').toString('base64')}`;
+        const orderLookupRes = await fetchFn(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}`, {
+          headers: { Authorization: authHeader },
+        });
+        const orderLookupJson = await orderLookupRes.json().catch(() => ({}));
+        const noteEmail = String(orderLookupJson?.notes?.email || '').trim().toLowerCase();
+        if (!orderLookupRes.ok || noteEmail !== String(req.session.email || '').toLowerCase()) {
+          return res.status(403).json({
+            error: 'Could not confirm Razorpay order ownership for this account.',
+            code: 'ORDER_OWNERSHIP_MISMATCH',
+          });
+        }
+        billingCycle = String(orderLookupJson?.notes?.billingCycle || '').toLowerCase() === 'monthly' ? 'monthly' : 'annual';
+        amountPaise = Number(orderLookupJson?.amount) || (billingCycle === 'monthly' ? 49900 : 399900);
+        currency = orderLookupJson?.currency || 'INR';
+      } catch (err) {
+        return res.status(502).json({
+          error: err?.message || 'Unable to verify Razorpay order ownership.',
+          code: 'RAZORPAY_VERIFY_FAILED',
+        });
+      }
+    }
+
+    const upgraded = markBillingOrderPaidAndUpgrade(db, {
+      orderId,
+      paymentId,
+      userEmail: req.session.email,
+      billingCycle,
+      amountPaise,
+      currency,
+    });
+
+    return res.json({
+      ok: true,
+      alreadyProcessed: upgraded.alreadyProcessed,
+      orderId,
+      paymentId,
+      plan: upgraded.plan,
+    });
+  });
+
+  router.post('/plan/webhook', (req, res) => {
+    const webhookSecret = String(process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+    if (!webhookSecret) {
+      return res.status(501).json({
+        error: 'Razorpay webhook secret is not configured.',
+        code: 'WEBHOOK_NOT_CONFIGURED',
+      });
+    }
+
+    const headerSig = String(req.headers['x-razorpay-signature'] || '').trim();
+    const rawPayload = req.rawBody ? req.rawBody : Buffer.from(JSON.stringify(req.body || {}), 'utf8');
+    const expectedSig = crypto.createHmac('sha256', webhookSecret).update(rawPayload).digest('hex');
+
+    const sigBuf = Buffer.from(headerSig, 'utf8');
+    const expBuf = Buffer.from(expectedSig, 'utf8');
+    if (!headerSig || sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return res.status(400).json({ error: 'Invalid Razorpay webhook signature.' });
+    }
+
+    const event = String(req.body?.event || '');
+    const paymentEntity = req.body?.payload?.payment?.entity || null;
+    const orderEntity = req.body?.payload?.order?.entity || null;
+    const orderId = paymentEntity?.order_id || orderEntity?.id || '';
+    const paymentId = paymentEntity?.id || '';
+    const emailFromNotes = String(
+      paymentEntity?.notes?.email || orderEntity?.notes?.email || paymentEntity?.email || ''
+    )
+      .trim()
+      .toLowerCase();
+
+    if ((event === 'payment.captured' || event === 'order.paid') && orderId && emailFromNotes) {
+      const cycle =
+        String(paymentEntity?.notes?.billingCycle || orderEntity?.notes?.billingCycle || '').toLowerCase() === 'monthly'
+          ? 'monthly'
+          : 'annual';
+      const amount = Number(paymentEntity?.amount || orderEntity?.amount) || (cycle === 'monthly' ? 49900 : 399900);
+      markBillingOrderPaidAndUpgrade(db, {
+        orderId,
+        paymentId,
+        userEmail: emailFromNotes,
+        billingCycle: cycle,
+        amountPaise: amount,
+        currency: paymentEntity?.currency || orderEntity?.currency || 'INR',
+      });
+    }
+
+    return res.json({ received: true });
   });
 
   router.post('/plan/activate-pass', requireSession, (req, res) => {
@@ -1746,7 +1907,7 @@ export function createPulseRouter({
   router.post('/analyze', requireSession, async (req, res) => {
     try {
       const preQuota = getUserQuotaSnapshot(db, req.session.email);
-      if (preQuota.remainingToday <= 0) {
+      if (!preQuota.unlimited && preQuota.remainingToday <= 0) {
         return res.status(429).json({
           error: `Daily AI debate quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
           code: 'QUOTA_EXCEEDED',
@@ -2403,7 +2564,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
   router.post('/compare', requireSession, async (req, res) => {
     try {
       const preQuota = getUserQuotaSnapshot(db, req.session.email);
-      if (preQuota.remainingToday <= 0) {
+      if (!preQuota.unlimited && preQuota.remainingToday <= 0) {
         return res.status(429).json({
           error: `Daily AI debate quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
           code: 'QUOTA_EXCEEDED',
@@ -2444,9 +2605,17 @@ Decide which model had stronger verified evidence, explain their exact clash in 
     }
   });
 
-  // 8. Anti-Loss Co-Pilot Endpoints (Real live Gemini + NSE evidence + Deterministic Diagnostics)
+  // 8. Anti-Loss Co-Pilot Endpoints (Real live Gemini + NSE evidence + Deterministic Diagnostics + Quota Metering)
   router.post('/copilot/tip-check', requireSession, async (req, res) => {
     try {
+      const preQuota = getUserQuotaSnapshot(db, req.session.email);
+      if (!preQuota.unlimited && preQuota.remainingToday <= 0) {
+        return res.status(429).json({
+          error: `Daily AI quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
+          code: 'QUOTA_EXCEEDED',
+          quota: preQuota,
+        });
+      }
       const { rawText, symbol, sourceUrl } = req.body || {};
       const result = await runTipRealityCheck({
         db,
@@ -2457,7 +2626,8 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         sourceUrl,
         invokeModelFn: injectedInvokeModelFn,
       });
-      return res.status(201).json(result);
+      const quotaUsage = consumeAiQuota(db, req.session.email, { estimatedCostInr: 0.35 });
+      return res.status(201).json({ ...result, quota: quotaUsage.quota });
     } catch (err) {
       const e = formatCopilotError(err);
       return res.status(e.status).json({ error: e.message, code: e.code });
@@ -2474,6 +2644,14 @@ Decide which model had stronger verified evidence, explain their exact clash in 
 
   router.post('/copilot/challenge', requireSession, async (req, res) => {
     try {
+      const preQuota = getUserQuotaSnapshot(db, req.session.email);
+      if (!preQuota.unlimited && preQuota.remainingToday <= 0) {
+        return res.status(429).json({
+          error: `Daily AI quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
+          code: 'QUOTA_EXCEEDED',
+          quota: preQuota,
+        });
+      }
       const { symbol, side, plannedCapital, entryPrice, stopLoss, userThesis } = req.body || {};
       const result = await runDevilsAdvocateChallenge({
         db,
@@ -2487,7 +2665,8 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         userThesis,
         invokeModelFn: injectedInvokeModelFn,
       });
-      return res.status(201).json(result);
+      const quotaUsage = consumeAiQuota(db, req.session.email, { estimatedCostInr: 0.45 });
+      return res.status(201).json({ ...result, quota: quotaUsage.quota });
     } catch (err) {
       const e = formatCopilotError(err);
       return res.status(e.status).json({ error: e.message, code: e.code });
@@ -2533,6 +2712,14 @@ Decide which model had stronger verified evidence, explain their exact clash in 
 
   router.post('/copilot/brief', requireSession, async (req, res) => {
     try {
+      const preQuota = getUserQuotaSnapshot(db, req.session.email);
+      if (!preQuota.unlimited && preQuota.remainingToday <= 0) {
+        return res.status(429).json({
+          error: `Daily AI quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
+          code: 'QUOTA_EXCEEDED',
+          quota: preQuota,
+        });
+      }
       const { lang = 'en' } = req.body || {};
       const trades = db
         .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
@@ -2549,7 +2736,8 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         lang: lang === 'hi' ? 'hi' : 'en',
         invokeModelFn: injectedInvokeModelFn,
       });
-      return res.json(brief);
+      const quotaUsage = consumeAiQuota(db, req.session.email, { estimatedCostInr: 0.35 });
+      return res.json({ ...brief, quota: quotaUsage.quota });
     } catch (err) {
       const e = formatCopilotError(err);
       return res.status(e.status).json({ error: e.message, code: e.code });

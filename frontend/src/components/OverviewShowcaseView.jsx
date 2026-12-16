@@ -447,10 +447,12 @@ function ChaiBriefModal({
   brief,
   briefLang,
   briefLoading,
+  briefQuotaError,
   speakingBrief,
   scenarios,
   onGenerate,
   onToggleSpeak,
+  onUpgrade,
 }) {
   useEffect(() => {
     if (!open) return undefined;
@@ -599,6 +601,23 @@ function ChaiBriefModal({
                 </div>
               )}
             </>
+          ) : briefQuotaError ? (
+            <div className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-5 text-center space-y-3">
+              <p className="text-sm font-semibold text-[#92400e]">{briefQuotaError}</p>
+              {onUpgrade && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onUpgrade();
+                  }}
+                  className="h-9 px-4 rounded-xl bg-[#0071e3] hover:bg-[#0062c4] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  Upgrade to Active Trader Pro (100/day)
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           ) : (
             <div className="py-8 text-center space-y-3">
               <p className="text-sm font-medium text-[#111827]">Ready to brew your live NSE morning brief</p>
@@ -641,6 +660,7 @@ export default function OverviewShowcaseView({
   const [briefLang, setBriefLang] = useState('en');
   const [briefLoading, setBriefLoading] = useState(false);
   const [brief, setBrief] = useState(null);
+  const [briefQuotaError, setBriefQuotaError] = useState('');
   const [speakingBrief, setSpeakingBrief] = useState(false);
 
   const sessionCue = useMemo(() => getIstSessionCue(), []);
@@ -732,11 +752,15 @@ export default function OverviewShowcaseView({
     setBriefLang(langToUse);
     setBriefModalOpen(true);
     setBriefLoading(true);
+    setBriefQuotaError('');
     try {
       const res = await pulseApi.generateMorningBrief(langToUse);
       setBrief(res);
       toast.success('8:45 AM Chai Brief ready from live NSE market data.');
     } catch (err) {
+      if (err?.code === 'QUOTA_EXCEEDED') {
+        setBriefQuotaError(err.message);
+      }
       toast.error(err.message);
     } finally {
       setBriefLoading(false);
@@ -1427,10 +1451,12 @@ export default function OverviewShowcaseView({
         brief={brief}
         briefLang={briefLang}
         briefLoading={briefLoading}
+        briefQuotaError={briefQuotaError}
         speakingBrief={speakingBrief}
         scenarios={crashScenarios}
         onGenerate={handleGenerateBrief}
         onToggleSpeak={handleToggleSpeak}
+        onUpgrade={() => onNavigate('settings')}
       />
     </div>
   );

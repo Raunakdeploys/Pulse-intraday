@@ -11,6 +11,32 @@ export const DEFAULT_USER_PREFERENCES = {
   theme: 'light-editorial',
 };
 
+export const DEFAULT_FOUNDER_EMAILS = ['topmostproffesor234@gmail.com'];
+
+const FOUNDER_PLAN_META = {
+  tier: 'FOUNDER',
+  label: 'Founder Unlimited',
+  monthlyPriceInr: 0,
+  annualPriceInr: 0,
+  annualSavingsInr: 0,
+  dailyAiLimit: 999999,
+  unlimited: true,
+};
+
+export function getFounderEmailSet() {
+  const envList = String(process.env.FOUNDER_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return new Set([...DEFAULT_FOUNDER_EMAILS, ...envList]);
+}
+
+export function isFounderUnlimitedAccount(account, email = '') {
+  const cleanEmail = String(account?.email || email || '').trim().toLowerCase();
+  if (!cleanEmail || !getFounderEmailSet().has(cleanEmail)) return false;
+  return Boolean(account?.email_verified) || String(account?.plan_tier || '').toUpperCase() === 'FOUNDER';
+}
+
 export const PLAN_CATALOG = {
   FREE: {
     tier: 'FREE',
@@ -185,6 +211,19 @@ export function ensurePulseSchema(customDb = null) {
       created_at TEXT NOT NULL,
       expires_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS billing_orders (
+      id TEXT PRIMARY KEY,
+      user_email TEXT NOT NULL,
+      razorpay_order_id TEXT NOT NULL UNIQUE,
+      razorpay_payment_id TEXT,
+      billing_cycle TEXT NOT NULL,
+      amount_paise INTEGER NOT NULL,
+      currency TEXT NOT NULL DEFAULT 'INR',
+      status TEXT NOT NULL DEFAULT 'CREATED',
+      created_at TEXT NOT NULL,
+      verified_at TEXT
+    );
   `);
 
   ensureColumn(db, 'journal_trades', 'updated_at', 'TEXT');
@@ -217,6 +256,7 @@ export function ensurePulseSchema(customDb = null) {
   db.exec('CREATE INDEX IF NOT EXISTS idx_tip_checks_user_created ON user_tip_checks(user_email, created_at DESC);');
   db.exec('CREATE INDEX IF NOT EXISTS idx_challenges_user_created ON user_challenge_decisions(user_email, created_at DESC);');
   db.exec('CREATE INDEX IF NOT EXISTS idx_research_cache_symbol ON symbol_research_cache(symbol, expires_at);');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_billing_orders_user ON billing_orders(user_email, created_at DESC);');
 
   const countRow = db.prepare('SELECT COUNT(*) AS count FROM journal_trades').get();
   if (countRow.count === 0) {
@@ -694,15 +734,19 @@ export function getUserQuotaSnapshot(db, email, now = new Date()) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const todayIst = getTodayIstDate(now);
   const account = cleanEmail ? getAccountByEmail(db, cleanEmail) : null;
-  const rawTier = String(account?.plan_tier || 'FREE').toUpperCase();
-  const planMeta = PLAN_CATALOG[rawTier] || PLAN_CATALOG.FREE;
+  const isFounder = isFounderUnlimitedAccount(account, cleanEmail);
+  const rawTier = isFounder ? 'FOUNDER' : String(account?.plan_tier || 'FREE').toUpperCase();
+  const planMeta = isFounder ? FOUNDER_PLAN_META : PLAN_CATALOG[rawTier] || PLAN_CATALOG.FREE;
   const sameDay = account?.usage_date === todayIst;
   const dailyAiUsed = sameDay ? Math.max(0, Number(account?.daily_ai_used || 0)) : 0;
-  const remainingToday = Math.max(0, planMeta.dailyAiLimit - dailyAiUsed);
+  const remainingToday = isFounder
+    ? planMeta.dailyAiLimit
+    : Math.max(0, planMeta.dailyAiLimit - dailyAiUsed);
 
   return {
     tier: planMeta.tier,
     planLabel: planMeta.label,
+    unlimited: Boolean(planMeta.unlimited),
     monthlyPriceInr: planMeta.monthlyPriceInr,
     annualPriceInr: planMeta.annualPriceInr,
     annualSavingsInr: planMeta.annualSavingsInr,
@@ -735,7 +779,7 @@ export function consumeAiQuota(db, email, { estimatedCostInr = 0.65, now = new D
   }
 
   const currentSnapshot = getUserQuotaSnapshot(db, cleanEmail, now);
-  if (currentSnapshot.dailyAiUsed >= currentSnapshot.dailyAiLimit) {
+  if (!currentSnapshot.unlimited && currentSnapshot.dailyAiUsed >= currentSnapshot.dailyAiLimit) {
     return {
       allowed: false,
       quota: currentSnapshot,
@@ -776,4 +820,98 @@ export function setUserPlanTier(db, email, tier = 'PRO') {
   `).run(targetTier, nowIso, cleanEmail);
   return getUserQuotaSnapshot(db, cleanEmail);
 }
+
+export function recordBillingOrder(
+  db,
+  { userEmail, orderId, billingCycle = 'annual', amountPaise = 399900, currency = 'INR' }
+) {
+  const cleanEmail = String(userEmail || '').trim().toLowerCase();
+  const cleanOrderId = String(orderId || '').trim();
+  if (!cleanEmail || !cleanOrderId) return null;
+  const nowIso = new Date().toISOString();
+  const id = createId('ord');
+  db.prepare(`
+    INSERT OR IGNORE INTO billing_orders (
+      id, user_email, razorpay_order_id, billing_cycle, amount_paise, currency, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 'CREATED', ?)
+  `).run(id, cleanEmail, cleanOrderId, billingCycle === 'monthly' ? 'monthly' : 'annual', Number(amountPaise), currency, nowIso);
+  return getBillingOrderByOrderId(db, cleanOrderId);
+}
+
+export function getBillingOrderByOrderId(db, orderId) {
+  const cleanOrderId = String(orderId || '').trim();
+  if (!cleanOrderId) return null;
+  return db.prepare('SELECT * FROM billing_orders WHERE razorpay_order_id = ?').get(cleanOrderId) || null;
+}
+
+export function markBillingOrderPaidAndUpgrade(
+  db,
+  { orderId, paymentId, userEmail, billingCycle = 'annual', amountPaise = 399900, currency = 'INR' }
+) {
+  const cleanEmail = String(userEmail || '').trim().toLowerCase();
+  const cleanOrderId = String(orderId || '').trim();
+  const cleanPaymentId = String(paymentId || '').trim();
+  const nowIso = new Date().toISOString();
+
+  const existing = getBillingOrderByOrderId(db, cleanOrderId);
+  const alreadyProcessed = Boolean(existing && existing.status === 'PAID');
+
+  if (!existing && cleanEmail && cleanOrderId) {
+    db.prepare(`
+      INSERT INTO billing_orders (
+        id, user_email, razorpay_order_id, razorpay_payment_id, billing_cycle,
+        amount_paise, currency, status, created_at, verified_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?)
+    `).run(
+      createId('ord'),
+      cleanEmail,
+      cleanOrderId,
+      cleanPaymentId || null,
+      billingCycle === 'monthly' ? 'monthly' : 'annual',
+      Number(amountPaise),
+      currency,
+      nowIso,
+      nowIso
+    );
+  } else if (existing && existing.status !== 'PAID') {
+    db.prepare(`
+      UPDATE billing_orders
+      SET status = 'PAID',
+          razorpay_payment_id = COALESCE(?, razorpay_payment_id),
+          verified_at = ?
+      WHERE razorpay_order_id = ?
+    `).run(cleanPaymentId || null, nowIso, cleanOrderId);
+  }
+
+  let account = getAccountByEmail(db, cleanEmail);
+  if (!account && cleanEmail) {
+    upsertAccount(db, {
+      email: cleanEmail,
+      displayName: cleanEmail.split('@')[0],
+      authProvider: 'google',
+    });
+  }
+
+  const plan = setUserPlanTier(db, cleanEmail, 'PRO');
+  return {
+    alreadyProcessed,
+    plan,
+    order: getBillingOrderByOrderId(db, cleanOrderId),
+  };
+}
+
+export function getUserBillingOrders(db, email, limit = 5) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return [];
+  return db
+    .prepare(
+      `SELECT razorpay_order_id, razorpay_payment_id, billing_cycle, amount_paise, currency, status, created_at, verified_at
+       FROM billing_orders
+       WHERE user_email = ?
+       ORDER BY created_at DESC
+       LIMIT ?`
+    )
+    .all(cleanEmail, Math.max(1, Math.min(20, Number(limit) || 5)));
+}
+
 

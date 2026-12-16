@@ -39,6 +39,7 @@ import { pulseApi, getStoredToken } from '@/lib/api';
 import { buildScorecardShareText, downloadDisciplineScorecardPng } from '@/lib/disciplineScorecard';
 import { validateTradeFields } from '@/lib/journalBackup';
 import { validateQuoteIntegrity } from '@/lib/marketRange';
+import { openRazorpayProCheckout } from '@/lib/razorpayCheckout';
 import { cn, formatIndex, formatInr, formatSavedDateTime, formatSignedPct } from '@/lib/utils';
 
 const KNOWN_LOGO_SYMBOLS = new Set([
@@ -2190,9 +2191,11 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
               <span className="inline-flex items-center gap-1.5 text-[#1d1d1f] tabular-nums">
                 ·{' '}
                 <strong>
-                  {liveQuota.planLabel}: {liveQuota.remainingToday}/{liveQuota.dailyAiLimit} AI audits left today
+                  {liveQuota.unlimited
+                    ? `${liveQuota.planLabel}: Unlimited AI audits (${liveQuota.dailyAiUsed} used today)`
+                    : `${liveQuota.planLabel}: ${liveQuota.remainingToday}/${liveQuota.dailyAiLimit} AI audits left today`}
                 </strong>
-                {liveQuota.remainingToday === 0 && liveQuota.tier === 'FREE' && onNavigate && (
+                {!liveQuota.unlimited && liveQuota.remainingToday === 0 && liveQuota.tier === 'FREE' && onNavigate && (
                   <button
                     type="button"
                     onClick={() => onNavigate('settings')}
@@ -2294,12 +2297,22 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
         <TipRealityChecker
           userEmail={userEmail}
           recentChecks={diagnostics?.recentTipChecks || []}
-          onCheckComplete={() => onDiagnosticsUpdated?.()}
+          onCheckComplete={() => {
+            queryClient.invalidateQueries({ queryKey: ['pulse-me'] });
+            queryClient.invalidateQueries({ queryKey: ['pulse-plan'] });
+            onDiagnosticsUpdated?.();
+          }}
+          onUpgradeClick={() => onNavigate?.('settings')}
         />
       ) : mode === 'challenge' ? (
         <DevilsAdvocateChallenge
           userEmail={userEmail}
           onDecisionRecorded={() => onDiagnosticsUpdated?.()}
+          onChallengeComplete={() => {
+            queryClient.invalidateQueries({ queryKey: ['pulse-me'] });
+            queryClient.invalidateQueries({ queryKey: ['pulse-plan'] });
+          }}
+          onUpgradeClick={() => onNavigate?.('settings')}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -2899,6 +2912,7 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
     retry: false,
   });
   const plan = planRes?.plan || user?.plan || null;
+  const billingOrders = planRes?.orders || [];
 
   const handleToggle = async (key) => {
     setBusyKey(key);
@@ -2926,11 +2940,22 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
     setCheckoutNote('');
     try {
       const order = await pulseApi.createPlanCheckout(billingCycle);
-      setCheckoutNote(`Razorpay ${order.billingCycle} order ${order.orderId} ready (₹${(order.amount / 100).toFixed(0)} ${order.currency}).`);
-      toast.success('Razorpay Pro checkout order created.');
+      setCheckoutNote('Opening Razorpay UPI / Card checkout…');
+      const paymentProof = await openRazorpayProCheckout({ order, user });
+      setCheckoutNote('Verifying payment signature with server…');
+      await pulseApi.verifyPlanPayment(paymentProof);
+      setCheckoutNote('');
+      queryClient.invalidateQueries({ queryKey: ['pulse-plan'] });
+      queryClient.invalidateQueries({ queryKey: ['pulse-me'] });
+      toast.success('Payment verified! Active Trader Pro unlocked (100 AI debates/day).');
     } catch (err) {
-      setCheckoutNote(err.message);
-      toast.info(err.message);
+      const msg = err?.message || 'Unable to complete Razorpay checkout.';
+      setCheckoutNote(msg);
+      if (err?.code === 'PAYMENT_GATEWAY_NOT_CONFIGURED' || /cancelled/i.test(msg)) {
+        toast.info(msg);
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setUpgrading(false);
     }
@@ -2972,7 +2997,12 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
     },
   ];
 
-  const usagePct = plan && plan.dailyAiLimit > 0 ? Math.min(100, (plan.dailyAiUsed / plan.dailyAiLimit) * 100) : 0;
+  const isUnlimited = Boolean(plan?.unlimited || plan?.tier === 'FOUNDER');
+  const usagePct = isUnlimited
+    ? 100
+    : plan && plan.dailyAiLimit > 0
+      ? Math.min(100, (plan.dailyAiUsed / plan.dailyAiLimit) * 100)
+      : 0;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -3018,11 +3048,17 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
               </p>
               <h2 className="text-lg font-bold text-[#1d1d1f] mt-1">
                 {plan.planLabel} ·{' '}
-                {plan.monthlyPriceInr > 0 ? `₹${plan.monthlyPriceInr}/month` : '₹0/month'}
+                {isUnlimited
+                  ? 'Owner Access (No daily cap)'
+                  : plan.monthlyPriceInr > 0
+                    ? `₹${plan.monthlyPriceInr}/month`
+                    : '₹0/month'}
               </h2>
             </div>
             <span className="text-xs font-semibold text-[#1d1d1f]">
-              {plan.remainingToday} / {plan.dailyAiLimit} AI debates remaining today
+              {isUnlimited
+                ? 'Unlimited AI debates · Founder Access'
+                : `${plan.remainingToday} / ${plan.dailyAiLimit} AI debates remaining today`}
             </span>
           </div>
 
@@ -3030,7 +3066,10 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
             <div className="flex items-center justify-between text-xs text-[#6e6e73]">
               <span>Today&apos;s AI usage ({plan.usageDate} IST)</span>
               <span className="font-semibold text-[#1d1d1f]">
-                {plan.dailyAiUsed} / {plan.dailyAiLimit} used · {plan.totalAiCalls} lifetime calls (~
+                {isUnlimited
+                  ? `${plan.dailyAiUsed} used today · Unlimited`
+                  : `${plan.dailyAiUsed} / ${plan.dailyAiLimit} used`}{' '}
+                · {plan.totalAiCalls} lifetime calls (~
                 {formatInr(plan.estimatedAiCostInr)} est. compute)
               </span>
             </div>
@@ -3038,7 +3077,7 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
               <div
                 className={cn(
                   'h-full rounded-full transition-all',
-                  plan.remainingToday === 0 ? 'bg-[#dc2626]' : 'bg-[#00b386]'
+                  !isUnlimited && plan.remainingToday === 0 ? 'bg-[#dc2626]' : 'bg-[#00b386]'
                 )}
                 style={{ width: `${usagePct}%` }}
               />
@@ -3079,7 +3118,7 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
             })}
           </div>
 
-          {plan.tier !== 'PRO' && (
+          {plan.tier !== 'PRO' && !isUnlimited && (
             <div className="pt-3 border-t border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="inline-flex rounded-lg bg-[#f4f5f7] p-0.5 gap-0.5">
@@ -3121,6 +3160,29 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
                   {redeeming ? 'Checking…' : 'Apply Pass'}
                 </Button>
               </form>
+            </div>
+          )}
+
+          {billingOrders.some((o) => o.status === 'PAID') && (
+            <div className="pt-3 border-t border-black/[0.06] space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6e6e73]">
+                Verified Billing Receipts
+              </p>
+              <div className="divide-y divide-black/[0.05] text-xs">
+                {billingOrders
+                  .filter((o) => o.status === 'PAID')
+                  .slice(0, 3)
+                  .map((ord) => (
+                    <div key={ord.razorpay_order_id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-[#1d1d1f] capitalize">
+                        Active Trader Pro ({ord.billing_cycle}) · ₹{Math.round(Number(ord.amount_paise || 0) / 100).toLocaleString('en-IN')}
+                      </span>
+                      <span className="text-[#6e6e73] tabular-nums">
+                        {ord.razorpay_payment_id || ord.razorpay_order_id} · Paid
+                      </span>
+                    </div>
+                  ))}
+              </div>
             </div>
           )}
         </div>
