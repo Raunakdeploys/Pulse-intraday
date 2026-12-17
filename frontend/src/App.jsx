@@ -9,6 +9,7 @@ import ScrollStoryShowcase from '@/components/ScrollStoryShowcase';
 import { ImportReviewModal, LegalModal, LogTradeModal, TradeInspectorDrawer } from '@/components/TradeOverlays';
 import { AiAnalyzerView, AlertsView, JournalView, OverviewView, SettingsView } from '@/components/WorkspaceViews';
 import { BrandWordmark } from '@/components/ui/BrandWordmark';
+import { PoweredByEngines } from '@/components/ui/PoweredByEngines';
 import { Button } from '@/components/ui/button';
 import { getStoredToken, isEphemeralMemorySession, pulseApi, setStoredToken } from '@/lib/api';
 import { consumeGoogleOAuthCallback, disableGoogleAutoSelect } from '@/lib/googleAuth';
@@ -821,51 +822,14 @@ function PulseAppShell() {
       {/* QUIET FOOTER */}
       <footer className="border-t border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
         <div className="mx-auto max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-3">
               <BrandWordmark size="sm" />
-              <span className="text-xs text-[#86868b]">Minimalist Indian equities journal & live NSE workspace</span>
+              <span className="text-xs text-[#86868b]">Minimalist Indian equities journal &amp; live NSE workspace</span>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#86868b]">
-              <span>Powered by</span>
-              <span className="inline-flex items-center gap-1.5 font-semibold tracking-tight text-[#1d1d1f]">
-                <svg
-                  className="h-3.5 w-3.5 shrink-0 text-[#76b900]"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M10.5 6.2C6.2 6.6 2.8 9.9 2.2 12c.9 2.6 4.1 5.6 8.3 5.8v-2.1c-2.9-.2-5.1-2-5.9-3.7.7-1.4 2.7-3.4 5.9-3.7V6.2Zm0 4c-1.8.3-3.1 1.4-3.6 2.1.6.9 1.8 1.9 3.6 2.1v-1.7c-.8-.1-1.3-.5-1.6-.8.3-.4.8-.8 1.6-.9v-.8Zm1.5-5.7v2c4.9.3 8.4 3.4 9.5 5.5-1.1 2.2-4.4 5.4-9.5 5.7v2.1c6.2-.3 10.6-4.4 11.8-7.8-1.2-3.4-5.7-7.2-11.8-7.5Zm0 4v1.9c2.2.2 3.8 1.5 4.4 2.6-.6 1.1-2.2 2.4-4.4 2.6v1.9c3.4-.2 5.9-2.2 6.8-4.5-.9-2.2-3.4-4.3-6.8-4.5Z"
-                    fill="currentColor"
-                  />
-                </svg>
-                <span>NVIDIA</span>
-              </span>
-              <span className="text-[#c7c7cc]" aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1.5 font-semibold tracking-tight text-[#1d1d1f]">
-                <svg
-                  className="h-3.5 w-3.5 shrink-0"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <defs>
-                    <linearGradient id="pulse-gemini-mark" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-                      <stop offset="0%" stopColor="#1c7ed6" />
-                      <stop offset="55%" stopColor="#0071e3" />
-                      <stop offset="100%" stopColor="#6366f1" />
-                    </linearGradient>
-                  </defs>
-                  <path
-                    d="M12 2.5C12.7 7.6 16.4 11.3 21.5 12C16.4 12.7 12.7 16.4 12 21.5C11.3 16.4 7.6 12.7 2.5 12C7.6 11.3 11.3 7.6 12 2.5Z"
-                    fill="url(#pulse-gemini-mark)"
-                  />
-                </svg>
-                <span>Gemini</span>
-              </span>
-            </div>
+            <PoweredByEngines />
           </div>
+
           <div className="flex flex-wrap items-center gap-3.5 sm:gap-5 text-xs text-[#6e6e73]">
             {['privacy', 'terms', 'cookies', 'support'].map((topic) => (
               <button
