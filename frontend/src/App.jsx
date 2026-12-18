@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient
 import { ArrowRight, LogOut, Menu, Plus, X } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { AuthCardContent, AuthModal, InlineWorkspaceGate } from '@/components/AuthGatePanel';
+import LetterGridPreloader from '@/components/LetterGridPreloader';
 import ProductLandingIntro from '@/components/ProductLandingIntro';
 import ScrollStoryShowcase from '@/components/ScrollStoryShowcase';
 import { ImportReviewModal, LegalModal, LogTradeModal, TradeInspectorDrawer } from '@/components/TradeOverlays';
@@ -88,6 +89,16 @@ function PulseAppShell() {
   const [postAuthRedirect, setPostAuthRedirect] = useState('/workspace/overview');
   const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
   const [completingOAuth, setCompletingOAuth] = useState(false);
+  const [preloaderDone, setPreloaderDone] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    const hasOAuth =
+      window.location.search.includes('code=') ||
+      window.location.search.includes('error=') ||
+      window.location.hash.includes('id_token=') ||
+      window.location.hash.includes('error=');
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    return window.location.pathname !== '/' || hasOAuth || Boolean(prefersReduced);
+  });
   const oauthHandledRef = useRef(false);
 
   const hasToken = Boolean(getStoredToken());
@@ -494,6 +505,13 @@ function PulseAppShell() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f5f5f7] text-[#1d1d1f]">
+      {!preloaderDone && (
+        <LetterGridPreloader
+          active={!preloaderDone}
+          reducedMotion={reducedMotion}
+          onComplete={() => setPreloaderDone(true)}
+        />
+      )}
       {/* TOP STICKY 3-ZONE FROSTED NAVBAR */}
       <header className="sticky top-0 z-40 border-b border-black/[0.06] bg-[#fbfbfd]/85 backdrop-blur-xl">
         <div className="mx-auto max-w-[1280px] h-14 px-4 sm:px-6 lg:px-10 flex items-center justify-between gap-2 sm:gap-4">
