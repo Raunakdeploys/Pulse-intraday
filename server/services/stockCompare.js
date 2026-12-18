@@ -569,7 +569,8 @@ export async function runStockComparison(
     throw err;
   }
 
-  const deadlineAt = process.env.VERCEL ? Date.now() + 50000 : Date.now() + 120000;
+  const deadlineAt = process.env.VERCEL ? Date.now() + 52000 : Date.now() + 120000;
+  const round1DeadlineAt = process.env.VERCEL ? Math.min(deadlineAt - 16000, Date.now() + 18000) : deadlineAt;
   const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(invokeModelFn, null, deadlineAt);
   const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
   const liveNvidiaCrossFallback =
@@ -658,8 +659,8 @@ Compare the verified stocks head-to-head and argue which stock (or combination, 
         schema: COMPARE_ADVOCATE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(12000) : undefined,
-        deadlineAt,
+        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(10500) : undefined,
+        deadlineAt: round1DeadlineAt,
         crossProviderFallbackFn: liveNvidiaCrossFallback(false),
       }).catch((err) => ({ __error: sanitizeErrorMessage(err), modelUsed: primaryModel, data: null })),
       executeStructuredCallWithRetry({
@@ -673,8 +674,8 @@ Challenge optimistic momentum picks: highlight valuation-vs-ROE gaps, negative c
         schema: COMPARE_ADVOCATE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(12000) : undefined,
-        deadlineAt,
+        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(10500) : undefined,
+        deadlineAt: round1DeadlineAt,
         crossProviderFallbackFn: liveNvidiaCrossFallback(true),
       }).catch((err) => ({ __error: sanitizeErrorMessage(err), modelUsed: challengerModel, data: null })),
     ]);

@@ -15,11 +15,9 @@ export const DEFAULT_NVIDIA_REASONING_MODEL = 'nvidia/nemotron-3.5-lightning-30b
 export const DEFAULT_NVIDIA_DEBATE_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 const NVIDIA_BACKUP_MODELS = [
   'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/nemotron-3.5-bolt-e4b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-  'nvidia/nemotron-3.5-bolt-e4b',
-  'meta/llama-3.3-70b-instruct',
-  'qwen/qwen2.5-72b-instruct',
   'z-ai/glm-5.3-flash',
   'minimaxai/minimax-m3.1-flash',
   'qwen/qwen4-35b-a3b',
@@ -162,9 +160,10 @@ export async function invokeNvidiaStructured({
   systemInstruction,
   userPrompt,
   deadlineAt = null,
-  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 10500 : 26000),
-  temperature = 0.25,
-  maxTokens = 3600,
+  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 8500 : 26000),
+  temperature = 0.2,
+  maxTokens = process.env.VERCEL ? 1600 : 3600,
+  abortSignal = null,
   fetchImpl = globalThis.fetch,
 }) {
   const apiKey = (process.env.NVIDIA_API_KEY || '').trim();
@@ -196,12 +195,16 @@ export async function invokeNvidiaStructured({
   }
 
   const active = orderedCandidates.filter((m) => !isOnCooldown(m));
-  const maxCandidates = process.env.VERCEL ? 3 : 5;
+  const tightRemaining = deadlineAt ? deadlineAt - Date.now() : null;
+  const maxCandidates = process.env.VERCEL ? (tightRemaining && tightRemaining < 14000 ? 2 : 3) : 5;
   const candidates = (active.length > 0 ? active : orderedCandidates).slice(0, maxCandidates);
 
   let lastErr = null;
 
   for (const modelName of candidates) {
+    if (abortSignal?.aborted) {
+      throw abortSignal.reason || new Error('NVIDIA NIM call aborted by caller timeout.');
+    }
     const remaining = deadlineAt ? deadlineAt - Date.now() : timeoutMs;
     if (deadlineAt && remaining <= 1800) {
       throw new Error('Serverless time budget exhausted before NVIDIA NIM call could complete.');
@@ -210,6 +213,11 @@ export async function invokeNvidiaStructured({
 
     const sendChat = async ({ foldSystemIntoUser = false, omitSamplingParams = false } = {}) => {
       const controller = new AbortController();
+      const onParentAbort = () => controller.abort(abortSignal?.reason || new Error('NVIDIA NIM aborted'));
+      if (abortSignal) {
+        if (abortSignal.aborted) onParentAbort();
+        else abortSignal.addEventListener('abort', onParentAbort, { once: true });
+      }
       const timer = setTimeout(() => controller.abort(new Error(`NVIDIA NIM timeout after ${callTimeout}ms`)), callTimeout);
       const messages = foldSystemIntoUser
         ? [{ role: 'user', content: `${systemInstruction}\n\n---\n\n${userPrompt}` }]
@@ -240,6 +248,9 @@ export async function invokeNvidiaStructured({
         });
       } finally {
         clearTimeout(timer);
+        if (abortSignal) {
+          abortSignal.removeEventListener('abort', onParentAbort);
+        }
       }
     };
 
@@ -673,8 +684,9 @@ export async function invokeNvidiaAsStructuredModel({
   schema = null,
   preferDebateModel = false,
   deadlineAt = null,
-  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 11500 : 28000),
-  maxTokens = 3600,
+  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 9500 : 28000),
+  maxTokens = process.env.VERCEL ? 1600 : 3600,
+  abortSignal = null,
   fetchImpl = globalThis.fetch,
 }) {
   const cfg = getNvidiaModelConfig();
@@ -701,6 +713,7 @@ Respond with STRICT VALID JSON ONLY (no markdown prose outside JSON, no commenta
     deadlineAt,
     timeoutMs,
     maxTokens,
+    abortSignal,
     fetchImpl,
   });
 
@@ -717,10 +730,10 @@ Respond with STRICT VALID JSON ONLY (no markdown prose outside JSON, no commenta
 export function buildNvidiaBridgeInvokeFn({
   preferDebateModel = false,
   deadlineAt = null,
-  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 11500 : 28000),
+  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 9500 : 28000),
   fetchImpl = globalThis.fetch,
 } = {}) {
-  return async ({ contents, systemInstruction, schema }) => {
+  return async ({ contents, systemInstruction, schema, abortSignal = null }) => {
     const res = await invokeNvidiaAsStructuredModel({
       contents,
       systemInstruction,
@@ -728,6 +741,7 @@ export function buildNvidiaBridgeInvokeFn({
       preferDebateModel,
       deadlineAt,
       timeoutMs,
+      abortSignal,
       fetchImpl,
     });
     return {

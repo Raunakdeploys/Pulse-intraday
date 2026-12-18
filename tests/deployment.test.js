@@ -161,6 +161,27 @@ test('Vercel runtime trims Gemini/NVIDIA env keys, bounds timeouts, and caps NIM
       /HTTP 503/
     );
     assert.equal(attempts, 3);
+
+    // Under VERCEL=1, a Timeout error on primaryModel should rotate immediately to fallbackModel without retrying primary
+    const rotatedCalls = [];
+    const rotated = await executeStructuredCallWithRetry({
+      primaryModel: 'gemini-4-hydrogen',
+      fallbackModel: 'gemini-3.5-flash-lite',
+      contents: 'test',
+      systemInstruction: 'test',
+      schema: {},
+      maxTransientRetries: 1,
+      deadlineAt: Date.now() + 15000,
+      invokeModelFn: async ({ modelName }) => {
+        rotatedCalls.push(modelName);
+        if (modelName === 'gemini-4-hydrogen') {
+          throw new Error('Timeout after 8000ms during model gemini-4-hydrogen');
+        }
+        return { text: JSON.stringify({ ok: true, modelName }) };
+      },
+    });
+    assert.deepEqual(rotatedCalls, ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
+    assert.equal(rotated.modelUsed, 'gemini-3.5-flash-lite');
   } finally {
     clearNvidiaCooldowns();
     if (prevVercel === undefined) delete process.env.VERCEL;

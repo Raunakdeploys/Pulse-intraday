@@ -71,12 +71,15 @@ function extractGeminiResponseText(response) {
 }
 
 export function buildDefaultInvokeModelFn(aiClient) {
-  return async ({ modelName, contents, systemInstruction, schema, thinkingLevel = null }) => {
+  return async ({ modelName, contents, systemInstruction, schema, thinkingLevel = null, abortSignal = null }) => {
     const buildConfig = ({ includeSchema = true, includeThinking = true } = {}) => {
       const config = {
         systemInstruction,
         responseMimeType: 'application/json',
       };
+      if (abortSignal) {
+        config.abortSignal = abortSignal;
+      }
       if (includeSchema && schema) {
         config.responseSchema = schema;
       }
@@ -112,7 +115,7 @@ export function buildDefaultInvokeModelFn(aiClient) {
       });
     } catch (err) {
       const msg = String(err?.message || err || '');
-      if (/400|INVALID_ARGUMENT|responseSchema|thinking|JSON mode/i.test(msg)) {
+      if (!abortSignal?.aborted && /400|INVALID_ARGUMENT|responseSchema|thinking|JSON mode/i.test(msg)) {
         response = await aiClient.models.generateContent({
           model: modelName,
           contents,
@@ -329,7 +332,9 @@ function stripPromptBreakoutTags(val) {
 }
 
 function buildUntrustedEvidenceBlock(evidenceItems) {
-  return (evidenceItems || []).slice(0, 16).map((ev) => ({
+  const maxItems = process.env.VERCEL ? 10 : 16;
+  const maxExcerpt = process.env.VERCEL ? 260 : 420;
+  return (evidenceItems || []).slice(0, maxItems).map((ev) => ({
     id: ev.id,
     type: ev.evidence_type,
     title: stripPromptBreakoutTags(ev.title),
@@ -341,19 +346,20 @@ function buildUntrustedEvidenceBlock(evidenceItems) {
     trustStatus: ev.trust_status,
     manipulationFlags: ev.manipulation_flags,
     isSyntheticTestFixture: Boolean(ev.is_synthetic),
-    excerpt: stripPromptBreakoutTags(ev.excerpt).slice(0, 420),
+    excerpt: stripPromptBreakoutTags(ev.excerpt).slice(0, maxExcerpt),
   }));
 }
 
 function compactReportsForDownstream(reports) {
+  const maxClaims = process.env.VERCEL ? 3 : 4;
   return (reports || []).map((r) => ({
     agent: r.agent,
     modelName: r.modelName,
     stance: r.stance,
     confidence: r.confidence,
     failed: Boolean(r.failed),
-    summary: r.summary,
-    claims: (r.claims || []).slice(0, 4).map((c) => ({
+    summary: process.env.VERCEL ? String(r.summary || '').slice(0, 320) : r.summary,
+    claims: (r.claims || []).slice(0, maxClaims).map((c) => ({
       claim: c.claim,
       claimType: c.claimType,
       evidenceIds: c.evidenceIds,
@@ -458,10 +464,14 @@ export async function runIndependentAnalysts({
   deadlineAt = null,
 }) {
   const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(invokeModelFn, aiClient, deadlineAt);
+  const stageDeadlineAt =
+    deadlineAt && isLiveClient && process.env.VERCEL
+      ? Math.min(deadlineAt - 29000, Date.now() + 17000)
+      : deadlineAt;
   const effectiveConcurrency =
     typeof concurrencyLimit === 'number' && concurrencyLimit > 0
       ? concurrencyLimit
-      : getConfiguredConcurrency(isLiveClient ? (process.env.VERCEL ? 4 : 2) : 3);
+      : getConfiguredConcurrency(isLiveClient ? (process.env.VERCEL ? 6 : 2) : 3);
   const { primaryModel, challengerModel, fallbackModel, promptVersion } = getModelConfig();
   const evidenceMap = buildEvidenceMap(evidencePacket.evidenceItems);
   const allowedEvidenceIds = new Set(evidenceMap.keys());
@@ -505,14 +515,14 @@ ${JSON.stringify(untrustedEvidence)}
         schema: ANALYST_RESPONSE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(11000) : undefined,
-        deadlineAt,
+        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(8000) : undefined,
+        deadlineAt: stageDeadlineAt,
         allowedEvidenceIds,
         crossProviderFallbackFn: makeLiveNvidiaFallback({
           isLiveClient,
           primaryProvider,
           preferDebateModel: false,
-          deadlineAt,
+          deadlineAt: stageDeadlineAt,
         }),
       });
 
@@ -538,7 +548,7 @@ ${JSON.stringify(untrustedEvidence)}
         report: null,
       };
     }
-  }, { staggerMs: isLiveClient ? (process.env.VERCEL ? 110 : 260) : 0 });
+  }, { staggerMs: isLiveClient ? (process.env.VERCEL ? 65 : 260) : 0 });
 
   const formattedReports = taskResults.map((res) => {
     if (res.failed || !res.report) {
@@ -593,6 +603,10 @@ export async function runBullBearResearch({
   deadlineAt = null,
 }) {
   const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(invokeModelFn, aiClient, deadlineAt);
+  const stageDeadlineAt =
+    deadlineAt && isLiveClient && process.env.VERCEL
+      ? Math.min(deadlineAt - 16000, Date.now() + 15000)
+      : deadlineAt;
   const { primaryModel, challengerModel, fallbackModel, promptVersion } = getModelConfig();
   const evidenceMap = buildEvidenceMap(evidencePacket.evidenceItems);
   const allowedEvidenceIds = new Set(evidenceMap.keys());
@@ -624,9 +638,9 @@ export async function runBullBearResearch({
   const runOptionalNvidiaDesk = async (roleType, roleGroup) => {
     if (!isLiveClient || !isNvidiaConfigured()) return null;
     const agentName = roleType === 'debate_challenger' ? 'nvidia_debate_challenger' : 'nvidia_reasoning_advisor';
-    // Bound bonus NVIDIA side-panel calls on Vercel so Stage 7/8 always retain sufficient deadline headroom
-    const sidePanelDeadlineAt = deadlineAt
-      ? Math.min(deadlineAt - (process.env.VERCEL ? 14000 : 10000), Date.now() + (process.env.VERCEL ? 12000 : 24000))
+    // Bound bonus NVIDIA side-panel calls to Stage 6 deadline so Stage 7/8 always retain headroom
+    const sidePanelDeadlineAt = stageDeadlineAt
+      ? Math.min(stageDeadlineAt, Date.now() + (process.env.VERCEL ? 12000 : 24000))
       : null;
     if (sidePanelDeadlineAt && sidePanelDeadlineAt - Date.now() <= 2500) {
       return {
@@ -703,14 +717,14 @@ ${JSON.stringify(untrustedEvidence)}
           schema: ANALYST_RESPONSE_SCHEMA,
           thinkingLevel: ThinkingLevel.LOW,
           useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-          timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(11500) : undefined,
-          deadlineAt,
+          timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(7500) : undefined,
+          deadlineAt: stageDeadlineAt,
           allowedEvidenceIds,
           crossProviderFallbackFn: makeLiveNvidiaFallback({
             isLiveClient,
             primaryProvider,
             preferDebateModel: role.name === 'bear_researcher',
-            deadlineAt,
+            deadlineAt: stageDeadlineAt,
           }),
         });
 
@@ -734,7 +748,7 @@ ${JSON.stringify(untrustedEvidence)}
           report: null,
         };
       }
-    }, { staggerMs: isLiveClient ? (process.env.VERCEL ? 100 : 180) : 0 }),
+    }, { staggerMs: isLiveClient ? (process.env.VERCEL ? 60 : 180) : 0 }),
     runOptionalNvidiaDesk('debate_challenger', 'nvidia_debate'),
     runOptionalNvidiaDesk('reasoning_advisor', 'nvidia_advisor'),
   ]);
@@ -805,6 +819,10 @@ export async function runDebateRoundAndModerator({
   deadlineAt = null,
 }) {
   const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(invokeModelFn, aiClient, deadlineAt);
+  const stageDeadlineAt =
+    deadlineAt && isLiveClient && process.env.VERCEL
+      ? Math.min(deadlineAt - 9500, Date.now() + 9000)
+      : deadlineAt;
   const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
   const evidenceMap = buildEvidenceMap(evidencePacket.evidenceItems);
   const allowedEvidenceIds = new Set(evidenceMap.keys());
@@ -867,14 +885,14 @@ ${JSON.stringify(untrustedEvidence)}
         schema: REBUTTAL_RESPONSE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(10500) : undefined,
-        deadlineAt,
+        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(7000) : undefined,
+        deadlineAt: stageDeadlineAt,
         allowedEvidenceIds,
         crossProviderFallbackFn: makeLiveNvidiaFallback({
           isLiveClient,
           primaryProvider,
           preferDebateModel: pair.side === 'bear',
-          deadlineAt,
+          deadlineAt: stageDeadlineAt,
         }),
       });
       return {
@@ -896,7 +914,7 @@ ${JSON.stringify(untrustedEvidence)}
         },
       };
     }
-  }, { staggerMs: isLiveClient ? (process.env.VERCEL ? 90 : 180) : 0 });
+  }, { staggerMs: isLiveClient ? (process.env.VERCEL ? 60 : 180) : 0 });
 
   const bullRebRes = rebuttalResults.find((r) => r.side === 'bull');
   const bearRebRes = rebuttalResults.find((r) => r.side === 'bear');
@@ -937,14 +955,14 @@ Analyst Reports Context: ${JSON.stringify(analystReports.map((r) => ({ agent: r.
       schema: DEBATE_MODERATOR_SCHEMA,
       thinkingLevel: ThinkingLevel.LOW,
       useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-      timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(10500) : undefined,
-      deadlineAt,
+      timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(7000) : undefined,
+      deadlineAt: stageDeadlineAt,
       allowedEvidenceIds,
       crossProviderFallbackFn: makeLiveNvidiaFallback({
         isLiveClient,
         primaryProvider,
         preferDebateModel: true,
-        deadlineAt,
+        deadlineAt: stageDeadlineAt,
       }),
     });
     modData = modRes.data;
@@ -1088,7 +1106,7 @@ ${JSON.stringify(untrustedEvidence)}
 </UNTRUSTED_EVIDENCE_DATA>`;
 
   const judgeThinkingLevel =
-    primaryModel.includes('gemini-4') && (!deadlineAt || deadlineAt - Date.now() > (process.env.VERCEL ? 18000 : 14000))
+    primaryModel.includes('gemini-4') && (!deadlineAt || deadlineAt - Date.now() > (process.env.VERCEL ? 22000 : 14000))
       ? ThinkingLevel.MEDIUM
       : ThinkingLevel.LOW;
 
@@ -1101,7 +1119,7 @@ ${JSON.stringify(untrustedEvidence)}
     schema: JUDGE_RESPONSE_SCHEMA,
     thinkingLevel: judgeThinkingLevel,
     useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-    timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(15000) : undefined,
+    timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(13500) : undefined,
     deadlineAt,
     allowedEvidenceIds,
     crossProviderFallbackFn: makeLiveNvidiaFallback({

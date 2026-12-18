@@ -462,12 +462,11 @@ async function executePipeline(
         typeof marketAdapter.getMarketRegimeContext === 'function'
           ? marketAdapter.getMarketRegimeContext().catch(() => null)
           : Promise.resolve(null),
+        ensureLiveFundamentals(db, marketAdapter, symbol, {
+          companyName: inst.company_name,
+          sector: inst.sector,
+        }).catch(() => null),
       ]);
-
-      await ensureLiveFundamentals(db, marketAdapter, symbol, {
-        companyName: inst.company_name,
-        sector: inst.sector,
-      });
 
       quote = quoteRes.normalized;
       benchmarkQuote = benchRes.normalized;

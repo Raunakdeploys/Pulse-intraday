@@ -2281,7 +2281,8 @@ export function createPulseRouter({
         });
       }
 
-      const deadlineAt = process.env.VERCEL ? Date.now() + 45000 : Date.now() + 120000;
+      const deadlineAt = process.env.VERCEL ? Date.now() + 52000 : Date.now() + 120000;
+      const step1DeadlineAt = process.env.VERCEL ? Math.min(deadlineAt - 15000, Date.now() + 18000) : deadlineAt;
       const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(injectedInvokeModelFn, null, deadlineAt);
       const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
       const fundRow = db
@@ -2388,7 +2389,7 @@ Injection Guard Flagged: ${injectionDetected}
           : () => null;
 
       const optionalNvidiaDeadlineAt = process.env.VERCEL
-        ? Math.min(deadlineAt - 12000, Date.now() + 13000)
+        ? Math.min(step1DeadlineAt, Date.now() + 13000)
         : deadlineAt;
 
       const runNvidiaReasoningTask = async () => {
@@ -2426,8 +2427,8 @@ Argue the strongest DEFENSIBLE upside/execution opportunity case and pinpoint wh
           schema: DEBATE_ADVOCATE_SCHEMA,
           thinkingLevel: ThinkingLevel.LOW,
           useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-          timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(11000) : undefined,
-          deadlineAt,
+          timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(10000) : undefined,
+          deadlineAt: step1DeadlineAt,
           crossProviderFallbackFn: liveNvidiaCrossFallback(false),
         }).catch((err) => ({ __error: sanitizeErrorMessage(err), modelUsed: primaryModel, data: null })),
         executeStructuredCallWithRetry({
@@ -2441,8 +2442,8 @@ Actively try to break the trade or thesis: expose valuation/data gaps, volatilit
           schema: DEBATE_ADVOCATE_SCHEMA,
           thinkingLevel: ThinkingLevel.LOW,
           useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-          timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(11000) : undefined,
-          deadlineAt,
+          timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(10000) : undefined,
+          deadlineAt: step1DeadlineAt,
           crossProviderFallbackFn: liveNvidiaCrossFallback(true),
         }).catch((err) => ({ __error: sanitizeErrorMessage(err), modelUsed: challengerModel, data: null })),
         runNvidiaReasoningTask().catch((err) => ({ __error: formatNvidiaSafeError(err) })),

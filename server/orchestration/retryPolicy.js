@@ -1,6 +1,6 @@
 const modelCooldowns = new Map();
 const COOLDOWN_TTL_MS = 5 * 60 * 1000;
-const LIVE_BACKUP_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+const LIVE_BACKUP_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 
 export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 13000 : 35000) {
   const raw = Number.parseInt(process.env.MODEL_TIMEOUT_MS || '', 10);
@@ -64,14 +64,17 @@ export function clearModelCooldowns() {
 
 export async function withTimeout(promiseFactory, timeoutMs, label = 'operation') {
   let timer = null;
+  const controller = new AbortController();
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => {
-      reject(new Error(`Timeout after ${timeoutMs}ms during ${label}`));
+      const err = new Error(`Timeout after ${timeoutMs}ms during ${label}`);
+      controller.abort(err);
+      reject(err);
     }, timeoutMs);
   });
 
   try {
-    return await Promise.race([promiseFactory(), timeoutPromise]);
+    return await Promise.race([promiseFactory(controller.signal), timeoutPromise]);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -240,13 +243,14 @@ export async function executeStructuredCallWithRetry({
 
   const callOnce = async (modelName, promptContents) => {
     const res = await withTimeout(
-      () =>
+      (abortSignal) =>
         invokeModelFn({
           modelName,
           contents: promptContents,
           systemInstruction,
           schema,
           thinkingLevel,
+          abortSignal,
         }),
       effectiveTimeout(),
       `model ${modelName}`
@@ -269,7 +273,10 @@ export async function executeStructuredCallWithRetry({
           markModelCooldown(modelName);
           throw err;
         }
-        if (attempt < retries && isTransientModelError(err)) {
+        const errMsg = String(err?.message || err || '');
+        const isTimedOut = /timeout after|aborted|ETIMEDOUT|ECONNABORTED/i.test(errMsg);
+        // On Vercel serverless, skip retrying the exact same timed-out model; rotate straight to fallback/NVIDIA NIM
+        if (attempt < retries && isTransientModelError(err) && !(process.env.VERCEL && isTimedOut)) {
           const hintedMs = extractRetryDelayMs(err);
           const jitter = Math.floor(Math.random() * 250);
           const delayMs = hintedMs ?? retryDelayBaseMs * Math.pow(2, attempt) + jitter;
