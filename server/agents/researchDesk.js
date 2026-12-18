@@ -70,8 +70,27 @@ export function buildDefaultInvokeModelFn(aiClient) {
       contents,
       config,
     });
+    let text = '';
+    try {
+      text = typeof response?.text === 'string' ? response.text : '';
+    } catch {
+      text = '';
+    }
+    if (!text.trim()) {
+      const candidateText = response?.candidates?.[0]?.content?.parts
+        ?.map((p) => (typeof p?.text === 'string' ? p.text : ''))
+        .join('')
+        .trim();
+      if (candidateText) {
+        text = candidateText;
+      }
+    }
+    if (!text.trim()) {
+      const finishReason = response?.candidates?.[0]?.finishReason || response?.promptFeedback?.blockReason || 'EMPTY';
+      throw new Error(`Empty model response from ${modelName} (finishReason: ${finishReason})`);
+    }
     return {
-      text: response.text,
+      text,
       usageMetadata: response.usageMetadata || null,
     };
   };
@@ -360,7 +379,7 @@ function resolveInvokeFn(invokeModelFn, aiClient) {
  */
 export async function runIndependentAnalysts({
   evidencePacket,
-  concurrencyLimit = getConfiguredConcurrency(process.env.VERCEL ? 4 : 3),
+  concurrencyLimit = getConfiguredConcurrency(process.env.VERCEL ? 3 : 2),
   invokeModelFn = null,
   aiClient = null,
   deadlineAt = null,
@@ -375,7 +394,7 @@ export async function runIndependentAnalysts({
   const companyName = evidencePacket.instrument.company_name;
 
   const taskResults = await runWithConcurrency(INDEPENDENT_ANALYST_ROLES, concurrencyLimit, async (role) => {
-    const useChallenger = ['quant_analyst', 'skeptic_news_analyst', 'manipulation_sentinel'].includes(role.name);
+    const useChallenger = role.name !== 'fundamental_analyst';
     const rolePrimary = useChallenger ? challengerModel : primaryModel;
     const roleFallback = useChallenger ? primaryModel : fallbackModel;
     const systemInstruction = `You are the ${role.title} (${role.name}) on an institutional Indian equities research desk (SIGNAL//DESK).
@@ -433,7 +452,7 @@ ${JSON.stringify(untrustedEvidence)}
         report: null,
       };
     }
-  }, { staggerMs: isLiveClient ? 180 : 0 });
+  }, { staggerMs: isLiveClient ? 220 : 0 });
 
   const formattedReports = taskResults.map((res) => {
     if (res.failed || !res.report) {
@@ -779,8 +798,8 @@ Analyst Reports Context: ${JSON.stringify(analystReports.map((r) => ({ agent: r.
 
   const modRes = await executeStructuredCallWithRetry({
     invokeModelFn: invokeFn,
-    primaryModel,
-    fallbackModel,
+    primaryModel: challengerModel,
+    fallbackModel: primaryModel,
     contents: moderatorContents,
     systemInstruction: moderatorSystemInstruction,
     schema: DEBATE_MODERATOR_SCHEMA,

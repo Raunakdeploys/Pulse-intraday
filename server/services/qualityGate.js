@@ -1532,14 +1532,14 @@ export async function runQualityGateWithRepair({
 
     const cycleActions = [];
 
-    // Optional live LLM prose repair on Cycle 1 only if enabled & deadline budget allows (>=8s remaining)
-    const hasBudget = !deadlineAt || deadlineAt - Date.now() > 8000;
+    // Optional live LLM prose repair on Cycle 1 only if enabled & deadline budget allows (>=12s remaining)
+    const hasBudget = !deadlineAt || deadlineAt - Date.now() > 12000;
     if (enableLlmRepair && cycle === 1 && typeof invokeModelFn === 'function' && hasBudget) {
       try {
         const res = await executeStructuredCallWithRetry({
           invokeModelFn,
-          primaryModel: modelConfig?.primaryModel || 'gemini-4-hydrogen',
-          fallbackModel: modelConfig?.fallbackModel || 'gemini-3.5-flash-lite',
+          primaryModel: modelConfig?.fallbackModel || 'gemini-3.5-flash-lite',
+          fallbackModel: modelConfig?.primaryModel || 'gemini-4-hydrogen',
           contents: `Audit Findings to Repair for ${symbol}:
 Findings: ${JSON.stringify(audit.findings)}
 False Reasoning Detections: ${JSON.stringify(audit.falseReasoningDetections)}

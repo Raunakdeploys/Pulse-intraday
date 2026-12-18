@@ -2253,16 +2253,7 @@ export function createPulseRouter({
         });
       }
 
-      const quotaUsage = consumeAiQuota(db, req.session, {
-        estimatedCostInr: mode === 'multi_agent_desk' ? 0.85 : 0.45,
-      });
-      if (!quotaUsage.allowed) {
-        return res.status(429).json({
-          error: `Daily AI debate quota reached (${quotaUsage.quota.dailyAiUsed}/${quotaUsage.quota.dailyAiLimit}).`,
-          code: 'QUOTA_EXCEEDED',
-          quota: quotaUsage.quota,
-        });
-      }
+      // Verified preQuota at top of route; consume quota only after Gemini synthesis succeeds below.
 
       let invokeFn = injectedInvokeModelFn;
       if (!invokeFn) {
@@ -2446,6 +2437,10 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: !injectedInvokeModelFn,
         deadlineAt,
+      });
+
+      const quotaUsage = consumeAiQuota(db, req.session, {
+        estimatedCostInr: mode === 'multi_agent_desk' ? 0.85 : 0.45,
       });
 
       const obj = judgeRes.data || {};
@@ -2774,10 +2769,12 @@ Decide which model had stronger verified evidence, explain their exact clash in 
       });
     } catch (err) {
       const safeMsg = sanitizeErrorMessage(err);
-      const status = /GEMINI_KEY_MISSING|not configured/i.test(safeMsg) ? 503 : 502;
+      const isKeyMissing = /GEMINI_KEY_MISSING|not configured/i.test(safeMsg);
+      const isUnavailable = /503|UNAVAILABLE|high demand|overloaded|timeout|budget exhausted/i.test(safeMsg);
+      const status = isKeyMissing || isUnavailable ? 503 : 502;
       return res.status(status).json({
         error: `AI debate failed cleanly without fabricating results: ${safeMsg}`,
-        code: status === 503 ? 'GEMINI_KEY_MISSING' : 'AI_DEBATE_FAILED',
+        code: isKeyMissing ? 'GEMINI_KEY_MISSING' : isUnavailable ? 'AI_MODEL_UNAVAILABLE' : 'AI_DEBATE_FAILED',
       });
     }
   });

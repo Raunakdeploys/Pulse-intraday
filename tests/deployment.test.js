@@ -85,6 +85,12 @@ test('retryPolicy retries transient 429 RPM quota bursts without false cooldown 
     false
   );
   assert.equal(isNonRetryableQuotaOrMissingError(new Error('404 NOT_FOUND: model not found')), true);
+  assert.equal(
+    isNonRetryableQuotaOrMissingError(
+      new Error('429 RESOURCE_EXHAUSTED: Generate content requests per day limit exceeded on Free Tier.')
+    ),
+    true
+  );
 
   let transientCalls = 0;
   const recovered = await executeStructuredCallWithRetry({
@@ -126,3 +132,112 @@ test('retryPolicy retries transient 429 RPM quota bursts without false cooldown 
   assert.equal(isModelOnCooldown('gemini-nonexistent-test'), true);
   clearModelCooldowns();
 });
+
+test('retryPolicy fails over rapidly on 503 UNAVAILABLE high demand under tight deadline budget and handles empty text', async () => {
+  clearModelCooldowns();
+
+  // 1. Primary stalls with 503 UNAVAILABLE under tight 9s deadline -> must still fail over cleanly to fallbackModel
+  let calls = [];
+  const deadlineAt = Date.now() + 9000;
+  const started = Date.now();
+  const res = await executeStructuredCallWithRetry({
+    primaryModel: 'gemini-4-hydrogen',
+    fallbackModel: 'gemini-3.5-flash-lite',
+    contents: 'test',
+    systemInstruction: 'test',
+    schema: {},
+    useQuotaCooldown: true,
+    deadlineAt,
+    retryDelayBaseMs: 50,
+    invokeModelFn: async ({ modelName }) => {
+      calls.push(modelName);
+      if (modelName === 'gemini-4-hydrogen') {
+        throw new Error(
+          '{"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.","status":"UNAVAILABLE"}}'
+        );
+      }
+      return { text: JSON.stringify({ ok: true, recoveredOn: modelName }) };
+    },
+  });
+  const elapsed = Date.now() - started;
+  assert.equal(res.data.ok, true);
+  assert.equal(res.modelUsed, 'gemini-3.5-flash-lite');
+  assert.ok(elapsed < 4000, `Expected fast failover under 4s, took ${elapsed}ms`);
+  assert.equal(isModelOnCooldown('gemini-4-hydrogen'), true);
+
+  // 2. Subsequent call skips the cooled-down 503 model directly
+  calls = [];
+  const second = await executeStructuredCallWithRetry({
+    primaryModel: 'gemini-4-hydrogen',
+    fallbackModel: 'gemini-3.5-flash-lite',
+    contents: 'test',
+    systemInstruction: 'test',
+    schema: {},
+    useQuotaCooldown: true,
+    invokeModelFn: async ({ modelName }) => {
+      calls.push(modelName);
+      return { text: JSON.stringify({ ok: true, modelName }) };
+    },
+  });
+  assert.equal(second.modelUsed, 'gemini-3.5-flash-lite');
+  assert.deepEqual(calls, ['gemini-3.5-flash-lite']);
+
+  // 3. Empty/blocked response from primary fails over cleanly to fallbackModel
+  clearModelCooldowns();
+  const emptyFailover = await executeStructuredCallWithRetry({
+    primaryModel: 'gemini-4-hydrogen',
+    fallbackModel: 'gemini-3.5-flash-lite',
+    contents: 'test',
+    systemInstruction: 'test',
+    schema: {},
+    useQuotaCooldown: false,
+    retryDelayBaseMs: 10,
+    invokeModelFn: async ({ modelName }) => {
+      if (modelName === 'gemini-4-hydrogen') {
+        return { text: '' };
+      }
+      return { text: JSON.stringify({ ok: true, modelName }) };
+    },
+  });
+  assert.equal(emptyFailover.data.ok, true);
+  assert.equal(emptyFailover.modelUsed, 'gemini-3.5-flash-lite');
+  clearModelCooldowns();
+});
+
+test('retryPolicy recovers via patient survivor retries when primary hits 503 and fallback hits 429 per day limit', async () => {
+  clearModelCooldowns();
+  let flashLiteCalls = 0;
+  let hydrogenCalls = 0;
+  const res = await executeStructuredCallWithRetry({
+    primaryModel: 'gemini-3.5-flash-lite',
+    fallbackModel: 'gemini-4-hydrogen',
+    contents: 'test',
+    systemInstruction: 'test',
+    schema: {},
+    useQuotaCooldown: true,
+    retryDelayBaseMs: 20,
+    invokeModelFn: async ({ modelName }) => {
+      if (modelName === 'gemini-4-hydrogen') {
+        hydrogenCalls += 1;
+        throw new Error(
+          '429 RESOURCE_EXHAUSTED: Quota exceeded for metric: generate_content_free_tier_requests, limit: 20, model: gemini-4-hydrogen, description: Generate content requests per day limit exceeded on Free Tier.'
+        );
+      }
+      flashLiteCalls += 1;
+      if (flashLiteCalls <= 2) {
+        throw new Error(
+          '{"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.","status":"UNAVAILABLE"}}'
+        );
+      }
+      return { text: JSON.stringify({ ok: true, survived: true, modelName }) };
+    },
+  });
+  assert.equal(res.data.survived, true);
+  assert.equal(res.modelUsed, 'gemini-3.5-flash-lite');
+  assert.equal(hydrogenCalls, 1);
+  assert.ok(flashLiteCalls >= 3);
+  assert.equal(isModelOnCooldown('gemini-4-hydrogen'), true);
+  clearModelCooldowns();
+});
+
+

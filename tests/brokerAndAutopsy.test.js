@@ -912,5 +912,44 @@ test('Guest mode requires code quant, grants unlimited AI access, and persists z
   }
 });
 
+test('POST /api/analyze does not consume daily AI quota when Gemini returns 503 UNAVAILABLE', async () => {
+  const failingInvoke = async () => {
+    throw new Error(
+      '{"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary.","status":"UNAVAILABLE"}}'
+    );
+  };
+
+  const app = await startTestApp({ invokeModelFn: failingInvoke });
+  try {
+    const regRes = await fetch(`${app.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'quota.preserve@pulse.in',
+        password: 'StrongPassword123',
+        displayName: 'Quota Safe Trader',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const { token } = await regRes.json();
+
+    const failRes = await fetch(`${app.baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ symbol: 'RELIANCE', mode: 'equity_deep_dive' }),
+    });
+    assert.equal(failRes.status, 503);
+    const failJson = await failRes.json();
+    assert.equal(failJson.code, 'AI_MODEL_UNAVAILABLE');
+
+    const snapshot = getUserQuotaSnapshot(app.db, 'quota.preserve@pulse.in');
+    assert.equal(snapshot.dailyAiUsed, 0);
+    assert.equal(snapshot.remainingToday, 5);
+  } finally {
+    await app.close();
+  }
+});
+
+
 
 
