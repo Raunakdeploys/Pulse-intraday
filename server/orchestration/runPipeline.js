@@ -3,7 +3,6 @@ import { createId, ensureInstrument, logAuditEvent, sha256 } from '../db/databas
 import { persistMarketObservation, reconcileBarsWithQuote } from '../providers/marketData.js';
 import {
   getModelConfig,
-  resolveInvokeFn,
   runBullBearResearch,
   runDebateRoundAndModerator,
   runIndependentAnalysts,
@@ -404,7 +403,7 @@ async function executePipeline(
 
   try {
     const symbol = inst.symbol;
-    const deadlineAt = process.env.VERCEL ? Date.now() + 55000 : Date.now() + 180000;
+    const deadlineAt = process.env.VERCEL ? Date.now() + 55000 : null;
     const { primaryModel, promptVersion } = getModelConfig();
     const state = loadRunStages(db, runId);
     const stages = state.stages;
@@ -462,11 +461,12 @@ async function executePipeline(
         typeof marketAdapter.getMarketRegimeContext === 'function'
           ? marketAdapter.getMarketRegimeContext().catch(() => null)
           : Promise.resolve(null),
-        ensureLiveFundamentals(db, marketAdapter, symbol, {
-          companyName: inst.company_name,
-          sector: inst.sector,
-        }).catch(() => null),
       ]);
+
+      await ensureLiveFundamentals(db, marketAdapter, symbol, {
+        companyName: inst.company_name,
+        sector: inst.sector,
+      });
 
       quote = quoteRes.normalized;
       benchmarkQuote = benchRes.normalized;
@@ -864,14 +864,6 @@ async function executePipeline(
         nvidiaDebateReport = savedNvidia.find((r) => r.agent === 'nvidia_debate_challenger') || null;
         nvidiaReasoningReport = savedNvidia.find((r) => r.agent === 'nvidia_reasoning_advisor') || null;
       }
-      if (bbRes.nvidiaFailures?.length > 0) {
-        logAuditEvent(db, {
-          runId,
-          actor: 'nvidia_nim',
-          eventType: 'NVIDIA_SIDE_PANEL_PARTIAL',
-          details: { nvidiaFailures: bbRes.nvidiaFailures },
-        });
-      }
       partialFailures.push(...bbRes.failures);
 
       recordStageTransition(db, stages, {
@@ -885,7 +877,6 @@ async function executePipeline(
           nvidiaDebateStance: nvidiaDebateReport?.stance || null,
           nvidiaReasoningStance: nvidiaReasoningReport?.stance || null,
           failures: bbRes.failures.map((f) => f.agent),
-          nvidiaFailures: (bbRes.nvidiaFailures || []).map((f) => f.agent),
         },
       });
     }
@@ -978,15 +969,6 @@ async function executePipeline(
       deadlineAt,
     });
 
-    let liveQualityInvokeFn = invokeModelFn;
-    if (typeof liveQualityInvokeFn !== 'function') {
-      try {
-        liveQualityInvokeFn = resolveInvokeFn(null, aiClient, deadlineAt).invokeFn;
-      } catch {
-        liveQualityInvokeFn = null;
-      }
-    }
-
     const qualityGateRes = await runQualityGateWithRepair({
       evidencePacket,
       analystReports,
@@ -995,9 +977,9 @@ async function executePipeline(
       debateRecord,
       judge: judgeStageRes.judge,
       decisionMemory,
-      invokeModelFn: liveQualityInvokeFn,
+      invokeModelFn,
       modelConfig: getModelConfig(),
-      enableLlmRepair: typeof invokeModelFn !== 'function' && typeof liveQualityInvokeFn === 'function',
+      enableLlmRepair: typeof invokeModelFn !== 'function',
       deadlineAt,
     });
 

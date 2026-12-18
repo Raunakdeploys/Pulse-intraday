@@ -1532,9 +1532,8 @@ export async function runQualityGateWithRepair({
 
     const cycleActions = [];
 
-    // Optional live LLM prose repair on Cycle 1 only if enabled & deadline budget allows
-    const minBudgetMs = process.env.VERCEL ? 12000 : 8000;
-    const hasBudget = !deadlineAt || deadlineAt - Date.now() > minBudgetMs;
+    // Optional live LLM prose repair on Cycle 1 only if enabled & deadline budget allows (>=8s remaining)
+    const hasBudget = !deadlineAt || deadlineAt - Date.now() > 8000;
     if (enableLlmRepair && cycle === 1 && typeof invokeModelFn === 'function' && hasBudget) {
       try {
         const res = await executeStructuredCallWithRetry({

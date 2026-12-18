@@ -194,7 +194,7 @@ function loadSavedCalcDefaults(isGuest = false) {
   }
 }
 
-function GrowwJournalChart({ trades, netPnl, netAfterChargesInr, settledCount, openCount, capital, openExposure, shockLoss }) {
+function GrowwJournalChart({ trades, netPnl, capital, openExposure, shockLoss }) {
   const [chartTab, setChartTab] = useState('curve');
   const [hoverIdx, setHoverIdx] = useState(null);
 
@@ -219,8 +219,8 @@ function GrowwJournalChart({ trades, netPnl, netAfterChargesInr, settledCount, o
   }, [trades]);
 
   const width = 640;
-  const height = 216;
-  const padX = 12;
+  const height = 210;
+  const padX = 16;
   const padY = 20;
 
   const curveGeometry = useMemo(() => {
@@ -251,98 +251,52 @@ function GrowwJournalChart({ trades, netPnl, netAfterChargesInr, settledCount, o
       ? curveGeometry.coords[hoverIdx]
       : null;
 
-  const displayNet = activePoint ? activePoint.cumPnl : netPnl;
-  const isPositive = displayNet >= 0;
-  const lineColor = isPositive ? '#009970' : '#d92d20';
+  const isPositive = (activePoint ? activePoint.cumPnl : netPnl) >= 0;
+  const lineColor = isPositive ? '#00b386' : '#dc2626';
   const shockPct = capital > 0 ? (shockLoss / capital) * 100 : 0;
   const shockBreached = shockPct >= RISK_POLICY_CAPS.maxShockDrawdownPct;
 
   return (
-    <div className="space-y-5">
-      {/* Top Anchor Row: Big Hero Metric + Compact Lens Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div className="tabular-nums">
           <p className="text-xs font-medium text-[#6e6e73]">
             {chartTab === 'curve'
               ? activePoint
                 ? `${activePoint.symbol} · ${activePoint.date}`
-                : 'Net Paper P&L'
+                : `Cumulative realized growth (${realizedSequence.length} settled trade${realizedSequence.length === 1 ? '' : 's'})`
               : chartTab === 'bars'
-                ? 'Per-Trade Realized P&L'
-                : 'Stress Test · If Broad NSE Drops -15%'}
+                ? 'Individual profit or loss per closed trade'
+                : 'Stress Test: impact if the broad NSE market drops 15%'}
           </p>
-          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+          <div className="mt-1 flex flex-wrap items-baseline gap-3">
             <span
               className={cn(
-                'font-brand text-[38px] sm:text-[46px] font-bold tracking-[-0.035em] leading-[1.02]',
+                'text-2xl sm:text-3xl font-bold tracking-[-0.03em]',
                 chartTab === 'shock'
                   ? shockBreached
-                    ? 'text-[#d92d20]'
-                    : 'text-[#009970]'
+                    ? 'text-[#dc2626]'
+                    : 'text-[#00b386]'
                   : isPositive
-                    ? 'text-[#009970]'
-                    : 'text-[#d92d20]'
+                    ? 'text-[#00b386]'
+                    : 'text-[#dc2626]'
               )}
             >
               {chartTab === 'shock'
                 ? `-${formatInr(shockLoss)}`
-                : `${displayNet >= 0 ? '+' : ''}${formatInr(displayNet)}`}
+                : `${(activePoint ? activePoint.cumPnl : netPnl) >= 0 ? '+' : ''}${formatInr(activePoint ? activePoint.cumPnl : netPnl)}`}
             </span>
-            <span className="text-xs sm:text-sm font-medium text-[#424245]">
+            <span className="text-xs font-semibold text-[#6e6e73]">
               {chartTab === 'shock'
-                ? `-${shockPct.toFixed(2)}% portfolio shock (12.0% cap)`
-                : formatSignedPct(capital > 0 ? (displayNet / capital) * 100 : 0)}
+                ? `-${shockPct.toFixed(2)}% portfolio shock vs 12.0% safety limit`
+                : formatSignedPct(capital > 0 ? ((activePoint ? activePoint.cumPnl : netPnl) / capital) * 100 : 0)}
             </span>
           </div>
-          <p className="mt-2 text-xs text-[#6e6e73] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span>{settledCount} closed · {openCount} open</span>
-            {typeof netAfterChargesInr === 'number' && settledCount > 0 && !activePoint && chartTab !== 'shock' && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>
-                  After Est. STT/Charges:{' '}
-                  <strong className={cn('font-semibold', netAfterChargesInr >= 0 ? 'text-[#1d1d1f]' : 'text-[#d92d20]')}>
-                    {netAfterChargesInr >= 0 ? '+' : ''}
-                    {formatInr(netAfterChargesInr)}
-                  </strong>
-                </span>
-              </>
-            )}
-          </p>
-        </div>
-
-        {/* Clean Minimal Switcher Aligned Top-Right */}
-        <div
-          role="tablist"
-          aria-label="Portfolio chart view"
-          className="inline-flex items-center rounded-xl border border-black/[0.08] bg-[#f5f5f7] p-1 self-start shrink-0"
-        >
-          {[
-            { id: 'curve', label: 'Curve' },
-            { id: 'bars', label: 'Trades' },
-            { id: 'shock', label: '-15% Shock' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={chartTab === tab.id}
-              onClick={() => setChartTab(tab.id)}
-              className={cn(
-                'px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
-                chartTab === tab.id
-                  ? 'bg-white text-[#1d1d1f] shadow-2xs'
-                  : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
         </div>
       </div>
 
       {/* Interactive Chart Viewport */}
-      <div className="relative h-[216px] w-full flex items-center justify-center">
+      <div className="relative h-[210px] w-full flex items-center justify-center">
         {chartTab === 'curve' && (
           curveGeometry ? (
             <svg
@@ -359,7 +313,7 @@ function GrowwJournalChart({ trades, netPnl, netAfterChargesInr, settledCount, o
             >
               <defs>
                 <linearGradient id="journal-groww-grad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={lineColor} stopOpacity="0.14" />
+                  <stop offset="0%" stopColor={lineColor} stopOpacity="0.16" />
                   <stop offset="100%" stopColor={lineColor} stopOpacity="0.0" />
                 </linearGradient>
               </defs>
@@ -408,9 +362,9 @@ function GrowwJournalChart({ trades, netPnl, netAfterChargesInr, settledCount, o
               )}
             </svg>
           ) : (
-            <div className="w-full text-center py-10 border-t border-b border-dashed border-black/[0.08]">
-              <p className="text-sm font-medium text-[#1d1d1f]">Your equity curve starts on your first closed trade.</p>
-              <p className="text-xs text-[#6e6e73] mt-1">Record an exit below or load the 3 starter paper trades to preview growth.</p>
+            <div className="w-full text-center py-8 border-t border-b border-dashed border-black/[0.08]">
+              <p className="text-sm font-medium text-[#1d1d1f]">Your growth curve starts after your first closed trade.</p>
+              <p className="text-xs text-[#6e6e73] mt-1">Log a trade below or load the 3 starter paper trades to see the curve in action.</p>
             </div>
           )
         )}
@@ -420,17 +374,17 @@ function GrowwJournalChart({ trades, netPnl, netAfterChargesInr, settledCount, o
             <div className="w-full h-full flex items-end justify-around gap-3 pt-6 pb-2 border-b border-black/[0.08] overflow-x-auto">
               {realizedSequence.map((item) => {
                 const maxAbs = Math.max(1, ...realizedSequence.map((r) => Math.abs(r.pnl)));
-                const barH = Math.max(14, Math.round((Math.abs(item.pnl) / maxAbs) * 128));
+                const barH = Math.max(14, Math.round((Math.abs(item.pnl) / maxAbs) * 125));
                 const pos = item.pnl >= 0;
                 return (
                   <div key={item.id} className="flex flex-col items-center gap-1.5 min-w-[54px] tabular-nums">
-                    <span className={cn('text-[11px] font-semibold', pos ? 'text-[#009970]' : 'text-[#d92d20]')}>
+                    <span className={cn('text-[11px] font-semibold', pos ? 'text-[#00b386]' : 'text-[#dc2626]')}>
                       {pos ? '+' : ''}
                       {formatInr(item.pnl)}
                     </span>
                     <div
                       style={{ height: `${barH}px` }}
-                      className={cn('w-7 rounded-t-md transition-all', pos ? 'bg-[#009970]' : 'bg-[#d92d20]')}
+                      className={cn('w-7 rounded-t-md transition-all', pos ? 'bg-[#00b386]' : 'bg-[#dc2626]')}
                       title={`${item.symbol}: ${item.pnl}`}
                     />
                     <span className="text-[10px] font-semibold text-[#6e6e73] truncate max-w-[60px]">{item.symbol}</span>
@@ -439,39 +393,64 @@ function GrowwJournalChart({ trades, netPnl, netAfterChargesInr, settledCount, o
               })}
             </div>
           ) : (
-            <div className="w-full text-center py-10 border-t border-b border-dashed border-black/[0.08]">
-              <p className="text-sm font-medium text-[#1d1d1f]">No closed fills yet.</p>
-              <p className="text-xs text-[#6e6e73] mt-1">Closed trades render here side-by-side so winners and mistakes stand out immediately.</p>
+            <div className="w-full text-center py-8 border-t border-b border-dashed border-black/[0.08]">
+              <p className="text-sm font-medium text-[#1d1d1f]">No closed trades to compare yet.</p>
+              <p className="text-xs text-[#6e6e73] mt-1">Once you record an exit price, each trade appears here as a clean win/loss bar.</p>
             </div>
           )
         )}
 
         {chartTab === 'shock' && (
           <div className="w-full space-y-4 py-2 tabular-nums">
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-black/[0.07] border border-black/[0.08] rounded-xl bg-[#fafafa]">
-              <div className="p-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border border-black/[0.07] rounded-xl p-4 bg-[#fafafa]">
+              <div>
                 <p className="text-[11px] text-[#6e6e73]">Open Paper Exposure</p>
-                <p className="text-xl font-bold text-[#1d1d1f] mt-1">{formatInr(openExposure)}</p>
-                <p className="text-[11px] text-[#86868b] mt-0.5">Live market capital deployed</p>
+                <p className="text-lg font-bold text-[#1d1d1f] mt-0.5">{formatInr(openExposure)}</p>
+                <p className="text-[11px] text-[#86868b]">At risk in live market drops</p>
               </div>
-              <div className="p-4">
+              <div>
                 <p className="text-[11px] text-[#6e6e73]">Cash Held Safely</p>
-                <p className="text-xl font-bold text-[#009970] mt-1">{formatInr(Math.max(0, capital - openExposure))}</p>
-                <p className="text-[11px] text-[#86868b] mt-0.5">20% cash reserve buffer</p>
+                <p className="text-lg font-bold text-[#00b386] mt-0.5">{formatInr(Math.max(0, capital - openExposure))}</p>
+                <p className="text-[11px] text-[#86868b]">Min 20% buffer policy</p>
               </div>
-              <div className="p-4">
+              <div>
                 <p className="text-[11px] text-[#6e6e73]">If NIFTY Drops -15%</p>
-                <p className={cn('text-xl font-bold mt-1', shockBreached ? 'text-[#d92d20]' : 'text-[#1d1d1f]')}>
-                  -{formatInr(shockLoss)}
+                <p className={cn('text-lg font-bold mt-0.5', shockBreached ? 'text-[#dc2626]' : 'text-[#1d1d1f]')}>
+                  -{formatInr(shockLoss)} ({shockPct.toFixed(2)}%)
                 </p>
-                <p className="text-[11px] text-[#86868b] mt-0.5">{shockPct.toFixed(2)}% vs 12% limit</p>
+                <p className="text-[11px] text-[#86868b]">{shockBreached ? 'Exceeds 12% limit' : 'Within 12% limit'}</p>
               </div>
             </div>
             <p className="text-xs leading-relaxed text-[#6e6e73]">
-              <strong className="text-[#1d1d1f]">Stress buffer:</strong> Keeping at least 20% uninvested caps your worst-case broad-market gap-down inside {formatInr(capital * 0.12)}.
+              <strong className="text-[#1d1d1f]">Plain meaning:</strong> If the whole Indian market crashes 15% tomorrow, your open paper positions would drop by {formatInr(shockLoss)} ({shockPct.toFixed(2)}% of total capital). Keeping at least 20% in cash prevents wipeout.
             </p>
           </div>
         )}
+      </div>
+
+      {/* Groww-Style Horizon Switcher */}
+      <div className="flex items-center justify-center pt-1">
+        <div className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-[#f8f9fa] p-1">
+          {[
+            { id: 'curve', label: 'Growth Curve' },
+            { id: 'bars', label: 'Per-Trade P&L' },
+            { id: 'shock', label: '-15% Shock Test' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setChartTab(tab.id)}
+              className={cn(
+                'px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer',
+                chartTab === tab.id
+                  ? 'bg-white text-[#1d1d1f] border border-black/[0.08] shadow-2xs'
+                  : 'text-[#6e6e73] hover:text-[#1d1d1f] border border-transparent'
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -896,14 +875,16 @@ function PositionSizeCalculator({
       aria-labelledby="position-calc-title"
       className="rounded-2xl bg-white border border-black/[0.07] p-6 sm:p-8 space-y-6"
     >
-      {/* Clean Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-black/[0.06] pb-5">
         <div>
-          <h2 id="position-calc-title" className="text-xl sm:text-2xl font-bold tracking-[-0.025em] text-[#1d1d1f]">
-            Position Sizer &amp; Risk Cap
+          <p className="text-xs font-semibold text-[#00b386] uppercase tracking-wider">
+            Paper Position Sizer &amp; Risk Check
+          </p>
+          <h2 id="position-calc-title" className="text-xl sm:text-2xl font-bold tracking-[-0.025em] text-[#1d1d1f] mt-1">
+            How many shares should I buy?
           </h2>
           <p className="text-xs text-[#6e6e73] mt-1">
-            Compute safe share quantity from your stop-loss distance and enforce 20% stock / 80% portfolio ceilings.
+            Enter how much you are willing to lose if wrong—we compute safe share quantity and check 20% single-stock and 80% portfolio caps.
           </p>
         </div>
 
@@ -1008,7 +989,7 @@ function PositionSizeCalculator({
                   onClick={() => setSide('LONG')}
                   className={cn(
                     'h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors',
-                    side === 'LONG' ? 'bg-white text-[#009970] shadow-2xs' : 'text-[#6e6e73]'
+                    side === 'LONG' ? 'bg-white text-[#00b386] shadow-2xs' : 'text-[#6e6e73]'
                   )}
                 >
                   Buy
@@ -1018,7 +999,7 @@ function PositionSizeCalculator({
                   onClick={() => setSide('SHORT')}
                   className={cn(
                     'h-8 rounded-lg text-xs font-semibold cursor-pointer transition-colors',
-                    side === 'SHORT' ? 'bg-white text-[#d92d20] shadow-2xs' : 'text-[#6e6e73]'
+                    side === 'SHORT' ? 'bg-white text-[#dc2626] shadow-2xs' : 'text-[#6e6e73]'
                   )}
                 >
                   Sell
@@ -1100,18 +1081,18 @@ function PositionSizeCalculator({
             </div>
           ) : (
             <>
-              <div className="rounded-2xl bg-[#f1f7f4] border border-[#cde3d7] p-5 flex flex-wrap items-baseline justify-between gap-3 tabular-nums">
+              <div className="flex flex-wrap items-baseline justify-between gap-3 tabular-nums">
                 <div>
-                  <span className="text-xs font-medium text-[#2c5e4b] block">Recommended Paper Quantity</span>
-                  <span className="font-brand text-4xl sm:text-5xl font-bold tracking-[-0.035em] text-[#007a5a] mt-1 block">
-                    {calc.finalQty} <span className="text-lg font-semibold text-[#2c5e4b]">shares</span>
+                  <span className="text-xs font-medium text-[#6e6e73] block">Recommended Paper Quantity</span>
+                  <span className="text-4xl sm:text-5xl font-bold tracking-[-0.03em] text-[#1d1d1f]">
+                    {calc.finalQty} <span className="text-lg font-semibold text-[#6e6e73]">shares</span>
                   </span>
                 </div>
                 {calc.exceedsSingleCap && !capAt20Pct && calc.max20Qty > 0 && (
                   <button
                     type="button"
                     onClick={() => setCapAt20Pct(true)}
-                    className="h-9 px-3.5 rounded-xl border border-[#d97706]/40 bg-white hover:bg-[#fef3c7] text-xs font-semibold text-[#b45309] cursor-pointer transition-colors"
+                    className="h-9 px-3.5 rounded-xl border border-[#d97706]/40 bg-[#fffbeb] hover:bg-[#fef3c7] text-xs font-semibold text-[#b45309] cursor-pointer transition-colors"
                   >
                     Cap at 20% rule ({calc.max20Qty} sh)
                   </button>
@@ -1119,15 +1100,15 @@ function PositionSizeCalculator({
               </div>
 
               <p className="text-xs leading-relaxed text-[#6e6e73]">
-                <strong className="text-[#1d1d1f]">Risk commitment:</strong> Buying {calc.finalQty} shares of {symbol || 'this stock'} caps your worst-case loss at{' '}
-                <strong className="text-[#d92d20]">{formatInr(calc.potentialLoss)}</strong> if the stop hits.
+                <strong className="text-[#1d1d1f]">Plain meaning:</strong> Buying {calc.finalQty} shares of {symbol || 'this stock'} keeps your maximum loss at{' '}
+                <strong className="text-[#dc2626]">{formatInr(calc.potentialLoss)}</strong> if your safety stop triggers.
               </p>
 
               {/* 4-cell hairline summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 border border-black/[0.07] rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] tabular-nums">
                 <div className="p-3.5">
                   <span className="text-[11px] text-[#6e6e73] block">Max Loss at Stop</span>
-                  <span className="text-sm font-bold text-[#d92d20] mt-0.5 block">-{formatInr(calc.potentialLoss)}</span>
+                  <span className="text-sm font-bold text-[#dc2626] mt-0.5 block">-{formatInr(calc.potentialLoss)}</span>
                 </div>
                 <div className="p-3.5">
                   <span className="text-[11px] text-[#6e6e73] block">Capital Used</span>
@@ -1138,7 +1119,7 @@ function PositionSizeCalculator({
                 </div>
                 <div className="p-3.5">
                   <span className="text-[11px] text-[#6e6e73] block">Target Profit</span>
-                  <span className="text-sm font-bold text-[#009970] mt-0.5 block">
+                  <span className="text-sm font-bold text-[#00b386] mt-0.5 block">
                     {calc.potentialReward !== null ? `+${formatInr(calc.potentialReward)}` : '—'}
                   </span>
                 </div>
@@ -1166,13 +1147,13 @@ function PositionSizeCalculator({
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <span className="text-[11px] text-[#86868b]">
-                  Paper trading only · No broker connection
+                  Paper trading only · No real money or broker connection
                 </span>
                 <button
                   type="button"
                   disabled={submitting || calc.finalQty <= 0 || !onCreateTrade}
                   onClick={handleLogSizedTrade}
-                  className="h-10 px-5 rounded-xl bg-[#009970] hover:bg-[#007a5a] disabled:opacity-45 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  className="h-11 px-6 rounded-xl bg-[#00b386] hover:bg-[#009c75] disabled:opacity-45 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   {submitting ? 'Saving paper trade…' : `Log paper trade (${calc.finalQty} qty)`}
@@ -1190,8 +1171,6 @@ export function JournalView({
   trades,
   isGuest = false,
   compactRows,
-  initialCircuitRules,
-  onSaveCircuitRules,
   onSelectTrade,
   onCreateTrade,
   onDeleteTrade,
@@ -1202,7 +1181,6 @@ export function JournalView({
 }) {
   const savedCalcDefaults = useMemo(() => loadSavedCalcDefaults(isGuest), [isGuest]);
   const [capitalInput, setCapitalInput] = useState(savedCalcDefaults.capital);
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState('ledger');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [setupFilter, setSetupFilter] = useState('ALL');
@@ -1210,24 +1188,16 @@ export function JournalView({
   const [exportingFmt, setExportingFmt] = useState('');
   const [seedingSample, setSeedingSample] = useState(false);
   const [calcSeedReq, setCalcSeedReq] = useState(null);
-  const [savingRules, setSavingRules] = useState(false);
-  const [circuitRules, setCircuitRules] = useState(() => ({
-    maxTradesPerDay: Number(initialCircuitRules?.maxTradesPerDay) || 3,
-    dailyMaxLossInr: Number(initialCircuitRules?.dailyMaxLossInr) || 2500,
-    blockRevengeSameSymbol: initialCircuitRules?.blockRevengeSameSymbol !== false,
-  }));
 
   const paperCapital = Math.max(1000, Number(capitalInput) || 1000000);
-  const rulesSig = `${circuitRules.maxTradesPerDay}_${circuitRules.dailyMaxLossInr}_${circuitRules.blockRevengeSameSymbol ? 1 : 0}`;
-  const autopsySignature = `${trades.length}_${trades[0]?.id || ''}_${trades[0]?.status || ''}_${trades[0]?.pnl ?? ''}_${isGuest ? 'g' : 'u'}_${rulesSig}`;
+  const autopsySignature = `${trades.length}_${trades[0]?.id || ''}_${trades[0]?.status || ''}_${trades[0]?.pnl ?? ''}_${isGuest ? 'g' : 'u'}`;
   const { data: autopsyData } = useQuery({
     queryKey: ['pulse-autopsy', autopsySignature],
-    queryFn: () => pulseApi.getTradeAutopsy(isGuest ? trades : null, circuitRules),
+    queryFn: () => pulseApi.getTradeAutopsy(isGuest ? trades : null),
     staleTime: 20_000,
     retry: false,
   });
   const autopsy = autopsyData?.autopsy || null;
-  const counterfactual = autopsy?.counterfactual || null;
 
   const journalMetrics = useMemo(() => {
     const netPnl = trades.reduce((acc, t) => acc + Number(t.pnl || 0), 0);
@@ -1367,808 +1337,512 @@ export function JournalView({
 
   const handleSendToCalculator = (trade) => {
     setCalcSeedReq({ trade, ts: Date.now() });
-    setActiveWorkspaceTab('sizer');
-    window.requestAnimationFrame(() => {
-      document.getElementById('position-calculator')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-    toast.info(`Loaded ${trade.symbol} into Position Sizer.`);
+    document.getElementById('position-calculator')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toast.info(`Loaded ${trade.symbol} into Position Sizer below.`);
   };
 
-  const leakCount = autopsy?.leaks?.length || 0;
-  const blockedCount = counterfactual?.blockedTradesCount || 0;
-  const needsAttention = journalMetrics.hasAlert || leakCount > 0;
-  const disciplineScore = autopsy?.disciplineScore ?? null;
-
   return (
-    <div className="space-y-6 sm:space-y-7">
-      {/* 1. Calm Two-Action Header (Zero Clutter) */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-8">
+      {/* 1. Calm Screener-Grade Page Header */}
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-[#6e6e73]">
-            Paper trading desk · NSE rules &amp; post-market behavior audit
+            Paper trading only · No real money or brokerage orders · Checked against loss &amp; shock rules
           </p>
-          <h1 className="font-brand text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-[#1d1d1f] mt-1">
-            Trade Journal
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] text-[#1d1d1f] mt-1">
+            Paper Trade Journal
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={Boolean(exportingFmt)}
+            onClick={() => handleExport('csv')}
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(exportingFmt)}
+            onClick={() => handleExport('json')}
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export JSON
+          </button>
           <button
             type="button"
             onClick={onOpenImportModal}
-            className="h-10 px-4 rounded-xl border border-black/[0.09] bg-white hover:bg-[#f5f5f7] text-xs sm:text-sm font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-9 px-3.5 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <FileUp className="w-3.5 h-3.5" />
-            Import CSV
+            Import
           </button>
           <button
             type="button"
             onClick={onOpenLogModal}
-            className="h-10 px-4 sm:px-5 rounded-xl bg-[#1d1d1f] hover:bg-[#323236] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-9 px-4 rounded-xl bg-[#00b386] hover:bg-[#009c75] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Plus className="w-4 h-4 text-[#34d399]" />
+            <Plus className="w-3.5 h-3.5" />
             Log paper trade
           </button>
         </div>
       </header>
 
-      {/* 2. Calm Behavioral Hero Stage: Single Split Anchor (Zero Box Sandwich) */}
+      {/* 2. Single Hairline 4-Column Highlight Strip (Zero Slop Cardboard Boxes) */}
       <section
-        aria-label="Portfolio performance and behavioral discipline"
-        className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden grid grid-cols-1 lg:grid-cols-12"
+        aria-label="Paper portfolio summary"
+        className="rounded-2xl bg-white border border-black/[0.07] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-black/[0.06] tabular-nums"
       >
-        {/* Left Anchor (7 cols): Big Hero Number + Interactive Growth Curve */}
-        <div className="lg:col-span-7 p-5 sm:p-7">
+        <div className="p-5 sm:p-6">
+          <span className="text-xs font-medium text-[#6e6e73]">Net Paper P&amp;L</span>
+          <p
+            className={cn(
+              'mt-1.5 text-3xl sm:text-[32px] font-bold tracking-[-0.03em] leading-none',
+              journalMetrics.netPnl >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'
+            )}
+          >
+            {journalMetrics.netPnl >= 0 ? '+' : ''}
+            {formatInr(journalMetrics.netPnl)}
+          </p>
+          <p className="mt-2 text-xs text-[#6e6e73]">
+            {formatSignedPct(journalMetrics.netPnlPct)} return · {journalMetrics.settledCount} closed · {journalMetrics.openCount} open
+          </p>
+        </div>
+
+        <div className="p-5 sm:p-6">
+          <span className="text-xs font-medium text-[#6e6e73]">Win Rate &amp; Profit Ratio</span>
+          <p className="mt-1.5 text-3xl sm:text-[32px] font-bold tracking-[-0.03em] leading-none text-[#1d1d1f]">
+            {journalMetrics.winRate}%
+          </p>
+          <p className="mt-2 text-xs text-[#6e6e73]">
+            {journalMetrics.profitFactor === null
+              ? 'All settled trades profitable'
+              : journalMetrics.settledCount === 0
+                ? 'Log and close a trade to score'
+                : `Profit factor ${journalMetrics.profitFactor.toFixed(2)}x (${journalMetrics.winCount}/${journalMetrics.settledCount} wins)`}
+          </p>
+        </div>
+
+        <div className="p-5 sm:p-6">
+          <span className="text-xs font-medium text-[#6e6e73]">Planned Reward-to-Risk</span>
+          <p className="mt-1.5 text-3xl sm:text-[32px] font-bold tracking-[-0.03em] leading-none text-[#1d1d1f]">
+            {journalMetrics.avgRR !== null ? `1 : ${journalMetrics.avgRR.toFixed(2)}` : '—'}
+          </p>
+          <p className="mt-2 text-xs text-[#6e6e73]">
+            {journalMetrics.avgRR !== null
+              ? 'Target upside compared to your safety stop'
+              : 'Add targets to measure payoff vs risk'}
+          </p>
+        </div>
+
+        <div className="p-5 sm:p-6">
+          <span className="text-xs font-medium text-[#6e6e73]">Portfolio Risk Guard</span>
+          <p
+            className={cn(
+              'mt-1.5 text-3xl sm:text-[32px] font-bold tracking-[-0.03em] leading-none flex items-center gap-2',
+              journalMetrics.hasAlert ? 'text-[#d97706]' : 'text-[#00b386]'
+            )}
+          >
+            {journalMetrics.hasAlert ? 'Limit Alert' : 'Safe'}
+          </p>
+          <p className="mt-2 text-xs text-[#6e6e73]">
+            {journalMetrics.openWeightPct.toFixed(1)}% deployed · {journalMetrics.cashPct.toFixed(1)}% cash reserve
+          </p>
+        </div>
+      </section>
+
+      {/* 3. Groww Interactive Chart + Portfolio Guardrails */}
+      <section className="rounded-2xl bg-white border border-black/[0.07] p-6 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-8">
           <GrowwJournalChart
             trades={trades}
             netPnl={journalMetrics.netPnl}
-            netAfterChargesInr={autopsy?.netAfterChargesInr}
-            settledCount={journalMetrics.settledCount}
-            openCount={journalMetrics.openCount}
             capital={paperCapital}
             openExposure={journalMetrics.openExposure}
             shockLoss={journalMetrics.shockLoss}
           />
         </div>
 
-        {/* Right Anchor (5 cols): Intentionally Highlighted Behavioral & Risk Section */}
-        <aside
-          className={cn(
-            'lg:col-span-5 p-5 sm:p-7 border-t lg:border-t-0 lg:border-l flex flex-col justify-between gap-6 tabular-nums transition-colors',
-            needsAttention
-              ? 'bg-[#fef7ec] border-[#f2d6aa]'
-              : 'bg-[#f1f7f4] border-[#cfe4d8]'
-          )}
-        >
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <span
-                className={cn(
-                  'text-xs font-semibold tracking-tight',
-                  needsAttention ? 'text-[#b45309]' : 'text-[#0b6e4f]'
-                )}
-              >
-                {needsAttention ? 'Behavioral Guard · Action Needed' : 'Behavioral Discipline · On Track'}
-              </span>
-              <span className="text-xs font-medium text-[#5e646c]">
-                {journalMetrics.hasAlert ? 'Exposure limit' : 'Within risk caps'}
-              </span>
-            </div>
-
-            {/* Big Discipline / Edge Trio */}
-            <div className="grid grid-cols-3 gap-3 items-baseline pt-1">
-              <div>
-                <span className="text-[11px] font-medium text-[#5e646c] block">Discipline</span>
-                <p
-                  className={cn(
-                    'font-brand text-3xl sm:text-[36px] font-bold tracking-[-0.03em] leading-none mt-1',
-                    needsAttention ? 'text-[#b45309]' : 'text-[#007a5a]'
-                  )}
-                >
-                  {disciplineScore !== null ? disciplineScore : '—'}
-                  {disciplineScore !== null && (
-                    <span className="text-sm font-semibold text-[#5e646c]">/100</span>
-                  )}
-                </p>
-              </div>
-
-              <div>
-                <span className="text-[11px] font-medium text-[#5e646c] block">Win Rate</span>
-                <p className="font-brand text-2xl sm:text-[28px] font-bold tracking-[-0.025em] leading-none text-[#1d1d1f] mt-1">
-                  {journalMetrics.winRate}%
-                </p>
-              </div>
-
-              <div>
-                <span className="text-[11px] font-medium text-[#5e646c] block">Planned R:R</span>
-                <p className="font-brand text-2xl sm:text-[28px] font-bold tracking-[-0.025em] leading-none text-[#1d1d1f] mt-1">
-                  {journalMetrics.avgRR !== null ? `1:${journalMetrics.avgRR.toFixed(1)}` : '—'}
-                </p>
-              </div>
-            </div>
-
-            {/* One Clear Psychologist Takeaway (Instead of 8 Competing Stat Boxes) */}
-            <p className="text-xs sm:text-[13px] leading-relaxed text-[#2c3135]">
-              {autopsy?.leaks?.length > 0 ? (
-                <>
-                  <strong className="text-[#991b1b]">
-                    {formatInr(autopsy.totalLeakInr)} lost to {autopsy.leaks[0].title.toLowerCase()}.
-                  </strong>{' '}
-                  {counterfactual && counterfactual.recoverableEdgeInr > 0
-                    ? `Enforcing your daily circuit breaker would have kept +${formatInr(counterfactual.recoverableEdgeInr)} extra net edge.`
-                    : autopsy.leaks[0].prescription}
-                </>
-              ) : journalMetrics.hasAlert ? (
-                <>
-                  <strong className="text-[#9a3412]">Position sizing exceeds cap.</strong> Keep single stocks under 20% and total exposure below 80%.
-                </>
-              ) : journalMetrics.openCount > 0 ? (
-                <>
-                  Open stop risk is capped at <strong className="text-[#1d1d1f]">{formatInr(journalMetrics.openRiskAtStop)}</strong> with{' '}
-                  <strong className="text-[#007a5a]">{journalMetrics.cashPct.toFixed(0)}% cash reserve</strong> protecting against tilt.
-                </>
-              ) : (
-                'Log or import closed fills to measure emotional leaks, Indian STT drag, and your optimal daily trade cap.'
-              )}
+        <div className="lg:col-span-4 lg:border-l lg:border-black/[0.06] lg:pl-7 space-y-5 tabular-nums">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#6e6e73]">
+              Live Portfolio Rules
+            </p>
+            <h2 className="text-base font-bold text-[#1d1d1f] mt-1">
+              Risk Limits &amp; -15% Shock Check
+            </h2>
+            <p className="text-xs text-[#6e6e73] mt-0.5 leading-relaxed">
+              Keeps single-stock bets, total exposure, and market-crash losses within safe bounds.
             </p>
           </div>
 
-          {/* Quiet Guardrail Gauges + Contextual Deep-Dive Link */}
-          <div className="space-y-3 pt-4 border-t border-black/[0.08]">
-            <div className="space-y-2.5">
-              <div>
-                <div className="flex items-center justify-between text-[11px] mb-1">
-                  <span className="text-[#424245] font-medium">
-                    Largest Stock {journalMetrics.largestStockSymbol ? `(${journalMetrics.largestStockSymbol})` : ''}
-                  </span>
-                  <span className={cn('font-semibold', journalMetrics.largestStockWeightPct > 20 ? 'text-[#d92d20]' : 'text-[#1d1d1f]')}>
-                    {journalMetrics.largestStockWeightPct.toFixed(1)}% / 20%
-                  </span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-black/[0.08] overflow-hidden">
-                  <div
-                    className={cn('h-full rounded-full transition-all', journalMetrics.largestStockWeightPct > 20 ? 'bg-[#d92d20]' : 'bg-[#009970]')}
-                    style={{ width: `${Math.min(100, (journalMetrics.largestStockWeightPct / 20) * 100)}%` }}
-                  />
-                </div>
+          <div className="space-y-4">
+            {/* Cap 1: Single Stock <= 20% */}
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="text-[#424245] font-medium">
+                  Largest Stock {journalMetrics.largestStockSymbol ? `(${journalMetrics.largestStockSymbol})` : ''}
+                </span>
+                <span className={cn('font-semibold', journalMetrics.largestStockWeightPct > 20 ? 'text-[#dc2626]' : 'text-[#1d1d1f]')}>
+                  {journalMetrics.largestStockWeightPct.toFixed(1)}% / 20% max
+                </span>
               </div>
-
-              <div>
-                <div className="flex items-center justify-between text-[11px] mb-1">
-                  <span className="text-[#424245] font-medium">Open Exposure · -15% Shock</span>
-                  <span className={cn('font-semibold', journalMetrics.openWeightPct > 80 || journalMetrics.shockDrawdownPct >= 12 ? 'text-[#d92d20]' : 'text-[#1d1d1f]')}>
-                    {journalMetrics.openWeightPct.toFixed(0)}% used · -{journalMetrics.shockDrawdownPct.toFixed(1)}% shock
-                  </span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-black/[0.08] overflow-hidden">
-                  <div
-                    className={cn('h-full rounded-full transition-all', journalMetrics.openWeightPct > 80 ? 'bg-[#d92d20]' : 'bg-[#0071e3]')}
-                    style={{ width: `${Math.min(100, (journalMetrics.openWeightPct / 80) * 100)}%` }}
-                  />
-                </div>
+              <div className="h-1.5 w-full rounded-full bg-[#e5e7eb] overflow-hidden">
+                <div
+                  className={cn('h-full rounded-full transition-all', journalMetrics.largestStockWeightPct > 20 ? 'bg-[#dc2626]' : 'bg-[#00b386]')}
+                  style={{ width: `${Math.min(100, (journalMetrics.largestStockWeightPct / 20) * 100)}%` }}
+                />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-              <button
-                type="button"
-                onClick={() => setActiveWorkspaceTab('autopsy')}
-                className={cn(
-                  'font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap',
-                  needsAttention ? 'text-[#b45309] hover:text-[#78350f]' : 'text-[#007a5a] hover:text-[#065f46]'
-                )}
-              >
-                {leakCount > 0
-                  ? `Inspect ${leakCount} habit leak${leakCount === 1 ? '' : 's'} & circuit breaker`
-                  : 'Open mistake autopsy & tax split'}
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+            {/* Cap 2: Total Invested <= 80% */}
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="text-[#424245] font-medium">Open Capital Used</span>
+                <span className={cn('font-semibold', journalMetrics.openWeightPct > 80 ? 'text-[#dc2626]' : 'text-[#1d1d1f]')}>
+                  {journalMetrics.openWeightPct.toFixed(1)}% / 80% max
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[#e5e7eb] overflow-hidden">
+                <div
+                  className={cn('h-full rounded-full transition-all', journalMetrics.openWeightPct > 80 ? 'bg-[#dc2626]' : 'bg-[#0071e3]')}
+                  style={{ width: `${Math.min(100, (journalMetrics.openWeightPct / 80) * 100)}%` }}
+                />
+              </div>
+            </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveWorkspaceTab('sizer')}
-                className="font-medium text-[#424245] hover:text-[#1d1d1f] cursor-pointer whitespace-nowrap"
-              >
-                Size next trade
-              </button>
+            {/* Cap 3: -15% Broad Shock <= 12% drawdown */}
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="text-[#424245] font-medium">-15% Market Shock Loss</span>
+                <span className={cn('font-semibold', journalMetrics.shockDrawdownPct >= 12 ? 'text-[#dc2626]' : 'text-[#1d1d1f]')}>
+                  {journalMetrics.shockDrawdownPct.toFixed(2)}% / 12% max
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[#e5e7eb] overflow-hidden">
+                <div
+                  className={cn('h-full rounded-full transition-all', journalMetrics.shockDrawdownPct >= 12 ? 'bg-[#dc2626]' : 'bg-[#00b386]')}
+                  style={{ width: `${Math.min(100, (journalMetrics.shockDrawdownPct / 12) * 100)}%` }}
+                />
+              </div>
             </div>
           </div>
-        </aside>
+
+          <div className="pt-3 border-t border-black/[0.06] flex items-start gap-2.5 text-xs text-[#424245]">
+            <ShieldCheck className={cn('w-4 h-4 shrink-0 mt-0.5', journalMetrics.hasAlert ? 'text-[#d97706]' : 'text-[#00b386]')} />
+            <span>
+              {journalMetrics.openCount === 0
+                ? '100% paper cash right now. No open risk on the table.'
+                : journalMetrics.hasAlert
+                  ? 'One of your open positions exceeds recommended weight or drawdown caps. Review sizing below.'
+                  : `Open stop-loss risk is capped at ${formatInr(journalMetrics.openRiskAtStop)} with ${journalMetrics.cashPct.toFixed(1)}% held safely in cash.`}
+            </span>
+          </div>
+        </div>
       </section>
 
-      {/* 3. Progressive Disclosure Workspace Switcher (One Focus at a Time) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.07]">
-        <div role="tablist" aria-label="Journal workspace focus" className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
-          {[
-            {
-              id: 'ledger',
-              label: `Trade Ledger`,
-              meta: `${trades.length}`,
-            },
-            {
-              id: 'autopsy',
-              label: 'Mistake Autopsy & Guardrails',
-              meta: leakCount > 0 ? `${leakCount} leak${leakCount === 1 ? '' : 's'}` : blockedCount > 0 ? `${blockedCount} blocked` : null,
-              alert: leakCount > 0,
-            },
-            {
-              id: 'sizer',
-              label: 'Position Sizer & Shock Guard',
-              meta: null,
-            },
-          ].map((tab) => {
-            const active = activeWorkspaceTab === tab.id;
-            return (
+      {/* 3.5 Post-Market Mistake Autopsy & Indian Statutory Charges */}
+      {autopsy && (
+        <section
+          aria-label="Post-market mistake autopsy"
+          className="rounded-2xl bg-white border border-black/[0.07] p-6 sm:p-7 space-y-5 tabular-nums"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#6e6e73]">
+                Post-Market Mistake Autopsy · Indian Statutory Net P&amp;L
+              </p>
+              <h2 className="text-lg font-bold tracking-[-0.02em] text-[#1d1d1f] mt-1">
+                Discipline Score: {autopsy.disciplineScore}/100
+                {autopsy.settledTrades > 0
+                  ? autopsy.leaks?.length > 0
+                    ? ` · ${autopsy.leaks.length} habit leak${autopsy.leaks.length === 1 ? '' : 's'} detected`
+                    : ' · Clean discipline across closed trades'
+                  : ' · Close or import trades to unlock behavioral audit'}
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
-                key={tab.id}
                 type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveWorkspaceTab(tab.id)}
+                onClick={async () => {
+                  try {
+                    await triggerTaxReportDownload();
+                    toast.success('Downloaded CA-ready ITR-3 Speculative Turnover & Charges CSV.');
+                  } catch (err) {
+                    toast.error(err.message);
+                  }
+                }}
+                className="h-9 px-3 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                CA Tax CSV
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await downloadDisciplineScorecardPng(autopsy);
+                    const text = buildScorecardShareText(autopsy);
+                    if (navigator.clipboard?.writeText && text) {
+                      navigator.clipboard.writeText(text).catch(() => {});
+                    }
+                    toast.success('Downloaded Verified Discipline Scorecard PNG (summary copied).');
+                  } catch (err) {
+                    toast.error(err.message);
+                  }
+                }}
+                className="h-9 px-3 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                Scorecard PNG
+              </button>
+              {onRunAiAudit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const leakTarget =
+                      trades.find((t) => t.status === 'CLOSED' && Number(t.pnl || 0) < 0) ||
+                      trades.find((t) => t.status === 'CLOSED') ||
+                      trades[0];
+                    onRunAiAudit({
+                      symbol: leakTarget?.symbol || 'RELIANCE',
+                      side: leakTarget?.side || 'LONG',
+                      setup: leakTarget?.setup || 'Mean Reversion',
+                      entry_price: leakTarget?.entry_price || 1312,
+                      stop_loss: leakTarget?.stop_loss || 1300,
+                      target_price: leakTarget?.target_price || 1332,
+                      notes: autopsy.coachPromptNotes,
+                    });
+                  }}
+                  className="h-9 px-4 rounded-xl bg-[#1d1d1f] hover:bg-[#323236] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#00b386]" />
+                  Audit Leak with AI Coach
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
+              <span className="text-[11px] font-medium text-[#6e6e73]">Gross P&amp;L</span>
+              <p
                 className={cn(
-                  'relative py-3 px-2.5 sm:px-3.5 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors border-b-2 -mb-px flex items-center gap-2',
-                  active
-                    ? 'border-[#1d1d1f] text-[#1d1d1f]'
-                    : 'border-transparent text-[#6e6e73] hover:text-[#1d1d1f]'
+                  'mt-1 text-lg font-bold',
+                  autopsy.grossPnlInr >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'
                 )}
               >
-                <span>{tab.label}</span>
-                {tab.meta && (
-                  <span
-                    className={cn(
-                      'text-[11px] font-semibold tabular-nums',
-                      tab.alert ? 'text-[#d92d20]' : 'text-[#86868b]'
-                    )}
-                  >
-                    {tab.meta}
-                  </span>
+                {autopsy.grossPnlInr >= 0 ? '+' : ''}
+                {formatInr(autopsy.grossPnlInr)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
+              <span className="text-[11px] font-medium text-[#6e6e73]">Est. NSE Charges &amp; STT</span>
+              <p className="mt-1 text-lg font-bold text-[#d97706]">-{formatInr(autopsy.totalChargesInr)}</p>
+            </div>
+            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
+              <span className="text-[11px] font-medium text-[#6e6e73]">Net Take-Home P&amp;L</span>
+              <p
+                className={cn(
+                  'mt-1 text-lg font-bold',
+                  autopsy.netAfterChargesInr >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'
                 )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Quiet Export Strip */}
-        <div className="hidden sm:flex items-center gap-3 pb-2 text-xs text-[#6e6e73]">
-          <button
-            type="button"
-            disabled={Boolean(exportingFmt)}
-            onClick={() => handleExport('csv')}
-            className="hover:text-[#1d1d1f] inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            CSV
-          </button>
-          <span className="text-black/15" aria-hidden="true">/</span>
-          <button
-            type="button"
-            disabled={Boolean(exportingFmt)}
-            onClick={() => handleExport('json')}
-            className="hover:text-[#1d1d1f] inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            JSON
-          </button>
-        </div>
-      </div>
-
-      {/* LENS A: CLEAN TRADE LEDGER */}
-      {activeWorkspaceTab === 'ledger' && (
-        <section className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <Input
-                placeholder="Search stock, setup, or notes…"
-                className="pl-10"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
+              >
+                {autopsy.netAfterChargesInr >= 0 ? '+' : ''}
+                {formatInr(autopsy.netAfterChargesInr)}
+              </p>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-xl bg-[#f4f5f7] p-1 gap-0.5">
-                {[
-                  { id: 'ALL', label: 'All' },
-                  { id: 'OPEN', label: 'Open' },
-                  { id: 'CLOSED', label: 'Closed' },
-                  { id: 'REVIEW', label: 'Review' },
-                ].map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setStatusFilter(st.id)}
-                    className={cn(
-                      'h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors',
-                      statusFilter === st.id
-                        ? 'bg-white text-[#1d1d1f] shadow-2xs'
-                        : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-                    )}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
-
-              <Select value={sideFilter} onChange={(e) => setSideFilter(e.target.value)}>
-                <option value="ALL">All sides</option>
-                <option value="LONG">Buy (LONG)</option>
-                <option value="SHORT">Sell (SHORT)</option>
-              </Select>
-
-              <Select value={setupFilter} onChange={(e) => setSetupFilter(e.target.value)}>
-                <option value="ALL">All setups</option>
-                {uniqueSetups.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </Select>
+            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
+              <span className="text-[11px] font-medium text-[#6e6e73]">₹ Leaked to Bad Habits</span>
+              <p
+                className={cn(
+                  'mt-1 text-lg font-bold',
+                  autopsy.totalLeakInr > 0 ? 'text-[#dc2626]' : 'text-[#00b386]'
+                )}
+              >
+                {autopsy.totalLeakInr > 0 ? `-${formatInr(autopsy.totalLeakInr)}` : '₹0.00'}
+              </p>
             </div>
           </div>
 
-          <div className="px-5 py-2.5 border-b border-black/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs text-[#86868b] tabular-nums">
-            <span>Showing {filtered.length} of {trades.length} paper trades</span>
-            <span>Select any trade to edit exit, stops, or notes</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6e6e73] border-t border-black/[0.06] pt-3">
+            <span>
+              ICAI Speculative Turnover (sum |P&amp;L|):{' '}
+              <strong className="text-[#1d1d1f]">{formatInr(autopsy.speculativeTurnoverInr || 0)}</strong>
+              {' · '}
+              Brokerage split: <strong className="text-[#1d1d1f]">{autopsy.brokerageSharePct || 0}%</strong>
+              {' · '}
+              Govt STT/GST/Stamp: <strong className="text-[#1d1d1f]">{formatInr(autopsy.govTaxesInr || 0)}</strong>
+            </span>
+            <span>Educational risk &amp; tax ledger analytics · Verify with your CA before ITR-3 filing</span>
           </div>
 
-          {filtered.length > 0 && (
-            <div className="hidden lg:grid lg:grid-cols-12 gap-3 px-5 py-2.5 bg-[#f9fafb] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
-              <span className="col-span-4">Company &amp; Setup</span>
-              <span className="col-span-3">Trend &amp; Entry Price</span>
-              <span className="col-span-2">Stop → Target</span>
-              <span className="col-span-1 text-right">P&amp;L</span>
-              <span className="col-span-2 text-right">Tools</span>
+          {autopsy.leaks?.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {autopsy.leaks.map((leak) => (
+                <div
+                  key={leak.id}
+                  className="rounded-xl border border-black/[0.07] bg-[#fafafa] p-4 flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#1d1d1f] flex items-center gap-1.5">
+                        <AlertTriangle
+                          className={cn(
+                            'w-3.5 h-3.5 shrink-0',
+                            leak.severity === 'HIGH' ? 'text-[#dc2626]' : 'text-[#d97706]'
+                          )}
+                        />
+                        {leak.title}
+                      </span>
+                      <span className="text-xs font-bold text-[#dc2626]">-{formatInr(leak.leakInr)}</span>
+                    </div>
+                    <p className="text-xs text-[#6e6e73] mt-1.5 leading-relaxed">{leak.detail}</p>
+                  </div>
+                  <p className="text-[11px] font-medium text-[#1d1d1f] pt-2 border-t border-black/[0.05]">
+                    Fix: {leak.prescription}
+                  </p>
+                </div>
+              ))}
             </div>
           )}
-
-          <div className="divide-y divide-black/[0.06]">
-            {filtered.map((t) => (
-              <JournalTradeRow
-                key={t.id}
-                trade={t}
-                compact={compactRows}
-                onClick={onSelectTrade}
-                onDelete={onDeleteTrade}
-                onSendToCalculator={handleSendToCalculator}
-                onRunAiAudit={onRunAiAudit}
-              />
-            ))}
-            {filtered.length === 0 && (
-              <div className="py-12 px-5 text-center space-y-3">
-                <p className="text-sm font-semibold text-[#1d1d1f]">
-                  {trades.length === 0
-                    ? 'No paper trades logged yet.'
-                    : 'No matching trades found for these filters.'}
-                </p>
-                <p className="text-xs text-[#6e6e73] max-w-md mx-auto">
-                  {trades.length === 0
-                    ? 'Log your first NSE paper setup, open Position Sizer to size safely, or load 3 sample trades.'
-                    : 'Clear search or filter options above to see all entries.'}
-                </p>
-                {trades.length === 0 && (
-                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={onOpenLogModal}
-                      className="h-9 px-4 rounded-xl bg-[#009970] hover:bg-[#007a5a] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Log paper trade
-                    </button>
-                    {onCreateBatch && (
-                      <button
-                        type="button"
-                        disabled={seedingSample}
-                        onClick={handleLoadStarterTrades}
-                        className="h-9 px-4 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] cursor-pointer disabled:opacity-50"
-                      >
-                        {seedingSample ? 'Loading…' : 'Load 3 starter paper trades'}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
         </section>
       )}
 
-      {/* LENS B: POST-MARKET MISTAKE AUTOPSY & COUNTERFACTUAL CIRCUIT BREAKER */}
-      {activeWorkspaceTab === 'autopsy' && (
-        <section
-          aria-label="Post-market mistake autopsy and daily circuit breaker"
-          className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden divide-y divide-black/[0.06] tabular-nums"
-        >
-          {autopsy ? (
-            <>
-              {/* Part 1: Statutory Net Take-Home & Actions */}
-              <div className="p-6 sm:p-7 space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <p className="text-xs font-semibold text-[#6e6e73]">
-                      Post-Market Behavioral Audit · Indian Statutory STT &amp; Charges
-                    </p>
-                    <h2 className="font-brand text-xl sm:text-2xl font-bold tracking-[-0.025em] text-[#1d1d1f] mt-1">
-                      Discipline Score:{' '}
-                      <span className={cn(needsAttention ? 'text-[#b45309]' : 'text-[#009970]')}>
-                        {autopsy.disciplineScore}/100
-                      </span>
-                      <span className="text-sm font-medium text-[#6e6e73] ml-2">
-                        {autopsy.settledTrades > 0
-                          ? autopsy.leaks?.length > 0
-                            ? `${autopsy.leaks.length} habit leak${autopsy.leaks.length === 1 ? '' : 's'} flagged`
-                            : 'Clean execution across settled fills'
-                          : 'Close or import fills to score'}
-                      </span>
-                    </h2>
-                  </div>
+      {/* 4. Groww-Screener Style Interactive Trade Ledger */}
+      <section className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
+        {/* Clean Toolbar */}
+        <div className="p-4 sm:p-5 border-b border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Input
+              placeholder="Search stock, setup, or notes…"
+              className="pl-10"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex rounded-xl bg-[#f4f5f7] p-1 gap-0.5">
+              {[
+                { id: 'ALL', label: 'All' },
+                { id: 'OPEN', label: 'Open' },
+                { id: 'CLOSED', label: 'Closed' },
+                { id: 'REVIEW', label: 'Review' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setStatusFilter(st.id)}
+                  className={cn(
+                    'h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors',
+                    statusFilter === st.id
+                      ? 'bg-white text-[#1d1d1f] shadow-2xs'
+                      : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                  )}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+
+            <Select value={sideFilter} onChange={(e) => setSideFilter(e.target.value)}>
+              <option value="ALL">All sides</option>
+              <option value="LONG">Buy (LONG)</option>
+              <option value="SHORT">Sell (SHORT)</option>
+            </Select>
+
+            <Select value={setupFilter} onChange={(e) => setSetupFilter(e.target.value)}>
+              <option value="ALL">All setups</option>
+              {uniqueSetups.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-b border-black/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs text-[#86868b] tabular-nums">
+          <span>Showing {filtered.length} of {trades.length} paper trades</span>
+          <span>Click any row to edit details or record your exit price</span>
+        </div>
+
+        {filtered.length > 0 && (
+          <div className="hidden lg:grid lg:grid-cols-12 gap-3 px-5 py-2.5 bg-[#f9fafb] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+            <span className="col-span-4">Company &amp; Setup</span>
+            <span className="col-span-3">Trend &amp; Entry Price</span>
+            <span className="col-span-2">Stop → Target</span>
+            <span className="col-span-1 text-right">P&amp;L</span>
+            <span className="col-span-2 text-right">Tools</span>
+          </div>
+        )}
+
+        <div className="divide-y divide-black/[0.06]">
+          {filtered.map((t) => (
+            <JournalTradeRow
+              key={t.id}
+              trade={t}
+              compact={compactRows}
+              onClick={onSelectTrade}
+              onDelete={onDeleteTrade}
+              onSendToCalculator={handleSendToCalculator}
+              onRunAiAudit={onRunAiAudit}
+            />
+          ))}
+          {filtered.length === 0 && (
+            <div className="py-12 px-5 text-center space-y-3">
+              <p className="text-sm font-semibold text-[#1d1d1f]">
+                {trades.length === 0
+                  ? 'No paper trades recorded yet.'
+                  : 'No matching trades found for these filters.'}
+              </p>
+              <p className="text-xs text-[#6e6e73] max-w-md mx-auto">
+                {trades.length === 0
+                  ? 'Use the Position Sizer below, click Log paper trade, or load 3 sample trades to explore the ledger.'
+                  : 'Clear your search query or switch filters above to view all entries.'}
+              </p>
+              {trades.length === 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={onOpenLogModal}
+                    className="h-9 px-4 rounded-xl bg-[#00b386] hover:bg-[#009c75] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Log paper trade
+                  </button>
+                  {onCreateBatch && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        try {
-                          await triggerTaxReportDownload();
-                          toast.success('Downloaded CA-ready ITR-3 Speculative Turnover & Charges CSV.');
-                        } catch (err) {
-                          toast.error(err.message);
-                        }
-                      }}
-                      className="h-9 px-3 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                      disabled={seedingSample}
+                      onClick={handleLoadStarterTrades}
+                      className="h-9 px-4 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] cursor-pointer disabled:opacity-50"
                     >
-                      <Download className="w-3.5 h-3.5" />
-                      CA Tax CSV
+                      {seedingSample ? 'Loading…' : 'Load 3 starter paper trades'}
                     </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await downloadDisciplineScorecardPng(autopsy);
-                          const text = buildScorecardShareText(autopsy);
-                          if (navigator.clipboard?.writeText && text) {
-                            navigator.clipboard.writeText(text).catch(() => {});
-                          }
-                          toast.success('Downloaded Verified Discipline Scorecard PNG (summary copied).');
-                        } catch (err) {
-                          toast.error(err.message);
-                        }
-                      }}
-                      className="h-9 px-3 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                      Scorecard PNG
-                    </button>
-                    {onRunAiAudit && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const leakTarget =
-                            trades.find((t) => t.status === 'CLOSED' && Number(t.pnl || 0) < 0) ||
-                            trades.find((t) => t.status === 'CLOSED') ||
-                            trades[0];
-                          onRunAiAudit({
-                            symbol: leakTarget?.symbol || 'RELIANCE',
-                            side: leakTarget?.side || 'LONG',
-                            setup: leakTarget?.setup || 'Mean Reversion',
-                            entry_price: leakTarget?.entry_price || 1312,
-                            stop_loss: leakTarget?.stop_loss || 1300,
-                            target_price: leakTarget?.target_price || 1332,
-                            notes: autopsy.coachPromptNotes,
-                          });
-                        }}
-                        className="h-9 px-4 rounded-xl bg-[#1d1d1f] hover:bg-[#323236] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-[#34d399]" />
-                        Audit Leak with AI Coach
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Single Clean Hairline Grid (No Boxes Inside Boxes) */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 border border-black/[0.07] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-black/[0.06]">
-                  <div className="p-4">
-                    <span className="text-[11px] font-medium text-[#6e6e73]">Gross P&amp;L</span>
-                    <p
-                      className={cn(
-                        'mt-1 text-xl font-bold',
-                        autopsy.grossPnlInr >= 0 ? 'text-[#009970]' : 'text-[#d92d20]'
-                      )}
-                    >
-                      {autopsy.grossPnlInr >= 0 ? '+' : ''}
-                      {formatInr(autopsy.grossPnlInr)}
-                    </p>
-                  </div>
-                  <div className="p-4">
-                    <span className="text-[11px] font-medium text-[#6e6e73]">Est. NSE Charges &amp; STT</span>
-                    <p className="mt-1 text-xl font-bold text-[#d97706]">-{formatInr(autopsy.totalChargesInr)}</p>
-                  </div>
-                  <div className="p-4">
-                    <span className="text-[11px] font-medium text-[#6e6e73]">Net Take-Home P&amp;L</span>
-                    <p
-                      className={cn(
-                        'mt-1 text-xl font-bold',
-                        autopsy.netAfterChargesInr >= 0 ? 'text-[#009970]' : 'text-[#d92d20]'
-                      )}
-                    >
-                      {autopsy.netAfterChargesInr >= 0 ? '+' : ''}
-                      {formatInr(autopsy.netAfterChargesInr)}
-                    </p>
-                  </div>
-                  <div className="p-4">
-                    <span className="text-[11px] font-medium text-[#6e6e73]">Leaked to Bad Habits</span>
-                    <p
-                      className={cn(
-                        'mt-1 text-xl font-bold',
-                        autopsy.totalLeakInr > 0 ? 'text-[#d92d20]' : 'text-[#009970]'
-                      )}
-                    >
-                      {autopsy.totalLeakInr > 0 ? `-${formatInr(autopsy.totalLeakInr)}` : '₹0.00'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6e6e73]">
-                  <span>
-                    ICAI Speculative Turnover (sum |P&amp;L|):{' '}
-                    <strong className="text-[#1d1d1f]">{formatInr(autopsy.speculativeTurnoverInr || 0)}</strong>
-                    {' · '}
-                    Brokerage: <strong className="text-[#1d1d1f]">{autopsy.brokerageSharePct || 0}%</strong>
-                    {' · '}
-                    Govt STT/GST/Stamp: <strong className="text-[#1d1d1f]">{formatInr(autopsy.govTaxesInr || 0)}</strong>
-                  </span>
-                  <span>Verify ITR-3 speculative turnover with your CA before filing</span>
-                </div>
-              </div>
-
-              {/* Part 2: Counterfactual Circuit Breaker Simulator (Highlighted Important Proof Zone) */}
-              {counterfactual && (
-                <div className="p-6 sm:p-7 bg-[#f5f8fc] space-y-5">
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-semibold text-[#005bb5] flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 shrink-0" />
-                        Counterfactual Proof · What If Pulse Circuit Breaker Guarded Your Ledger?
-                      </p>
-                      <p className="text-xs text-[#5e646c] mt-0.5">
-                        Simulates blocking post-stop trades, revenge re-entries, and excess churn deterministically on your closed fills.
-                      </p>
-                    </div>
-
-                    {onSaveCircuitRules && (
-                      <button
-                        type="button"
-                        disabled={savingRules}
-                        onClick={async () => {
-                          if (isGuest) {
-                            toast.info('Guest rules apply live for this session. Sign in with Email or Google to save guardrails.');
-                            return;
-                          }
-                          setSavingRules(true);
-                          try {
-                            await onSaveCircuitRules(circuitRules);
-                            toast.success('Saved daily circuit-breaker rules to your account.');
-                          } catch (err) {
-                            toast.error(err.message || 'Could not save guardrail rules.');
-                          } finally {
-                            setSavingRules(false);
-                          }
-                        }}
-                        className="h-9 px-3.5 rounded-xl border border-black/[0.1] bg-white hover:bg-[#f5f5f7] text-xs font-semibold text-[#1d1d1f] cursor-pointer whitespace-nowrap self-start lg:self-auto shrink-0 disabled:opacity-50"
-                      >
-                        {savingRules ? 'Saving…' : isGuest ? 'Session Rules Only' : 'Save Guardrails'}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Interactive Rule Dials */}
-                  <div className="flex flex-wrap items-center gap-4 text-xs">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[#5e646c] font-medium">Max setups/day:</span>
-                      <div className="inline-flex rounded-lg bg-white border border-black/[0.08] p-0.5">
-                        {[2, 3, 5].map((cap) => (
-                          <button
-                            key={cap}
-                            type="button"
-                            onClick={() => setCircuitRules((r) => ({ ...r, maxTradesPerDay: cap }))}
-                            className={cn(
-                              'px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors',
-                              circuitRules.maxTradesPerDay === cap
-                                ? 'bg-[#1d1d1f] text-white'
-                                : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-                            )}
-                          >
-                            {cap}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[#5e646c] font-medium">Daily stop cap:</span>
-                      <div className="inline-flex rounded-lg bg-white border border-black/[0.08] p-0.5">
-                        {[1500, 2500, 5000, 10000].map((lossCap) => (
-                          <button
-                            key={lossCap}
-                            type="button"
-                            onClick={() => setCircuitRules((r) => ({ ...r, dailyMaxLossInr: lossCap }))}
-                            className={cn(
-                              'px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors',
-                              circuitRules.dailyMaxLossInr === lossCap
-                                ? 'bg-[#1d1d1f] text-white'
-                                : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-                            )}
-                          >
-                            ₹{lossCap.toLocaleString('en-IN')}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCircuitRules((r) => ({
-                          ...r,
-                          blockRevengeSameSymbol: !r.blockRevengeSameSymbol,
-                        }))
-                      }
-                      className={cn(
-                        'h-8 px-3 rounded-lg border text-xs font-medium cursor-pointer transition-colors whitespace-nowrap',
-                        circuitRules.blockRevengeSameSymbol
-                          ? 'bg-[#ecfdf5] border-[#86efac] text-[#15803d]'
-                          : 'bg-white border-black/[0.08] text-[#6e6e73]'
-                      )}
-                    >
-                      Same-Stock Revenge Lock: {circuitRules.blockRevengeSameSymbol ? 'On' : 'Off'}
-                    </button>
-                  </div>
-
-                  {/* Highlighted Big Counterfactual Edge + Hairline Comparison */}
-                  <div className="rounded-xl bg-white border border-[#cdddf2] grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-black/[0.06]">
-                    <div className="lg:col-span-5 p-5">
-                      <span className="text-[11px] font-semibold text-[#005bb5] block">
-                        Net Edge Protected by Guardrails
-                      </span>
-                      <p
-                        className={cn(
-                          'font-brand mt-1 text-3xl sm:text-4xl font-bold tracking-[-0.03em]',
-                          counterfactual.recoverableEdgeInr > 0
-                            ? 'text-[#0071e3]'
-                            : counterfactual.recoverableEdgeInr < 0
-                              ? 'text-[#d97706]'
-                              : 'text-[#1d1d1f]'
-                        )}
-                      >
-                        {counterfactual.recoverableEdgeInr >= 0 ? '+' : ''}
-                        {formatInr(counterfactual.recoverableEdgeInr)}
-                      </p>
-                      <p className="text-xs text-[#6e6e73] mt-1">
-                        {counterfactual.blockedTradesCount} tilt/churn trade{counterfactual.blockedTradesCount === 1 ? '' : 's'} blocked · +{formatInr(counterfactual.avoidedChargesInr)} brokerage/STT saved
-                      </p>
-                    </div>
-
-                    <div className="lg:col-span-7 grid grid-cols-2 divide-x divide-black/[0.06]">
-                      <div className="p-5 flex flex-col justify-center">
-                        <span className="text-[11px] font-medium text-[#6e6e73]">Actual Net P&amp;L</span>
-                        <p
-                          className={cn(
-                            'mt-1 text-xl font-bold',
-                            counterfactual.actualNetPnlInr >= 0 ? 'text-[#009970]' : 'text-[#d92d20]'
-                          )}
-                        >
-                          {counterfactual.actualNetPnlInr >= 0 ? '+' : ''}
-                          {formatInr(counterfactual.actualNetPnlInr)}
-                        </p>
-                      </div>
-                      <div className="p-5 flex flex-col justify-center">
-                        <span className="text-[11px] font-medium text-[#6e6e73]">
-                          Disciplined P&amp;L ({counterfactual.keptTradesCount} kept)
-                        </span>
-                        <p
-                          className={cn(
-                            'mt-1 text-xl font-bold',
-                            counterfactual.disciplinedNetPnlInr >= 0 ? 'text-[#009970]' : 'text-[#d92d20]'
-                          )}
-                        >
-                          {counterfactual.disciplinedNetPnlInr >= 0 ? '+' : ''}
-                          {formatInr(counterfactual.disciplinedNetPnlInr)}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {counterfactual.blockedTrades?.length > 0 ? (
-                    <details className="rounded-xl border border-black/[0.08] bg-white px-4 py-3 text-xs">
-                      <summary className="font-semibold text-[#1d1d1f] cursor-pointer">
-                        Inspect {counterfactual.blockedTradesCount} trade{counterfactual.blockedTradesCount === 1 ? '' : 's'} Pulse would have blocked
-                        <span className="ml-2 font-normal text-[#6e6e73]">
-                          ({counterfactual.reasonCounts.dailyLossLocks} daily stop · {counterfactual.reasonCounts.revengeBlocks} revenge · {counterfactual.reasonCounts.overtradeBlocks} overtrade cap)
-                        </span>
-                      </summary>
-                      <div className="mt-3 divide-y divide-black/[0.05]">
-                        {counterfactual.blockedTrades.map((bt) => (
-                          <div key={bt.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div>
-                              <span className="font-semibold text-[#1d1d1f]">
-                                {bt.symbol} · {bt.side}
-                              </span>
-                              <span className="text-[#6e6e73] ml-2">{bt.session_date}</span>
-                              <p className="text-[11px] text-[#6e6e73] mt-0.5">{bt.reasonText}</p>
-                            </div>
-                            <div className="text-left sm:text-right shrink-0">
-                              <span
-                                className={cn(
-                                  'font-semibold block',
-                                  bt.equityImpactInr >= 0 ? 'text-[#0071e3]' : 'text-[#d97706]'
-                                )}
-                              >
-                                {bt.equityImpactInr >= 0 ? `Saved +${formatInr(bt.equityImpactInr)}` : `Skipped Winner (${formatInr(bt.netAfterChargesInr)})`}
-                              </span>
-                              <span className="text-[11px] text-[#6e6e73]">
-                                Charges avoided: {formatInr(bt.chargesInr)}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </details>
-                  ) : (
-                    <p className="text-xs text-[#15803d] font-medium">
-                      Zero rule breaches under these guardrails across your settled fills.
-                    </p>
                   )}
                 </div>
               )}
-
-              {/* Part 3: Specific Habit Leaks Diagnosis */}
-              {autopsy.leaks?.length > 0 && (
-                <div className="p-6 sm:p-7 space-y-4">
-                  <p className="text-xs font-semibold text-[#6e6e73]">Detected Behavioral Patterns &amp; Fixes</p>
-                  <div className="divide-y divide-black/[0.06] border border-black/[0.07] rounded-xl">
-                    {autopsy.leaks.map((leak) => (
-                      <div key={leak.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="space-y-1">
-                          <span className="text-sm font-semibold text-[#1d1d1f] flex items-center gap-1.5">
-                            <AlertTriangle
-                              className={cn(
-                                'w-4 h-4 shrink-0',
-                                leak.severity === 'HIGH' ? 'text-[#d92d20]' : 'text-[#d97706]'
-                              )}
-                            />
-                            {leak.title}
-                          </span>
-                          <p className="text-xs text-[#6e6e73] leading-relaxed">{leak.detail}</p>
-                          <p className="text-xs font-medium text-[#1d1d1f]">Fix: {leak.prescription}</p>
-                        </div>
-                        <span className="text-base font-bold text-[#d92d20] shrink-0">-{formatInr(leak.leakInr)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="p-10 text-center space-y-2">
-              <p className="text-sm font-semibold text-[#1d1d1f]">Loading post-market behavioral audit…</p>
-              <p className="text-xs text-[#6e6e73]">Checking STT charges, ICAI turnover, and tilt patterns across your journal.</p>
             </div>
           )}
-        </section>
-      )}
+        </div>
+      </section>
 
-      {/* LENS C: INTEGRATED POSITION SIZE & SHOCK GUARD CALCULATOR */}
-      {activeWorkspaceTab === 'sizer' && (
-        <PositionSizeCalculator
-          trades={trades}
-          capital={capitalInput}
-          onCapitalChange={setCapitalInput}
-          openExposure={journalMetrics.openExposure}
-          onCreateTrade={onCreateTrade}
-          loadedTradeRequest={calcSeedReq}
-          isGuest={isGuest}
-        />
-      )}
+      {/* 5. Integrated Working Position Size & Risk Calculator */}
+      <PositionSizeCalculator
+        trades={trades}
+        capital={capitalInput}
+        onCapitalChange={setCapitalInput}
+        openExposure={journalMetrics.openExposure}
+        onCreateTrade={onCreateTrade}
+        loadedTradeRequest={calcSeedReq}
+        isGuest={isGuest}
+      />
     </div>
   );
 }
@@ -2435,16 +2109,7 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
   );
 }
 
-export function AiAnalyzerView({
-  seedTrade,
-  initialMode,
-  userEmail,
-  trades = [],
-  diagnostics,
-  onDiagnosticsUpdated,
-  user,
-  onNavigate,
-}) {
+export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics, onDiagnosticsUpdated, user, onNavigate }) {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState(
     seedTrade ? 'trade_review' : initialMode || 'multi_agent_desk'
@@ -2650,8 +2315,6 @@ export function AiAnalyzerView({
       ) : mode === 'challenge' ? (
         <DevilsAdvocateChallenge
           userEmail={userEmail}
-          trades={trades}
-          circuitRules={user?.preferences?.circuitRules}
           onDecisionRecorded={() => onDiagnosticsUpdated?.()}
           onChallengeComplete={() => {
             queryClient.invalidateQueries({ queryKey: ['pulse-me'] });

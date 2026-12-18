@@ -1,8 +1,8 @@
 const modelCooldowns = new Map();
 const COOLDOWN_TTL_MS = 5 * 60 * 1000;
-const LIVE_BACKUP_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+const LIVE_BACKUP_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
 
-export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 13000 : 35000) {
+export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 18000 : 35000) {
   const raw = Number.parseInt(process.env.MODEL_TIMEOUT_MS || '', 10);
   if (Number.isFinite(raw) && raw >= 100 && raw <= 120000) {
     return raw;
@@ -12,7 +12,7 @@ export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 13000 : 35000
 
 export function isTransientModelError(err) {
   const msg = String(err?.message || err || '');
-  return /503|502|504|500|429|408|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|timeout|ECONNRESET|ECONNABORTED|ETIMEDOUT|socket hang up|fetch failed|empty response|returned empty/i.test(msg);
+  return /503|500|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|timeout|ECONNRESET|ETIMEDOUT|fetch failed/i.test(msg);
 }
 
 export function isNonRetryableQuotaOrMissingError(err) {
@@ -36,9 +36,7 @@ function extractRetryDelayMs(err) {
   if (secMatch) {
     const ms = Math.ceil(Number(secMatch[1]) * 1000) + 250;
     if (Number.isFinite(ms) && ms > 0) {
-      const capMs = process.env.VERCEL ? 2400 : 6500;
-      const minMs = process.env.VERCEL ? 350 : 700;
-      return Math.min(capMs, Math.max(minMs, ms));
+      return Math.min(6500, Math.max(700, ms));
     }
   }
   return null;
@@ -64,157 +62,30 @@ export function clearModelCooldowns() {
 
 export async function withTimeout(promiseFactory, timeoutMs, label = 'operation') {
   let timer = null;
-  const controller = new AbortController();
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => {
-      const err = new Error(`Timeout after ${timeoutMs}ms during ${label}`);
-      controller.abort(err);
-      reject(err);
+      reject(new Error(`Timeout after ${timeoutMs}ms during ${label}`));
     }, timeoutMs);
   });
 
   try {
-    return await Promise.race([promiseFactory(controller.signal), timeoutPromise]);
+    return await Promise.race([promiseFactory(), timeoutPromise]);
   } finally {
     if (timer) clearTimeout(timer);
   }
 }
 
 function stripJsonFences(rawText) {
-  let s = String(rawText || '')
-    .replace(/<(?:think|reasoning)>[\s\S]*?<\/(?:think|reasoning)>/gi, '')
-    .trim();
-
-  // Strip unclosed leading <think> or <reasoning> before the JSON payload
-  if (/^<(?:think|reasoning)>/i.test(s) && !/<\/(?:think|reasoning)>/i.test(s)) {
-    const firstObj = s.indexOf('{');
-    const firstArr = s.indexOf('[');
-    const startIdx =
-      firstObj !== -1 && firstArr !== -1
-        ? Math.min(firstObj, firstArr)
-        : firstObj !== -1
-          ? firstObj
-          : firstArr;
-    if (startIdx > 0) {
-      s = s.slice(startIdx).trim();
-    }
-  }
-
-  const fenceMatch = s.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-  if (fenceMatch && fenceMatch[1]) {
-    s = fenceMatch[1].trim();
-  }
-
-  return s
+  return String(rawText || '')
+    .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
 }
 
-function removeTrailingCommas(jsonStr) {
-  return String(jsonStr || '').replace(/,\s*([}\]])/g, '$1');
-}
-
-function extractBalancedJsonSlice(text) {
-  const objIdx = text.indexOf('{');
-  const arrIdx = text.indexOf('[');
-  let start = -1;
-  if (objIdx !== -1 && arrIdx !== -1) start = Math.min(objIdx, arrIdx);
-  else start = objIdx !== -1 ? objIdx : arrIdx;
-  if (start === -1) return null;
-
-  const openChar = text[start];
-  const closeChar = openChar === '{' ? '}' : ']';
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
-      } else if (ch === '"') {
-        inString = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-    } else if (ch === openChar) {
-      depth++;
-    } else if (ch === closeChar) {
-      depth--;
-      if (depth === 0) {
-        return text.slice(start, i + 1);
-      }
-    }
-  }
-  return null;
-}
-
-export function parseRobustJson(rawText) {
-  const cleaned = stripJsonFences(rawText);
-  if (!cleaned) {
-    throw new Error('Model returned empty response before JSON.');
-  }
-
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    // Try trailing-comma repair first
-  }
-
-  const noTrailing = removeTrailingCommas(cleaned);
-  try {
-    return JSON.parse(noTrailing);
-  } catch {
-    // Fall through to balanced slice extraction
-  }
-
-  const balanced = extractBalancedJsonSlice(cleaned);
-  if (balanced) {
-    try {
-      return JSON.parse(balanced);
-    } catch {
-      try {
-        return JSON.parse(removeTrailingCommas(balanced));
-      } catch {
-        // Fall through
-      }
-    }
-  }
-
-  const firstBrace = cleaned.indexOf('{');
-  const lastBrace = cleaned.lastIndexOf('}');
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    const slice = cleaned.slice(firstBrace, lastBrace + 1);
-    try {
-      return JSON.parse(slice);
-    } catch {
-      return JSON.parse(removeTrailingCommas(slice));
-    }
-  }
-
-  throw new Error('Model output did not contain valid JSON.');
-}
-
-function sanitizeRepairedEvidenceIds(parsed, allowedEvidenceIds) {
-  if (allowedEvidenceIds && Array.isArray(parsed?.claims)) {
-    for (const claim of parsed.claims) {
-      if (Array.isArray(claim.evidenceIds)) {
-        claim.evidenceIds = claim.evidenceIds.filter((id) => allowedEvidenceIds.has(String(id)));
-      }
-    }
-  }
-  return parsed;
-}
-
 /**
- * Executes an LLM structured-JSON call with bounded retries, fallback model, 1x strict JSON repair
- * that never introduces new evidence IDs, and optional cross-provider failover.
+ * Executes an LLM structured-JSON call with bounded retries, fallback model, and 1x strict JSON repair
+ * that never introduces new evidence IDs.
  */
 export async function executeStructuredCallWithRetry({
   invokeModelFn,
@@ -227,10 +98,9 @@ export async function executeStructuredCallWithRetry({
   useQuotaCooldown = false,
   timeoutMs = getModelTimeoutMs(),
   deadlineAt = null,
-  maxTransientRetries = process.env.VERCEL ? 1 : 2,
-  retryDelayBaseMs = process.env.VERCEL ? 400 : 850,
+  maxTransientRetries = 2,
+  retryDelayBaseMs = 850,
   allowedEvidenceIds = null,
-  crossProviderFallbackFn = null,
 }) {
   const effectiveTimeout = () => {
     if (!deadlineAt) return timeoutMs;
@@ -242,24 +112,18 @@ export async function executeStructuredCallWithRetry({
   };
 
   const callOnce = async (modelName, promptContents) => {
-    const res = await withTimeout(
-      (abortSignal) =>
+    return withTimeout(
+      () =>
         invokeModelFn({
           modelName,
           contents: promptContents,
           systemInstruction,
           schema,
           thinkingLevel,
-          abortSignal,
         }),
       effectiveTimeout(),
       `model ${modelName}`
     );
-    const txt = typeof res === 'string' ? res : res?.text || '';
-    if (!String(txt).trim()) {
-      throw new Error(`Model ${modelName} returned empty response.`);
-    }
-    return res;
   };
 
   const callWithTransientRetries = async (modelName, promptContents, retries) => {
@@ -273,10 +137,7 @@ export async function executeStructuredCallWithRetry({
           markModelCooldown(modelName);
           throw err;
         }
-        const errMsg = String(err?.message || err || '');
-        const isTimedOut = /timeout after|aborted|ETIMEDOUT|ECONNABORTED/i.test(errMsg);
-        // On Vercel serverless, skip retrying the exact same timed-out model; rotate straight to fallback/NVIDIA NIM
-        if (attempt < retries && isTransientModelError(err) && !(process.env.VERCEL && isTimedOut)) {
+        if (attempt < retries && isTransientModelError(err)) {
           const hintedMs = extractRetryDelayMs(err);
           const jitter = Math.floor(Math.random() * 250);
           const delayMs = hintedMs ?? retryDelayBaseMs * Math.pow(2, attempt) + jitter;
@@ -309,14 +170,12 @@ export async function executeStructuredCallWithRetry({
   let usedModel = candidatesToTry[0];
   let result;
   let lastAttemptErr = null;
-  let usedIdx = 0;
 
   for (let i = 0; i < candidatesToTry.length; i++) {
     const candidate = candidatesToTry[i];
     const retriesForCandidate = i === 0 ? maxTransientRetries : Math.min(1, maxTransientRetries);
     try {
       usedModel = candidate;
-      usedIdx = i;
       result = await callWithTransientRetries(candidate, contents, retriesForCandidate);
       lastAttemptErr = null;
       break;
@@ -328,42 +187,8 @@ export async function executeStructuredCallWithRetry({
     }
   }
 
-  const tryCrossProvider = async (errCause) => {
-    if (typeof crossProviderFallbackFn !== 'function') {
-      throw errCause;
-    }
-    if (deadlineAt && deadlineAt - Date.now() <= 2500) {
-      throw errCause;
-    }
-    const crossRes = await crossProviderFallbackFn({
-      error: errCause,
-      contents,
-      systemInstruction,
-      schema,
-      allowedEvidenceIds,
-    });
-    if (crossRes && crossRes.data && typeof crossRes.data === 'object') {
-      return {
-        data: crossRes.data,
-        modelUsed: crossRes.modelUsed || 'nvidia_nim',
-        provider: crossRes.provider || 'nvidia_nim',
-        repaired: Boolean(crossRes.repaired),
-        tokenUsage: crossRes.tokenUsage || crossRes.usage || null,
-      };
-    }
-    const crossText = typeof crossRes === 'string' ? crossRes : crossRes?.text || '';
-    const parsedCross = sanitizeRepairedEvidenceIds(parseRobustJson(crossText), allowedEvidenceIds);
-    return {
-      data: parsedCross,
-      modelUsed: crossRes?.modelUsed || 'nvidia_nim',
-      provider: crossRes?.provider || 'nvidia_nim',
-      repaired: Boolean(crossRes?.repaired),
-      tokenUsage: crossRes?.tokenUsage || crossRes?.usageMetadata || null,
-    };
-  };
-
   if (lastAttemptErr) {
-    return tryCrossProvider(lastAttemptErr);
+    throw lastAttemptErr;
   }
 
   const rawText = typeof result === 'string' ? result : result?.text || '';
@@ -371,49 +196,35 @@ export async function executeStructuredCallWithRetry({
 
   try {
     return {
-      data: parseRobustJson(rawText),
+      data: JSON.parse(stripJsonFences(rawText)),
       modelUsed: usedModel,
       repaired: false,
       tokenUsage,
     };
-  } catch (parseErr) {
+  } catch {
     const repairPrompt = `Repair the formatting of this malformed JSON so it strictly matches the JSON schema.
 CRITICAL RULE: Do NOT add any new facts, claims, or evidence IDs that were not already present in the original text. Fix syntax/braces/quotes only.
 
 Malformed output:
 ${rawText}`;
-    try {
-      const repairResult = await callWithTransientRetries(usedModel, repairPrompt, 0);
-      const repairText = typeof repairResult === 'string' ? repairResult : repairResult?.text || '';
-      const parsed = sanitizeRepairedEvidenceIds(parseRobustJson(repairText), allowedEvidenceIds);
+    const repairResult = await callWithTransientRetries(usedModel, repairPrompt, 0);
+    const repairText = typeof repairResult === 'string' ? repairResult : repairResult?.text || '';
+    const parsed = JSON.parse(stripJsonFences(repairText));
 
-      return {
-        data: parsed,
-        modelUsed: usedModel,
-        repaired: true,
-        tokenUsage: (typeof repairResult === 'object' ? repairResult?.usageMetadata : null) || tokenUsage,
-      };
-    } catch (repairErr) {
-      // If repair on primary failed, rotate through remaining Gemini candidates before giving up
-      let fallbackErr = repairErr || parseErr;
-      for (let j = usedIdx + 1; j < candidatesToTry.length; j++) {
-        if (deadlineAt && deadlineAt - Date.now() <= 2500) break;
-        const altModel = candidatesToTry[j];
-        try {
-          const altResult = await callWithTransientRetries(altModel, contents, 0);
-          const altText = typeof altResult === 'string' ? altResult : altResult?.text || '';
-          const parsedAlt = sanitizeRepairedEvidenceIds(parseRobustJson(altText), allowedEvidenceIds);
-          return {
-            data: parsedAlt,
-            modelUsed: altModel,
-            repaired: false,
-            tokenUsage: (typeof altResult === 'object' ? altResult?.usageMetadata : null) || tokenUsage,
-          };
-        } catch (altErr) {
-          fallbackErr = altErr;
+    // Ensure repair did not hallucinate brand-new evidence IDs outside frozen evidence packet
+    if (allowedEvidenceIds && Array.isArray(parsed?.claims)) {
+      for (const claim of parsed.claims) {
+        if (Array.isArray(claim.evidenceIds)) {
+          claim.evidenceIds = claim.evidenceIds.filter((id) => allowedEvidenceIds.has(String(id)));
         }
       }
-      return tryCrossProvider(fallbackErr);
     }
+
+    return {
+      data: parsed,
+      modelUsed: usedModel,
+      repaired: true,
+      tokenUsage: (typeof repairResult === 'object' ? repairResult?.usageMetadata : null) || tokenUsage,
+    };
   }
 }

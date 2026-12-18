@@ -1,5 +1,4 @@
-import { getModelConfig, isGeminiConfigured } from '../agents/researchDesk.js';
-import { isNvidiaConfigured } from '../providers/nvidiaNim.js';
+import { getModelConfig } from '../agents/researchDesk.js';
 
 function safeJsonParse(s, fallback) {
   if (!s) return fallback;
@@ -180,8 +179,7 @@ export function getComplianceAndTransparencySummary(db) {
   const auditAgg = db
     .prepare('SELECT COUNT(*) AS totalEvents, MAX(created_at) AS lastEventAt FROM audit_events')
     .get();
-  const geminiConfigured = isGeminiConfigured();
-  const nvidiaConfigured = isNvidiaConfigured();
+  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
 
   const { primaryModel, fallbackModel } = getModelConfig();
 
@@ -194,7 +192,6 @@ export function getComplianceAndTransparencySummary(db) {
       'Returns, forecast accuracy, and future market performance are never guaranteed.',
     aiDisclosure: {
       geminiConfigured,
-      nvidiaConfigured,
       primaryModel,
       fallbackModel,
       deterministicServices: [

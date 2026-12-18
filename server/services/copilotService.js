@@ -1,10 +1,9 @@
 import { ThinkingLevel, Type } from '@google/genai';
-import { getModelConfig, isGeminiConfigured, resolveInvokeFn } from '../agents/researchDesk.js';
+import { buildDefaultInvokeModelFn, createAiClient, getModelConfig } from '../agents/researchDesk.js';
 import { createId, ensureInstrument, sha256 } from '../db/database.js';
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
-import { executeStructuredCallWithRetry, getModelTimeoutMs } from '../orchestration/retryPolicy.js';
+import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
 import { reconcileBarsWithQuote, resolveQuickAlias } from '../providers/marketData.js';
-import { invokeNvidiaAsStructuredModel, isNvidiaConfigured } from '../providers/nvidiaNim.js';
 import { detectManipulationAndInjection, sanitizePromptField, sanitizeUntrustedText } from '../security/guard.js';
 import { inspectUserClaim } from './claimInspector.js';
 import { gatherSymbolEvidence } from './evidence.js';
@@ -123,16 +122,10 @@ const MORNING_BRIEF_SCHEMA = {
   required: ['headline', 'spokenScript', 'watchItems', 'guardrailTip'],
 };
 
-function resolveCopilotInvoke(injectedInvokeModelFn = null, deadlineAt = null) {
-  if (typeof injectedInvokeModelFn === 'function') {
-    return {
-      invokeFn: injectedInvokeModelFn,
-      isLiveClient: false,
-      primaryProvider: 'mock',
-      crossProviderFallbackFn: null,
-    };
-  }
-  if (!isGeminiConfigured() && !isNvidiaConfigured()) {
+function ensureGeminiConfigured(injectedInvokeModelFn = null) {
+  if (injectedInvokeModelFn) return injectedInvokeModelFn;
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     const err = new Error(
       'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets or Vercel Environment Variables to run live Anti-Loss Co-Pilot AI analysis.'
     );
@@ -140,19 +133,7 @@ function resolveCopilotInvoke(injectedInvokeModelFn = null, deadlineAt = null) {
     err.code = 'GEMINI_KEY_MISSING';
     throw err;
   }
-  const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(null, null, deadlineAt);
-  const crossProviderFallbackFn =
-    isLiveClient && primaryProvider === 'google_genai' && isNvidiaConfigured()
-      ? async ({ contents, systemInstruction, schema }) =>
-          invokeNvidiaAsStructuredModel({
-            contents,
-            systemInstruction,
-            schema,
-            preferDebateModel: false,
-            deadlineAt,
-          })
-      : null;
-  return { invokeFn, isLiveClient, primaryProvider, crossProviderFallbackFn };
+  return buildDefaultInvokeModelFn(createAiClient());
 }
 
 async function resolveSymbolSafe(marketAdapter, db, rawInput) {
@@ -416,13 +397,10 @@ export async function runTipRealityCheck({
     analytics: ctx.analytics,
   });
 
-  // Require real Gemini or NVIDIA API key — never fabricate fake AI text
-  const deadlineAt = process.env.VERCEL ? Date.now() + 42000 : Date.now() + 90000;
-  const { invokeFn, isLiveClient, primaryProvider, crossProviderFallbackFn } = resolveCopilotInvoke(
-    invokeModelFn,
-    deadlineAt
-  );
+  // Require real Gemini API key — never fabricate fake AI text
+  const invokeFn = ensureGeminiConfigured(invokeModelFn);
   const { primaryModel, fallbackModel } = getModelConfig();
+  const deadlineAt = process.env.VERCEL ? Date.now() + 42000 : null;
 
   const verifiedEvidence = ctx.evidenceItems.filter(
     (e) => e.trust_status !== 'quarantined_injection' && e.trust_status !== 'unverified_rumour'
@@ -483,10 +461,8 @@ RULES:
     systemInstruction,
     schema: TIP_CHECK_SCHEMA,
     thinkingLevel: ThinkingLevel.LOW,
-    useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-    timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(13000) : undefined,
+    useQuotaCooldown: !invokeModelFn,
     deadlineAt,
-    crossProviderFallbackFn,
   });
 
   const data = aiRes.data || {};
@@ -598,12 +574,9 @@ export async function runDevilsAdvocateChallenge({
     throw err;
   }
 
-  const deadlineAt = process.env.VERCEL ? Date.now() + 42000 : Date.now() + 90000;
-  const { invokeFn, isLiveClient, primaryProvider, crossProviderFallbackFn } = resolveCopilotInvoke(
-    invokeModelFn,
-    deadlineAt
-  );
+  const invokeFn = ensureGeminiConfigured(invokeModelFn);
   const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
+  const deadlineAt = process.env.VERCEL ? Date.now() + 42000 : null;
 
   const refEntry = Number(entryPrice) > 0 ? Number(entryPrice) : Number(ctx.quote.lastPrice);
   const refStop = Number(stopLoss) > 0 ? Number(stopLoss) : null;
@@ -646,10 +619,8 @@ RULES:
     systemInstruction,
     schema: DEVIL_ADVOCATE_SCHEMA,
     thinkingLevel: ThinkingLevel.LOW,
-    useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-    timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(13000) : undefined,
+    useQuotaCooldown: !invokeModelFn,
     deadlineAt,
-    crossProviderFallbackFn,
   });
 
   const data = aiRes.data || {};
@@ -1059,12 +1030,9 @@ export async function generateMorningChaiBrief({
   lang = 'en',
   invokeModelFn = null,
 }) {
-  const deadlineAt = process.env.VERCEL ? Date.now() + 40000 : Date.now() + 90000;
-  const { invokeFn, isLiveClient, primaryProvider, crossProviderFallbackFn } = resolveCopilotInvoke(
-    invokeModelFn,
-    deadlineAt
-  );
+  const invokeFn = ensureGeminiConfigured(invokeModelFn);
   const { primaryModel, fallbackModel } = getModelConfig();
+  const deadlineAt = process.env.VERCEL ? Date.now() + 40000 : null;
 
   // Gather unique watchlist symbols from user's open/recent trades & alerts (fallback to top 4 bellwethers)
   const watchedSet = new Set();
@@ -1123,10 +1091,8 @@ RULES:
     systemInstruction,
     schema: MORNING_BRIEF_SCHEMA,
     thinkingLevel: ThinkingLevel.LOW,
-    useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-    timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(13000) : undefined,
+    useQuotaCooldown: !invokeModelFn,
     deadlineAt,
-    crossProviderFallbackFn,
   });
 
   const data = aiRes.data || {};

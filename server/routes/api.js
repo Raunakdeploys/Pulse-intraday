@@ -1,5 +1,4 @@
 import express from 'express';
-import { getModelConfig, isGeminiConfigured } from '../agents/researchDesk.js';
 import { NSE_INDEX_CATALOG, createId, ensureInstrument, logAuditEvent } from '../db/database.js';
 import { ingestFundamentalsDataset, ingestMarketActivityDataset, ingestStockOhlcvDataset } from '../datasets/ingestion.js';
 import { listDatasetMetadata } from '../datasets/metadata.js';
@@ -257,17 +256,12 @@ export function createApiRouter({ db, marketAdapter }) {
   router.get('/health', async (req, res) => {
     const providers = marketAdapter.getHealthStatus();
     const dbCheck = db.prepare('SELECT COUNT(*) AS count FROM instruments').get();
-    const geminiConfigured = isGeminiConfigured();
-    const nvidiaConfigured = isNvidiaConfigured();
     res.json({
       status: 'ok',
       service: 'SIGNAL//DESK',
       paperTradingOnly: true,
-      vercelRuntime: Boolean(process.env.VERCEL),
-      geminiConfigured,
-      nvidiaConfigured,
-      dualProviderActive: geminiConfigured && nvidiaConfigured,
-      geminiModels: getModelConfig(),
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
+      nvidiaConfigured: isNvidiaConfigured(),
       nvidiaModels: getNvidiaModelConfig(),
       instrumentsCount: dbCheck.count,
       providers,

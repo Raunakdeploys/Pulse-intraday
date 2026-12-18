@@ -20,7 +20,6 @@ import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import { pulseApi } from '@/lib/api';
-import { computeTodayCircuitStatus } from '@/lib/circuitBreaker';
 import { recordChallengeBackup, recordTipCheckBackup } from '@/lib/copilotBackup';
 import { cn } from '@/lib/utils';
 
@@ -349,14 +348,7 @@ export function TipRealityChecker({ userEmail, recentChecks = [], onCheckComplet
 /**
  * 2. Pre-Trade Devil's Advocate Challenge ("Convince Me Not To Buy") + Money Saved Tracker
  */
-export function DevilsAdvocateChallenge({
-  userEmail,
-  trades = [],
-  circuitRules,
-  onDecisionRecorded,
-  onChallengeComplete,
-  onUpgradeClick,
-}) {
+export function DevilsAdvocateChallenge({ userEmail, onDecisionRecorded, onChallengeComplete, onUpgradeClick }) {
   const [symbol, setSymbol] = useState('RELIANCE');
   const [side, setSide] = useState('LONG');
   const [plannedCapital, setPlannedCapital] = useState('50000');
@@ -367,8 +359,6 @@ export function DevilsAdvocateChallenge({
   const [savingDecision, setSavingDecision] = useState(false);
   const [challenge, setChallenge] = useState(null);
   const [quotaErrorMsg, setQuotaErrorMsg] = useState('');
-
-  const liveCircuit = computeTodayCircuitStatus(trades, circuitRules, symbol);
 
   const handleRunChallenge = async (e) => {
     e.preventDefault();
@@ -440,18 +430,6 @@ export function DevilsAdvocateChallenge({
             Before placing an order with your broker, try to survive our AI Bear &amp; Risk Officer. Skipping weak setups logs real ₹ capital saved.
           </p>
         </div>
-
-        {liveCircuit.isLocked && (
-          <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3 text-xs space-y-1">
-            <p className="font-semibold text-[#b91c1c] flex items-center gap-1.5">
-              <ShieldAlert className="w-4 h-4 shrink-0" />
-              Pre-Trade Circuit Breaker Triggered
-            </p>
-            <p className="text-[#7f1d1d] leading-relaxed">
-              {liveCircuit.lockReasons.join(' · ')}. Entering now adds ~₹48 statutory friction with low statistical edge.
-            </p>
-          </div>
-        )}
 
         <div>
           <label className="block text-xs font-medium text-[#4B5563] mb-1.5">NSE Symbol</label>

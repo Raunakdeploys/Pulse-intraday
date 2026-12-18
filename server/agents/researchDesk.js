@@ -1,13 +1,7 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { getConfiguredConcurrency, runWithConcurrency } from '../orchestration/concurrency.js';
-import { executeStructuredCallWithRetry, getModelTimeoutMs } from '../orchestration/retryPolicy.js';
-import {
-  buildNvidiaBridgeInvokeFn,
-  formatNvidiaSafeError,
-  invokeNvidiaAsStructuredModel,
-  isNvidiaConfigured,
-  runNvidiaDeskParticipant,
-} from '../providers/nvidiaNim.js';
+import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
+import { formatNvidiaSafeError, isNvidiaConfigured, runNvidiaDeskParticipant } from '../providers/nvidiaNim.js';
 import { buildEvidenceMap, buildFrozenEvidencePacket } from '../services/evidencePacket.js';
 import { validateAndAnnotateAgentReport } from '../validators/agentReportSchema.js';
 import { validateDebateRecord, validateRebuttal } from '../validators/debateSchema.js';
@@ -34,13 +28,8 @@ export function getModelConfig() {
   };
 }
 
-export function isGeminiConfigured() {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  return Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
-}
-
 export function createAiClient() {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error('GEMINI_API_KEY is not configured on the server. Set GEMINI_API_KEY in Settings > Secrets.');
   }
@@ -54,85 +43,35 @@ export function createAiClient() {
   });
 }
 
-function extractGeminiResponseText(response) {
-  if (typeof response?.text === 'string' && response.text.trim()) {
-    return response.text;
-  }
-  const parts = response?.candidates?.[0]?.content?.parts;
-  if (Array.isArray(parts)) {
-    const joined = parts
-      .map((p) => (typeof p?.text === 'string' ? p.text : ''))
-      .filter(Boolean)
-      .join('\n')
-      .trim();
-    if (joined) return joined;
-  }
-  return '';
-}
-
 export function buildDefaultInvokeModelFn(aiClient) {
-  return async ({ modelName, contents, systemInstruction, schema, thinkingLevel = null, abortSignal = null }) => {
-    const buildConfig = ({ includeSchema = true, includeThinking = true } = {}) => {
-      const config = {
-        systemInstruction,
-        responseMimeType: 'application/json',
-      };
-      if (abortSignal) {
-        config.abortSignal = abortSignal;
-      }
-      if (includeSchema && schema) {
-        config.responseSchema = schema;
-      }
-      if (includeThinking) {
-        if (modelName.includes('gemini-4')) {
-          let safeLevel =
-            thinkingLevel && thinkingLevel !== ThinkingLevel.MINIMAL
-              ? thinkingLevel
-              : ThinkingLevel.LOW;
-          if ((modelName.includes('argon') || modelName.includes('carbon')) && safeLevel === ThinkingLevel.XHIGH) {
-            safeLevel = ThinkingLevel.HIGH;
-          }
-          config.thinkingConfig = { thinkingLevel: safeLevel };
-        } else if (modelName.includes('gemini-3.5-flash-lite')) {
-          if (thinkingLevel === ThinkingLevel.HIGH) {
-            config.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
-          }
-        } else if (modelName.includes('gemini-3')) {
-          if (thinkingLevel && thinkingLevel !== ThinkingLevel.XHIGH) {
-            config.thinkingConfig = { thinkingLevel };
-          }
-        }
-      }
-      return config;
+  return async ({ modelName, contents, systemInstruction, schema, thinkingLevel = null }) => {
+    const config = {
+      systemInstruction,
+      responseMimeType: 'application/json',
+      responseSchema: schema,
     };
-
-    let response;
-    try {
-      response = await aiClient.models.generateContent({
-        model: modelName,
-        contents,
-        config: buildConfig({ includeSchema: true, includeThinking: true }),
-      });
-    } catch (err) {
-      const msg = String(err?.message || err || '');
-      if (!abortSignal?.aborted && /400|INVALID_ARGUMENT|responseSchema|thinking|JSON mode/i.test(msg)) {
-        response = await aiClient.models.generateContent({
-          model: modelName,
-          contents,
-          config: buildConfig({ includeSchema: false, includeThinking: false }),
-        });
-      } else {
-        throw err;
+    if (modelName.includes('gemini-4')) {
+      const safeLevel =
+        thinkingLevel && thinkingLevel !== ThinkingLevel.MINIMAL
+          ? thinkingLevel
+          : ThinkingLevel.LOW;
+      config.thinkingConfig = { thinkingLevel: safeLevel };
+    } else if (modelName.includes('gemini-3.5-flash-lite')) {
+      if (thinkingLevel === ThinkingLevel.HIGH) {
+        config.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
+      }
+    } else if (modelName.includes('gemini-3')) {
+      if (thinkingLevel && thinkingLevel !== ThinkingLevel.XHIGH) {
+        config.thinkingConfig = { thinkingLevel };
       }
     }
-
-    const text = extractGeminiResponseText(response);
-    if (!text.trim()) {
-      throw new Error(`Gemini model ${modelName} returned empty response.`);
-    }
-
+    const response = await aiClient.models.generateContent({
+      model: modelName,
+      contents,
+      config,
+    });
     return {
-      text,
+      text: response.text,
       usageMetadata: response.usageMetadata || null,
     };
   };
@@ -332,9 +271,7 @@ function stripPromptBreakoutTags(val) {
 }
 
 function buildUntrustedEvidenceBlock(evidenceItems) {
-  const maxItems = process.env.VERCEL ? 10 : 16;
-  const maxExcerpt = process.env.VERCEL ? 260 : 420;
-  return (evidenceItems || []).slice(0, maxItems).map((ev) => ({
+  return (evidenceItems || []).slice(0, 16).map((ev) => ({
     id: ev.id,
     type: ev.evidence_type,
     title: stripPromptBreakoutTags(ev.title),
@@ -346,20 +283,19 @@ function buildUntrustedEvidenceBlock(evidenceItems) {
     trustStatus: ev.trust_status,
     manipulationFlags: ev.manipulation_flags,
     isSyntheticTestFixture: Boolean(ev.is_synthetic),
-    excerpt: stripPromptBreakoutTags(ev.excerpt).slice(0, maxExcerpt),
+    excerpt: stripPromptBreakoutTags(ev.excerpt).slice(0, 420),
   }));
 }
 
 function compactReportsForDownstream(reports) {
-  const maxClaims = process.env.VERCEL ? 3 : 4;
   return (reports || []).map((r) => ({
     agent: r.agent,
     modelName: r.modelName,
     stance: r.stance,
     confidence: r.confidence,
     failed: Boolean(r.failed),
-    summary: process.env.VERCEL ? String(r.summary || '').slice(0, 320) : r.summary,
-    claims: (r.claims || []).slice(0, maxClaims).map((c) => ({
+    summary: r.summary,
+    claims: (r.claims || []).slice(0, 4).map((c) => ({
       claim: c.claim,
       claimType: c.claimType,
       evidenceIds: c.evidenceIds,
@@ -411,46 +347,12 @@ function buildFailedReport({ agent, roleGroup, errorMessage, modelName, promptVe
   };
 }
 
-export function resolveInvokeFn(invokeModelFn, aiClient, deadlineAt = null) {
+function resolveInvokeFn(invokeModelFn, aiClient) {
   if (typeof invokeModelFn === 'function') {
-    return { invokeFn: invokeModelFn, isLiveClient: false, primaryProvider: 'mock' };
+    return { invokeFn: invokeModelFn, isLiveClient: false };
   }
-  if (aiClient) {
-    return { invokeFn: buildDefaultInvokeModelFn(aiClient), isLiveClient: true, primaryProvider: 'google_genai' };
-  }
-  if (isGeminiConfigured()) {
-    const client = createAiClient();
-    return { invokeFn: buildDefaultInvokeModelFn(client), isLiveClient: true, primaryProvider: 'google_genai' };
-  }
-  if (isNvidiaConfigured()) {
-    return {
-      invokeFn: buildNvidiaBridgeInvokeFn({ deadlineAt }),
-      isLiveClient: true,
-      primaryProvider: 'nvidia_nim',
-    };
-  }
-  // Triggers canonical GEMINI_KEY_MISSING error when neither Gemini nor NVIDIA is configured
-  const client = createAiClient();
-  return { invokeFn: buildDefaultInvokeModelFn(client), isLiveClient: true, primaryProvider: 'google_genai' };
-}
-
-function makeLiveNvidiaFallback({ isLiveClient, primaryProvider, preferDebateModel = false, deadlineAt = null }) {
-  if (!isLiveClient || primaryProvider === 'nvidia_nim' || !isNvidiaConfigured()) {
-    return null;
-  }
-  return async ({ contents, systemInstruction, schema }) =>
-    invokeNvidiaAsStructuredModel({
-      contents,
-      systemInstruction,
-      schema,
-      preferDebateModel,
-      deadlineAt,
-    });
-}
-
-function inferModelProvider(modelName, explicitProvider = null) {
-  if (explicitProvider && explicitProvider !== 'mock') return explicitProvider;
-  return String(modelName || '').includes('/') ? 'nvidia_nim' : 'google_genai';
+  const client = aiClient || createAiClient();
+  return { invokeFn: buildDefaultInvokeModelFn(client), isLiveClient: true };
 }
 
 /**
@@ -458,20 +360,12 @@ function inferModelProvider(modelName, explicitProvider = null) {
  */
 export async function runIndependentAnalysts({
   evidencePacket,
-  concurrencyLimit = null,
+  concurrencyLimit = getConfiguredConcurrency(process.env.VERCEL ? 4 : 3),
   invokeModelFn = null,
   aiClient = null,
   deadlineAt = null,
 }) {
-  const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(invokeModelFn, aiClient, deadlineAt);
-  const stageDeadlineAt =
-    deadlineAt && isLiveClient && process.env.VERCEL
-      ? Math.min(deadlineAt - 29000, Date.now() + 17000)
-      : deadlineAt;
-  const effectiveConcurrency =
-    typeof concurrencyLimit === 'number' && concurrencyLimit > 0
-      ? concurrencyLimit
-      : getConfiguredConcurrency(isLiveClient ? (process.env.VERCEL ? 6 : 2) : 3);
+  const { invokeFn, isLiveClient } = resolveInvokeFn(invokeModelFn, aiClient);
   const { primaryModel, challengerModel, fallbackModel, promptVersion } = getModelConfig();
   const evidenceMap = buildEvidenceMap(evidencePacket.evidenceItems);
   const allowedEvidenceIds = new Set(evidenceMap.keys());
@@ -480,7 +374,7 @@ export async function runIndependentAnalysts({
   const symbol = evidencePacket.instrument.symbol;
   const companyName = evidencePacket.instrument.company_name;
 
-  const taskResults = await runWithConcurrency(INDEPENDENT_ANALYST_ROLES, effectiveConcurrency, async (role) => {
+  const taskResults = await runWithConcurrency(INDEPENDENT_ANALYST_ROLES, concurrencyLimit, async (role) => {
     const useChallenger = ['quant_analyst', 'skeptic_news_analyst', 'manipulation_sentinel'].includes(role.name);
     const rolePrimary = useChallenger ? challengerModel : primaryModel;
     const roleFallback = useChallenger ? primaryModel : fallbackModel;
@@ -514,23 +408,15 @@ ${JSON.stringify(untrustedEvidence)}
         systemInstruction,
         schema: ANALYST_RESPONSE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
-        useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(8000) : undefined,
-        deadlineAt: stageDeadlineAt,
+        useQuotaCooldown: isLiveClient,
+        deadlineAt,
         allowedEvidenceIds,
-        crossProviderFallbackFn: makeLiveNvidiaFallback({
-          isLiveClient,
-          primaryProvider,
-          preferDebateModel: false,
-          deadlineAt: stageDeadlineAt,
-        }),
       });
 
       const report = validateAndAnnotateAgentReport(res.data, role.name, evidenceMap, 'analyst');
       return {
         role,
         failed: false,
-        modelProvider: inferModelProvider(res.modelUsed, res.provider),
         modelUsed: res.modelUsed,
         repaired: res.repaired,
         tokenUsage: res.tokenUsage,
@@ -541,14 +427,13 @@ ${JSON.stringify(untrustedEvidence)}
         role,
         failed: true,
         error: err?.message || String(err),
-        modelProvider: primaryProvider === 'nvidia_nim' ? 'nvidia_nim' : 'google_genai',
         modelUsed: rolePrimary,
         repaired: false,
         tokenUsage: null,
         report: null,
       };
     }
-  }, { staggerMs: isLiveClient ? (process.env.VERCEL ? 65 : 260) : 0 });
+  }, { staggerMs: isLiveClient ? 180 : 0 });
 
   const formattedReports = taskResults.map((res) => {
     if (res.failed || !res.report) {
@@ -563,7 +448,7 @@ ${JSON.stringify(untrustedEvidence)}
     }
     return {
       ...res.report,
-      modelProvider: res.modelProvider || 'google_genai',
+      modelProvider: 'google_genai',
       modelName: res.modelUsed,
       promptVersion,
       latencyMs: res.timing?.latencyMs ?? null,
@@ -578,7 +463,7 @@ ${JSON.stringify(untrustedEvidence)}
     .map((r) => ({ agent: r.role.name, required: r.role.required, error: r.error }));
 
   if (failures.length === INDEPENDENT_ANALYST_ROLES.length) {
-    throw new Error(`All analyst agents failed: ${failures[0]?.error || 'LLM API error'}`);
+    throw new Error(`All analyst agents failed: ${failures[0]?.error || 'Gemini API error'}`);
   }
 
   return {
@@ -602,11 +487,7 @@ export async function runBullBearResearch({
   aiClient = null,
   deadlineAt = null,
 }) {
-  const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(invokeModelFn, aiClient, deadlineAt);
-  const stageDeadlineAt =
-    deadlineAt && isLiveClient && process.env.VERCEL
-      ? Math.min(deadlineAt - 16000, Date.now() + 15000)
-      : deadlineAt;
+  const { invokeFn, isLiveClient } = resolveInvokeFn(invokeModelFn, aiClient);
   const { primaryModel, challengerModel, fallbackModel, promptVersion } = getModelConfig();
   const evidenceMap = buildEvidenceMap(evidencePacket.evidenceItems);
   const allowedEvidenceIds = new Set(evidenceMap.keys());
@@ -637,19 +518,6 @@ export async function runBullBearResearch({
 
   const runOptionalNvidiaDesk = async (roleType, roleGroup) => {
     if (!isLiveClient || !isNvidiaConfigured()) return null;
-    const agentName = roleType === 'debate_challenger' ? 'nvidia_debate_challenger' : 'nvidia_reasoning_advisor';
-    // Bound bonus NVIDIA side-panel calls to Stage 6 deadline so Stage 7/8 always retain headroom
-    const sidePanelDeadlineAt = stageDeadlineAt
-      ? Math.min(stageDeadlineAt, Date.now() + (process.env.VERCEL ? 12000 : 24000))
-      : null;
-    if (sidePanelDeadlineAt && sidePanelDeadlineAt - Date.now() <= 2500) {
-      return {
-        failed: true,
-        error: 'Skipped optional NVIDIA side-panel to reserve time budget for Stage 7/8 Debate & Judge.',
-        agent: agentName,
-        roleGroup,
-      };
-    }
     try {
       const res = await runNvidiaDeskParticipant({
         roleType,
@@ -658,7 +526,7 @@ export async function runBullBearResearch({
         untrustedEvidence,
         analystReports,
         evidenceMap,
-        deadlineAt: sidePanelDeadlineAt,
+        deadlineAt,
       });
       const validated = validateAndAnnotateAgentReport(res.rawReport, res.rawReport.agent, evidenceMap, roleGroup);
       return {
@@ -675,7 +543,7 @@ export async function runBullBearResearch({
       return {
         failed: true,
         error: formatNvidiaSafeError(err),
-        agent: agentName,
+        agent: roleType === 'debate_challenger' ? 'nvidia_debate_challenger' : 'nvidia_reasoning_advisor',
         roleGroup,
       };
     }
@@ -716,39 +584,17 @@ ${JSON.stringify(untrustedEvidence)}
           systemInstruction,
           schema: ANALYST_RESPONSE_SCHEMA,
           thinkingLevel: ThinkingLevel.LOW,
-          useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-          timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(7500) : undefined,
-          deadlineAt: stageDeadlineAt,
+          useQuotaCooldown: isLiveClient,
+          deadlineAt,
           allowedEvidenceIds,
-          crossProviderFallbackFn: makeLiveNvidiaFallback({
-            isLiveClient,
-            primaryProvider,
-            preferDebateModel: role.name === 'bear_researcher',
-            deadlineAt: stageDeadlineAt,
-          }),
         });
 
         const report = validateAndAnnotateAgentReport(res.data, role.name, evidenceMap, 'researcher');
-        return {
-          role,
-          failed: false,
-          modelProvider: inferModelProvider(res.modelUsed, res.provider),
-          modelUsed: res.modelUsed,
-          tokenUsage: res.tokenUsage,
-          report,
-        };
+        return { role, failed: false, modelUsed: res.modelUsed, tokenUsage: res.tokenUsage, report };
       } catch (err) {
-        return {
-          role,
-          failed: true,
-          error: err?.message || String(err),
-          modelProvider: primaryProvider === 'nvidia_nim' ? 'nvidia_nim' : 'google_genai',
-          modelUsed: role.preferredModel,
-          tokenUsage: null,
-          report: null,
-        };
+        return { role, failed: true, error: err?.message || String(err), modelUsed: role.preferredModel, tokenUsage: null, report: null };
       }
-    }, { staggerMs: isLiveClient ? (process.env.VERCEL ? 60 : 180) : 0 }),
+    }, { staggerMs: isLiveClient ? 120 : 0 }),
     runOptionalNvidiaDesk('debate_challenger', 'nvidia_debate'),
     runOptionalNvidiaDesk('reasoning_advisor', 'nvidia_advisor'),
   ]);
@@ -765,7 +611,7 @@ ${JSON.stringify(untrustedEvidence)}
         })
       : {
           ...res.report,
-          modelProvider: res.modelProvider || 'google_genai',
+          modelProvider: 'google_genai',
           modelName: res.modelUsed,
           promptVersion,
           latencyMs: res.timing?.latencyMs ?? null,
@@ -779,16 +625,15 @@ ${JSON.stringify(untrustedEvidence)}
   const bearReport = reports.find((r) => r.agent === 'bear_researcher');
   const failures = taskResults.filter((r) => r.failed).map((r) => ({ agent: r.role.name, error: r.error }));
 
+  if (failures.length === 2) {
+    throw new Error(`Both Bull and Bear researchers failed: ${failures[0]?.error}`);
+  }
+
   const nvidiaDebateReport = nvidiaDebateRaw && !nvidiaDebateRaw.failed ? nvidiaDebateRaw : null;
   const nvidiaReasoningReport = nvidiaReasoningRaw && !nvidiaReasoningRaw.failed ? nvidiaReasoningRaw : null;
   const nvidiaFailures = [nvidiaDebateRaw, nvidiaReasoningRaw]
     .filter((item) => item && item.failed)
     .map((item) => ({ agent: item.agent, error: item.error }));
-
-  // Only fail Stage 6 if ALL debate researchers failed AND no live NVIDIA challenger/advisor survived
-  if (failures.length === 2 && !nvidiaDebateReport && !nvidiaReasoningReport) {
-    throw new Error(`Both Bull and Bear researchers failed: ${failures[0]?.error}`);
-  }
 
   return {
     bullReport,
@@ -818,11 +663,7 @@ export async function runDebateRoundAndModerator({
   aiClient = null,
   deadlineAt = null,
 }) {
-  const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(invokeModelFn, aiClient, deadlineAt);
-  const stageDeadlineAt =
-    deadlineAt && isLiveClient && process.env.VERCEL
-      ? Math.min(deadlineAt - 9500, Date.now() + 9000)
-      : deadlineAt;
+  const { invokeFn, isLiveClient } = resolveInvokeFn(invokeModelFn, aiClient);
   const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
   const evidenceMap = buildEvidenceMap(evidencePacket.evidenceItems);
   const allowedEvidenceIds = new Set(evidenceMap.keys());
@@ -834,7 +675,7 @@ export async function runDebateRoundAndModerator({
     {
       side: 'bull',
       own: bullReport,
-      opposing: bearReport && !bearReport.failed ? bearReport : nvidiaDebateReport,
+      opposing: bearReport,
       title: 'Bull Researcher',
       preferredModel: bullReport?.modelName || primaryModel,
       alternateModel: fallbackModel,
@@ -842,7 +683,7 @@ export async function runDebateRoundAndModerator({
     {
       side: 'bear',
       own: bearReport,
-      opposing: bullReport && !bullReport.failed ? bullReport : nvidiaDebateReport,
+      opposing: bullReport,
       title: 'Bear Researcher',
       preferredModel: bearReport?.modelName || challengerModel,
       alternateModel: primaryModel,
@@ -857,7 +698,7 @@ export async function runDebateRoundAndModerator({
         rebuttal: {
           side: pair.side,
           targetOpposingClaim: pair.opposing?.summary || 'Opposing thesis unavailable',
-          response: 'Rebuttal skipped because one opposing submission failed in Round 1.',
+          response: 'Rebuttal skipped because one side failed in Round 1.',
           evidenceIds: [],
           concessions: [],
           unsupported: false,
@@ -884,16 +725,9 @@ ${JSON.stringify(untrustedEvidence)}
         systemInstruction,
         schema: REBUTTAL_RESPONSE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
-        useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(7000) : undefined,
-        deadlineAt: stageDeadlineAt,
+        useQuotaCooldown: isLiveClient,
+        deadlineAt,
         allowedEvidenceIds,
-        crossProviderFallbackFn: makeLiveNvidiaFallback({
-          isLiveClient,
-          primaryProvider,
-          preferDebateModel: pair.side === 'bear',
-          deadlineAt: stageDeadlineAt,
-        }),
       });
       return {
         side: pair.side,
@@ -914,7 +748,7 @@ ${JSON.stringify(untrustedEvidence)}
         },
       };
     }
-  }, { staggerMs: isLiveClient ? (process.env.VERCEL ? 60 : 180) : 0 });
+  }, { staggerMs: isLiveClient ? 120 : 0 });
 
   const bullRebRes = rebuttalResults.find((r) => r.side === 'bull');
   const bearRebRes = rebuttalResults.find((r) => r.side === 'bear');
@@ -943,78 +777,25 @@ Bull Round 2 Rebuttal: ${JSON.stringify(bullRebuttal)}
 Bear Round 2 Rebuttal: ${JSON.stringify(bearRebuttal)}
 Analyst Reports Context: ${JSON.stringify(analystReports.map((r) => ({ agent: r.agent, model: r.modelName, stance: r.stance, failed: r.failed, summary: r.summary })))}`;
 
-  let modData;
-  let modModelUsed = primaryModel;
-  try {
-    const modRes = await executeStructuredCallWithRetry({
-      invokeModelFn: invokeFn,
-      primaryModel,
-      fallbackModel,
-      contents: moderatorContents,
-      systemInstruction: moderatorSystemInstruction,
-      schema: DEBATE_MODERATOR_SCHEMA,
-      thinkingLevel: ThinkingLevel.LOW,
-      useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-      timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(7000) : undefined,
-      deadlineAt: stageDeadlineAt,
-      allowedEvidenceIds,
-      crossProviderFallbackFn: makeLiveNvidiaFallback({
-        isLiveClient,
-        primaryProvider,
-        preferDebateModel: true,
-        deadlineAt: stageDeadlineAt,
-      }),
-    });
-    modData = modRes.data;
-    modModelUsed = modRes.modelUsed;
-  } catch (modErr) {
-    // In unit tests with explicit mock failStagePromptMatch, preserve failure behavior; in live production, synthesize transparently from surviving R1/R2 records so Stage 1-6 aren't wasted
-    if (!isLiveClient) {
-      throw modErr;
-    }
-    const bullArg =
-      bullReport && !bullReport.failed
-        ? bullReport.supportingArguments?.[0] || bullReport.summary
-        : 'Bull submission unavailable in Round 1.';
-    const bearArg =
-      bearReport && !bearReport.failed
-        ? bearReport.supportingArguments?.[0] || bearReport.summary
-        : nvidiaDebateReport?.summary || 'Bear submission unavailable in Round 1.';
-    modData = {
-      sharedConclusions: Array.from(
-        new Set([
-          ...(bullReport?.missingEvidence || []).slice(0, 2),
-          ...(bearReport?.missingEvidence || []).slice(0, 2),
-        ])
-      ),
-      disputedClaims: [
-        {
-          topic: '20-session NIFTY 50 relative outperformance vs risk balance',
-          bullPosition: bullReport?.summary || bullArg,
-          bearPosition: bearReport?.summary || bearArg,
-          evidenceIds: Array.from(
-            new Set([...(bullReport?.evidenceIds || []), ...(bearReport?.evidenceIds || [])])
-          ).slice(0, 5),
-        },
-      ],
-      strongestBullArgument: bullArg,
-      strongestBearArgument: bearArg,
-      unsupportedClaims: [],
-      missingEvidence: Array.from(
-        new Set([...(bullReport?.missingEvidence || []), ...(bearReport?.missingEvidence || [])])
-      ),
-      moderatorSummary: `AI Moderator fallback (${modErr?.message || 'provider unavailable'}); structured comparison synthesized strictly from surviving Round 1/Round 2 submissions without inventing evidence.`,
-      limitations: [`AI Moderator call failed (${modErr?.message || 'timeout'}); deterministic debate summary applied.`],
-    };
-    modModelUsed = 'deterministic-moderator-fallback';
-  }
+  const modRes = await executeStructuredCallWithRetry({
+    invokeModelFn: invokeFn,
+    primaryModel,
+    fallbackModel,
+    contents: moderatorContents,
+    systemInstruction: moderatorSystemInstruction,
+    schema: DEBATE_MODERATOR_SCHEMA,
+    thinkingLevel: ThinkingLevel.LOW,
+    useQuotaCooldown: isLiveClient,
+    deadlineAt,
+    allowedEvidenceIds,
+  });
 
   const debateRecord = validateDebateRecord(
     {
-      ...modData,
+      ...modRes.data,
       bullModel: bullReport?.modelName || bullRebRes?.modelUsed || primaryModel,
       bearModel: bearReport?.modelName || bearRebRes?.modelUsed || challengerModel,
-      moderatorModel: modModelUsed,
+      moderatorModel: modRes.modelUsed,
     },
     {
       bullReport,
@@ -1029,7 +810,7 @@ Analyst Reports Context: ${JSON.stringify(analystReports.map((r) => ({ agent: r.
 
   return {
     debateRecord,
-    modelUsed: modModelUsed,
+    modelUsed: modRes.modelUsed,
   };
 }
 
@@ -1052,7 +833,7 @@ export async function runResearchJudge({
   aiClient = null,
   deadlineAt = null,
 }) {
-  const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(invokeModelFn, aiClient, deadlineAt);
+  const { invokeFn, isLiveClient } = resolveInvokeFn(invokeModelFn, aiClient);
   const { primaryModel, fallbackModel, promptVersion } = getModelConfig();
   const evidenceItems = evidencePacket.evidenceItems || [];
   const evidenceMap = buildEvidenceMap(evidenceItems);
@@ -1106,7 +887,7 @@ ${JSON.stringify(untrustedEvidence)}
 </UNTRUSTED_EVIDENCE_DATA>`;
 
   const judgeThinkingLevel =
-    primaryModel.includes('gemini-4') && (!deadlineAt || deadlineAt - Date.now() > (process.env.VERCEL ? 22000 : 14000))
+    primaryModel.includes('gemini-4') && (!deadlineAt || deadlineAt - Date.now() > 14000)
       ? ThinkingLevel.MEDIUM
       : ThinkingLevel.LOW;
 
@@ -1118,16 +899,9 @@ ${JSON.stringify(untrustedEvidence)}
     systemInstruction: judgeSystemInstruction,
     schema: JUDGE_RESPONSE_SCHEMA,
     thinkingLevel: judgeThinkingLevel,
-    useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-    timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(13500) : undefined,
+    useQuotaCooldown: isLiveClient,
     deadlineAt,
     allowedEvidenceIds,
-    crossProviderFallbackFn: makeLiveNvidiaFallback({
-      isLiveClient,
-      primaryProvider,
-      preferDebateModel: true,
-      deadlineAt,
-    }),
   });
 
   const rawJudge = judgeRes.data;
@@ -1174,7 +948,7 @@ ${JSON.stringify(untrustedEvidence)}
     });
 
   return {
-    modelProvider: inferModelProvider(judgeRes.modelUsed, judgeRes.provider),
+    modelProvider: 'google_genai',
     modelName: judgeRes.modelUsed,
     promptVersion,
     judge: {
@@ -1220,7 +994,7 @@ export async function runMultiAgentResearch({
   invokeModelFn = null,
   aiClient = null,
 }) {
-  const client = invokeModelFn ? null : aiClient || (isGeminiConfigured() ? createAiClient() : null);
+  const client = invokeModelFn ? null : aiClient || createAiClient();
   const packet = buildFrozenEvidencePacket({
     runId: 'ad_hoc',
     instrument: { id: `inst_${String(symbol).toLowerCase()}`, symbol, company_name: companyName, sector },

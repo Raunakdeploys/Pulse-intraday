@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getModelConfig, isGeminiConfigured } from '../server/agents/researchDesk.js';
+import { getModelConfig } from '../server/agents/researchDesk.js';
 import { initDatabase } from '../server/db/database.js';
 import { createSession, ensurePulseSchema, getSessionByToken } from '../server/db/pulseStore.js';
 import {
   clearModelCooldowns,
   executeStructuredCallWithRetry,
-  getModelTimeoutMs,
   isModelOnCooldown,
   isNonRetryableQuotaOrMissingError,
 } from '../server/orchestration/retryPolicy.js';
-import { clearNvidiaCooldowns, invokeNvidiaStructured, isNvidiaConfigured } from '../server/providers/nvidiaNim.js';
 import { computeQuantAnalyticsFallback } from '../server/services/quantFallback.js';
 
 test('computeQuantAnalyticsFallback produces RSI, SMA-20, volatility, and NIFTY 50 beta deterministically', () => {
@@ -127,70 +125,4 @@ test('retryPolicy retries transient 429 RPM quota bursts without false cooldown 
   assert.equal(failover.modelUsed, 'gemini-3.5-flash-lite');
   assert.equal(isModelOnCooldown('gemini-nonexistent-test'), true);
   clearModelCooldowns();
-});
-
-test('Vercel runtime trims Gemini/NVIDIA env keys, bounds timeouts, and caps NIM fallback chain to 3 models', async () => {
-  clearNvidiaCooldowns();
-  const prevVercel = process.env.VERCEL;
-  const prevGemini = process.env.GEMINI_API_KEY;
-  const prevNvidia = process.env.NVIDIA_API_KEY;
-  const prevTimeout = process.env.MODEL_TIMEOUT_MS;
-
-  try {
-    process.env.VERCEL = '1';
-    delete process.env.MODEL_TIMEOUT_MS;
-    process.env.GEMINI_API_KEY = '  AIza-vercel-trimmed-key\n';
-    process.env.NVIDIA_API_KEY = '  nvapi-vercel-trimmed-key\n';
-
-    assert.equal(isGeminiConfigured(), true);
-    assert.equal(isNvidiaConfigured(), true);
-    assert.equal(getModelTimeoutMs(), 13000);
-
-    let attempts = 0;
-    await assert.rejects(
-      () =>
-        invokeNvidiaStructured({
-          primaryModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
-          systemInstruction: 'sys',
-          userPrompt: 'usr',
-          fetchImpl: async () => {
-            attempts += 1;
-            return { ok: false, status: 503, statusText: 'Service Unavailable', text: async () => 'busy' };
-          },
-        }),
-      /HTTP 503/
-    );
-    assert.equal(attempts, 3);
-
-    // Under VERCEL=1, a Timeout error on primaryModel should rotate immediately to fallbackModel without retrying primary
-    const rotatedCalls = [];
-    const rotated = await executeStructuredCallWithRetry({
-      primaryModel: 'gemini-4-hydrogen',
-      fallbackModel: 'gemini-3.5-flash-lite',
-      contents: 'test',
-      systemInstruction: 'test',
-      schema: {},
-      maxTransientRetries: 1,
-      deadlineAt: Date.now() + 15000,
-      invokeModelFn: async ({ modelName }) => {
-        rotatedCalls.push(modelName);
-        if (modelName === 'gemini-4-hydrogen') {
-          throw new Error('Timeout after 8000ms during model gemini-4-hydrogen');
-        }
-        return { text: JSON.stringify({ ok: true, modelName }) };
-      },
-    });
-    assert.deepEqual(rotatedCalls, ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
-    assert.equal(rotated.modelUsed, 'gemini-3.5-flash-lite');
-  } finally {
-    clearNvidiaCooldowns();
-    if (prevVercel === undefined) delete process.env.VERCEL;
-    else process.env.VERCEL = prevVercel;
-    if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = prevGemini;
-    if (prevNvidia === undefined) delete process.env.NVIDIA_API_KEY;
-    else process.env.NVIDIA_API_KEY = prevNvidia;
-    if (prevTimeout === undefined) delete process.env.MODEL_TIMEOUT_MS;
-    else process.env.MODEL_TIMEOUT_MS = prevTimeout;
-  }
 });

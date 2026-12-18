@@ -92,18 +92,10 @@ export const pulseApi = {
     request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(prefs) }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   getTrades: () => request('/api/trades'),
-  getTradeAutopsy: (trades = null, rules = null) => {
-    if (Array.isArray(trades) || (rules && typeof rules === 'object')) {
-      return request('/api/trades/autopsy', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...(Array.isArray(trades) ? { trades } : {}),
-          ...(rules && typeof rules === 'object' ? { rules } : {}),
-        }),
-      });
-    }
-    return request('/api/trades/autopsy');
-  },
+  getTradeAutopsy: (trades = null) =>
+    Array.isArray(trades)
+      ? request('/api/trades/autopsy', { method: 'POST', body: JSON.stringify({ trades }) })
+      : request('/api/trades/autopsy'),
   getPlanStatus: () => request('/api/plan'),
   createPlanCheckout: (billingCycle = 'annual') =>
     request('/api/plan/checkout', { method: 'POST', body: JSON.stringify({ billingCycle }) }),

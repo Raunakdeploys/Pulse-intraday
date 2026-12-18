@@ -1,10 +1,9 @@
 import { ThinkingLevel, Type } from '@google/genai';
-import { getModelConfig, isGeminiConfigured, resolveInvokeFn } from '../agents/researchDesk.js';
+import { buildDefaultInvokeModelFn, createAiClient, getModelConfig } from '../agents/researchDesk.js';
 import { ensureInstrument } from '../db/database.js';
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
-import { executeStructuredCallWithRetry, getModelTimeoutMs } from '../orchestration/retryPolicy.js';
+import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
 import { reconcileBarsWithQuote, resolveQuickAlias } from '../providers/marketData.js';
-import { invokeNvidiaAsStructuredModel, isNvidiaConfigured } from '../providers/nvidiaNim.js';
 import { sanitizePromptField } from '../security/guard.js';
 import { gatherSymbolEvidence } from './evidence.js';
 import { ensureLiveFundamentals } from './liveFundamentals.js';
@@ -558,9 +557,9 @@ export async function runStockComparison(
     };
   }
 
-  const hasGemini = isGeminiConfigured();
-  const hasNvidia = isNvidiaConfigured();
-  if (!invokeModelFn && !hasGemini && !hasNvidia) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  const hasApiKey = Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
+  if (!invokeModelFn && !hasApiKey) {
     const err = new Error(
       'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets or Vercel Environment Variables to run the multi-model comparison debate.'
     );
@@ -569,22 +568,13 @@ export async function runStockComparison(
     throw err;
   }
 
-  const deadlineAt = process.env.VERCEL ? Date.now() + 52000 : Date.now() + 120000;
-  const round1DeadlineAt = process.env.VERCEL ? Math.min(deadlineAt - 16000, Date.now() + 18000) : deadlineAt;
-  const { invokeFn, isLiveClient, primaryProvider } = resolveInvokeFn(invokeModelFn, null, deadlineAt);
+  let invokeFn = invokeModelFn;
+  if (!invokeFn) {
+    invokeFn = buildDefaultInvokeModelFn(createAiClient());
+  }
+
   const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
-  const liveNvidiaCrossFallback =
-    isLiveClient && primaryProvider === 'google_genai' && hasNvidia
-      ? (preferDebateModel = false) =>
-          async ({ contents, systemInstruction, schema }) =>
-            invokeNvidiaAsStructuredModel({
-              contents,
-              systemInstruction,
-              schema,
-              preferDebateModel,
-              deadlineAt,
-            })
-      : () => null;
+  const deadlineAt = process.env.VERCEL ? Date.now() + 50000 : null;
 
   const compactStocksForPrompt = stockSnapshots.map((s) => ({
     symbol: s.symbol,
@@ -646,7 +636,7 @@ Injection Guard Flagged: ${goalSanitized.injectionDetected}
 5. Consider pairwise correlations: if two stocks are in the same sector or have correlation >= 0.70, explicitly warn against double-counting them as independent bets.`;
 
   try {
-    // Round 1: Parallel Cross-Model Head-to-Head Debate (non-casualty continuity if one side fails)
+    // Round 1: Parallel Cross-Model Head-to-Head Debate
     const [strategistRes, contrarianRes] = await Promise.all([
       executeStructuredCallWithRetry({
         invokeModelFn: invokeFn,
@@ -658,11 +648,9 @@ ${securityRules}
 Compare the verified stocks head-to-head and argue which stock (or combination, or CASH_HOLD) gives the strongest risk-adjusted edge over ${cleanHorizonDays} sessions.`,
         schema: COMPARE_ADVOCATE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
-        useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(10500) : undefined,
-        deadlineAt: round1DeadlineAt,
-        crossProviderFallbackFn: liveNvidiaCrossFallback(false),
-      }).catch((err) => ({ __error: sanitizeErrorMessage(err), modelUsed: primaryModel, data: null })),
+        useQuotaCooldown: !invokeModelFn,
+        deadlineAt,
+      }),
       executeStructuredCallWithRetry({
         invokeModelFn: invokeFn,
         primaryModel: challengerModel,
@@ -673,23 +661,10 @@ ${securityRules}
 Challenge optimistic momentum picks: highlight valuation-vs-ROE gaps, negative cash-flow conversion, drawdown/ATR-14 volatility asymmetry, stretched RSI, sector correlation traps, and reasons to stay cautious or prefer cash.`,
         schema: COMPARE_ADVOCATE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
-        useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(10500) : undefined,
-        deadlineAt: round1DeadlineAt,
-        crossProviderFallbackFn: liveNvidiaCrossFallback(true),
-      }).catch((err) => ({ __error: sanitizeErrorMessage(err), modelUsed: challengerModel, data: null })),
+        useQuotaCooldown: !invokeModelFn,
+        deadlineAt,
+      }),
     ]);
-
-    const stratOk = Boolean(strategistRes && !strategistRes.__error && strategistRes.data);
-    const contrarianOk = Boolean(contrarianRes && !contrarianRes.__error && contrarianRes.data);
-    if (!stratOk && !contrarianOk) {
-      throw new Error(
-        `Both comparison advocates failed: Strategist (${strategistRes?.__error || 'error'}) | Contrarian (${contrarianRes?.__error || 'error'})`
-      );
-    }
-
-    const stratLabel = stratOk ? strategistRes.modelUsed : 'unavailable';
-    const contrarianLabel = contrarianOk ? contrarianRes.modelUsed : 'unavailable';
 
     // Round 2: Research Judge Synthesis
     const judgeRes = await executeStructuredCallWithRetry({
@@ -698,22 +673,20 @@ Challenge optimistic momentum picks: highlight valuation-vs-ROE gaps, negative c
       fallbackModel: challengerModel,
       contents: `${sharedContext}
 
-<MODEL_A_STRATEGIST model="${stratLabel}">
-${JSON.stringify(stratOk ? strategistRes.data : { unavailable: true, error: strategistRes?.__error || 'Strategist unavailable' })}
+<MODEL_A_STRATEGIST model="${strategistRes.modelUsed}">
+${JSON.stringify(strategistRes.data)}
 </MODEL_A_STRATEGIST>
 
-<MODEL_B_CONTRARIAN_AUDITOR model="${contrarianLabel}">
-${JSON.stringify(contrarianOk ? contrarianRes.data : { unavailable: true, error: contrarianRes?.__error || 'Contrarian unavailable' })}
+<MODEL_B_CONTRARIAN_AUDITOR model="${contrarianRes.modelUsed}">
+${JSON.stringify(contrarianRes.data)}
 </MODEL_B_CONTRARIAN_AUDITOR>`,
-      systemInstruction: `You are the Senior Portfolio Judge synthesizing a head-to-head debate between ${stratLabel} and ${contrarianLabel}.
+      systemInstruction: `You are the Senior Portfolio Judge synthesizing a head-to-head debate between ${strategistRes.modelUsed} and ${contrarianRes.modelUsed}.
 ${securityRules}
 Produce an objective ranking, a conservative allocationPlan obeying <=20% per stock, <=35% per sector, <=80% invested, explicit ATR-14/volatility stopLossPrice levels strictly below current lastPrice, clear invalidationConditions, and plainLanguageSummary for a real investor.`,
       schema: COMPARE_JUDGE_SCHEMA,
       thinkingLevel: ThinkingLevel.LOW,
-      useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
-      timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(15000) : undefined,
+      useQuotaCooldown: !invokeModelFn,
       deadlineAt,
-      crossProviderFallbackFn: liveNvidiaCrossFallback(true),
     });
 
     const rawJudge = judgeRes.data || {};
@@ -741,15 +714,15 @@ Produce an objective ranking, a conservative allocationPlan obeying <=20% per st
     return {
       insufficientData: false,
       educationalDisclaimer: COMPARE_DISCLAIMER,
-      modelUsed: `${stratLabel} vs ${contrarianLabel} -> Judge: ${judgeRes.modelUsed}`,
+      modelUsed: `${strategistRes.modelUsed} vs ${contrarianRes.modelUsed} -> Judge: ${judgeRes.modelUsed}`,
       debateModels: {
-        strategistModel: stratOk ? strategistRes.modelUsed : null,
-        contrarianModel: contrarianOk ? contrarianRes.modelUsed : null,
+        strategistModel: strategistRes.modelUsed,
+        contrarianModel: contrarianRes.modelUsed,
         judgeModel: judgeRes.modelUsed,
       },
       debateTranscript: {
-        strategist: stratOk ? strategistRes.data : { unavailable: true, error: strategistRes?.__error || null },
-        contrarian: contrarianOk ? contrarianRes.data : { unavailable: true, error: contrarianRes?.__error || null },
+        strategist: strategistRes.data,
+        contrarian: contrarianRes.data,
       },
       parameters: {
         capital: cleanCapital,
