@@ -1171,6 +1171,8 @@ export function JournalView({
   trades,
   isGuest = false,
   compactRows,
+  initialCircuitRules,
+  onSaveCircuitRules,
   onSelectTrade,
   onCreateTrade,
   onDeleteTrade,
@@ -1188,16 +1190,24 @@ export function JournalView({
   const [exportingFmt, setExportingFmt] = useState('');
   const [seedingSample, setSeedingSample] = useState(false);
   const [calcSeedReq, setCalcSeedReq] = useState(null);
+  const [savingRules, setSavingRules] = useState(false);
+  const [circuitRules, setCircuitRules] = useState(() => ({
+    maxTradesPerDay: Number(initialCircuitRules?.maxTradesPerDay) || 3,
+    dailyMaxLossInr: Number(initialCircuitRules?.dailyMaxLossInr) || 2500,
+    blockRevengeSameSymbol: initialCircuitRules?.blockRevengeSameSymbol !== false,
+  }));
 
   const paperCapital = Math.max(1000, Number(capitalInput) || 1000000);
-  const autopsySignature = `${trades.length}_${trades[0]?.id || ''}_${trades[0]?.status || ''}_${trades[0]?.pnl ?? ''}_${isGuest ? 'g' : 'u'}`;
+  const rulesSig = `${circuitRules.maxTradesPerDay}_${circuitRules.dailyMaxLossInr}_${circuitRules.blockRevengeSameSymbol ? 1 : 0}`;
+  const autopsySignature = `${trades.length}_${trades[0]?.id || ''}_${trades[0]?.status || ''}_${trades[0]?.pnl ?? ''}_${isGuest ? 'g' : 'u'}_${rulesSig}`;
   const { data: autopsyData } = useQuery({
     queryKey: ['pulse-autopsy', autopsySignature],
-    queryFn: () => pulseApi.getTradeAutopsy(isGuest ? trades : null),
+    queryFn: () => pulseApi.getTradeAutopsy(isGuest ? trades : null, circuitRules),
     staleTime: 20_000,
     retry: false,
   });
   const autopsy = autopsyData?.autopsy || null;
+  const counterfactual = autopsy?.counterfactual || null;
 
   const journalMetrics = useMemo(() => {
     const netPnl = trades.reduce((acc, t) => acc + Number(t.pnl || 0), 0);
@@ -1680,6 +1690,206 @@ export function JournalView({
             <span>Educational risk &amp; tax ledger analytics · Verify with your CA before ITR-3 filing</span>
           </div>
 
+          {counterfactual && (
+            <div className="rounded-2xl border border-black/[0.08] bg-[#f8fafc] p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-[#0071e3] flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    Counterfactual Proof · What If Pulse Circuit Breaker Guarded This Ledger?
+                  </p>
+                  <p className="text-xs text-[#6e6e73] mt-0.5">
+                    Simulates blocking post-stop trades, revenge re-entries, and excess churn deterministically on your closed fills.
+                  </p>
+                </div>
+
+                {onSaveCircuitRules && (
+                  <button
+                    type="button"
+                    disabled={savingRules}
+                    onClick={async () => {
+                      if (isGuest) {
+                        toast.info('Guest rules apply live for this session. Sign in with Email or Google to save guardrails.');
+                        return;
+                      }
+                      setSavingRules(true);
+                      try {
+                        await onSaveCircuitRules(circuitRules);
+                        toast.success('Saved daily circuit-breaker rules to your account.');
+                      } catch (err) {
+                        toast.error(err.message || 'Could not save guardrail rules.');
+                      } finally {
+                        setSavingRules(false);
+                      }
+                    }}
+                    className="h-8 px-3 rounded-lg border border-black/[0.1] bg-white hover:bg-[#f5f5f7] text-xs font-semibold text-[#1d1d1f] cursor-pointer whitespace-nowrap self-start lg:self-auto shrink-0 disabled:opacity-50"
+                  >
+                    {savingRules ? 'Saving…' : isGuest ? 'Session Rules Only' : 'Save Guardrails'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[#6e6e73] font-medium">Max setups/day:</span>
+                  <div className="inline-flex rounded-lg bg-white border border-black/[0.08] p-0.5">
+                    {[2, 3, 5].map((cap) => (
+                      <button
+                        key={cap}
+                        type="button"
+                        onClick={() => setCircuitRules((r) => ({ ...r, maxTradesPerDay: cap }))}
+                        className={cn(
+                          'px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors',
+                          circuitRules.maxTradesPerDay === cap
+                            ? 'bg-[#1d1d1f] text-white'
+                            : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                        )}
+                      >
+                        {cap}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[#6e6e73] font-medium">Daily stop cap:</span>
+                  <div className="inline-flex rounded-lg bg-white border border-black/[0.08] p-0.5">
+                    {[1500, 2500, 5000, 10000].map((lossCap) => (
+                      <button
+                        key={lossCap}
+                        type="button"
+                        onClick={() => setCircuitRules((r) => ({ ...r, dailyMaxLossInr: lossCap }))}
+                        className={cn(
+                          'px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors',
+                          circuitRules.dailyMaxLossInr === lossCap
+                            ? 'bg-[#1d1d1f] text-white'
+                            : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                        )}
+                      >
+                        ₹{lossCap.toLocaleString('en-IN')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCircuitRules((r) => ({
+                      ...r,
+                      blockRevengeSameSymbol: !r.blockRevengeSameSymbol,
+                    }))
+                  }
+                  className={cn(
+                    'h-8 px-3 rounded-lg border text-xs font-medium cursor-pointer transition-colors whitespace-nowrap',
+                    circuitRules.blockRevengeSameSymbol
+                      ? 'bg-[#ecfdf5] border-[#86efac] text-[#15803d]'
+                      : 'bg-white border-black/[0.08] text-[#6e6e73]'
+                  )}
+                >
+                  Same-Stock Revenge Lock: {circuitRules.blockRevengeSameSymbol ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-xl bg-white border border-black/[0.06] p-3.5">
+                  <span className="text-[11px] font-medium text-[#6e6e73]">Actual Net P&amp;L</span>
+                  <p
+                    className={cn(
+                      'mt-1 text-base font-bold',
+                      counterfactual.actualNetPnlInr >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'
+                    )}
+                  >
+                    {counterfactual.actualNetPnlInr >= 0 ? '+' : ''}
+                    {formatInr(counterfactual.actualNetPnlInr)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-white border border-black/[0.06] p-3.5">
+                  <span className="text-[11px] font-medium text-[#6e6e73]">
+                    Disciplined P&amp;L ({counterfactual.keptTradesCount} kept)
+                  </span>
+                  <p
+                    className={cn(
+                      'mt-1 text-base font-bold',
+                      counterfactual.disciplinedNetPnlInr >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'
+                    )}
+                  >
+                    {counterfactual.disciplinedNetPnlInr >= 0 ? '+' : ''}
+                    {formatInr(counterfactual.disciplinedNetPnlInr)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-white border border-black/[0.06] p-3.5">
+                  <span className="text-[11px] font-medium text-[#6e6e73]">Net Edge Protected</span>
+                  <p
+                    className={cn(
+                      'mt-1 text-base font-bold',
+                      counterfactual.recoverableEdgeInr > 0
+                        ? 'text-[#0071e3]'
+                        : counterfactual.recoverableEdgeInr < 0
+                          ? 'text-[#d97706]'
+                          : 'text-[#1d1d1f]'
+                    )}
+                  >
+                    {counterfactual.recoverableEdgeInr >= 0 ? '+' : ''}
+                    {formatInr(counterfactual.recoverableEdgeInr)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-white border border-black/[0.06] p-3.5">
+                  <span className="text-[11px] font-medium text-[#6e6e73]">
+                    Charges Avoided ({counterfactual.blockedTradesCount} blocked)
+                  </span>
+                  <p className="mt-1 text-base font-bold text-[#15803d]">
+                    +{formatInr(counterfactual.avoidedChargesInr)}
+                  </p>
+                </div>
+              </div>
+
+              {counterfactual.blockedTrades?.length > 0 ? (
+                <details className="rounded-xl border border-black/[0.06] bg-white px-4 py-3 text-xs">
+                  <summary className="font-semibold text-[#1d1d1f] cursor-pointer">
+                    Inspect {counterfactual.blockedTradesCount} trade{counterfactual.blockedTradesCount === 1 ? '' : 's'} Pulse would have blocked
+                    <span className="ml-2 font-normal text-[#6e6e73]">
+                      ({counterfactual.reasonCounts.dailyLossLocks} daily stop · {counterfactual.reasonCounts.revengeBlocks} revenge · {counterfactual.reasonCounts.overtradeBlocks} overtrade cap)
+                    </span>
+                  </summary>
+                  <div className="mt-3 divide-y divide-black/[0.05]">
+                    {counterfactual.blockedTrades.map((bt) => (
+                      <div key={bt.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-[#1d1d1f]">
+                            {bt.symbol} · {bt.side}
+                          </span>
+                          <span className="text-[#6e6e73] ml-2">{bt.session_date}</span>
+                          <p className="text-[11px] text-[#6e6e73] mt-0.5">{bt.reasonText}</p>
+                        </div>
+                        <div className="text-left sm:text-right shrink-0">
+                          <span
+                            className={cn(
+                              'font-semibold block',
+                              bt.equityImpactInr >= 0 ? 'text-[#0071e3]' : 'text-[#d97706]'
+                            )}
+                          >
+                            {bt.equityImpactInr >= 0 ? `Saved +${formatInr(bt.equityImpactInr)}` : `Skipped Winner (${formatInr(bt.netAfterChargesInr)})`}
+                          </span>
+                          <span className="text-[11px] text-[#6e6e73]">
+                            Charges avoided: {formatInr(bt.chargesInr)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              ) : (
+                <p className="text-xs text-[#15803d] font-medium">
+                  Zero rule breaches under these guardrails across your closed fills.
+                </p>
+              )}
+            </div>
+          )}
+
           {autopsy.leaks?.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {autopsy.leaks.map((leak) => (
@@ -2109,7 +2319,16 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
   );
 }
 
-export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics, onDiagnosticsUpdated, user, onNavigate }) {
+export function AiAnalyzerView({
+  seedTrade,
+  initialMode,
+  userEmail,
+  trades = [],
+  diagnostics,
+  onDiagnosticsUpdated,
+  user,
+  onNavigate,
+}) {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState(
     seedTrade ? 'trade_review' : initialMode || 'multi_agent_desk'
@@ -2315,6 +2534,8 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
       ) : mode === 'challenge' ? (
         <DevilsAdvocateChallenge
           userEmail={userEmail}
+          trades={trades}
+          circuitRules={user?.preferences?.circuitRules}
           onDecisionRecorded={() => onDiagnosticsUpdated?.()}
           onChallengeComplete={() => {
             queryClient.invalidateQueries({ queryKey: ['pulse-me'] });

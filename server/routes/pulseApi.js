@@ -70,7 +70,13 @@ import {
   runTipRealityCheck,
   syncCopilotState,
 } from '../services/copilotService.js';
-import { analyzeTradeAutopsy, buildTaxAuditRows, computeIndianIntradayCharges } from '../services/tradeAutopsy.js';
+import {
+  analyzeTradeAutopsy,
+  buildTaxAuditRows,
+  computeIndianIntradayCharges,
+  evaluateTodayCircuitBreaker,
+  normalizeCircuitRules,
+} from '../services/tradeAutopsy.js';
 
 async function resolveSymbolSafe(marketAdapter, db, rawInput) {
   if (typeof marketAdapter?.resolveSymbol === 'function') {
@@ -1313,12 +1319,20 @@ export function createPulseRouter({
     const trades = req.session.isGuest
       ? []
       : db.prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC').all(req.session.email);
-    const autopsy = analyzeTradeAutopsy(trades);
+    const baseRules = req.session?.preferences?.circuitRules || {};
+    const rules = normalizeCircuitRules({
+      ...baseRules,
+      ...(req.query.maxTradesPerDay ? { maxTradesPerDay: Number(req.query.maxTradesPerDay) } : {}),
+      ...(req.query.dailyMaxLossInr ? { dailyMaxLossInr: Number(req.query.dailyMaxLossInr) } : {}),
+      ...(req.query.blockRevenge === 'false' ? { blockRevengeSameSymbol: false } : {}),
+    });
+    const autopsy = analyzeTradeAutopsy(trades, rules);
+    const circuitBreaker = evaluateTodayCircuitBreaker(trades, rules);
     const chargesByTradeId = {};
     for (const t of trades) {
       chargesByTradeId[t.id] = computeIndianIntradayCharges(t);
     }
-    res.json({ autopsy, chargesByTradeId });
+    res.json({ autopsy, circuitBreaker, chargesByTradeId });
   });
 
   router.post('/trades/autopsy', requireSession, (req, res) => {
@@ -1329,12 +1343,18 @@ export function createPulseRouter({
         : req.session.isGuest
           ? []
           : db.prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC').all(req.session.email);
-    const autopsy = analyzeTradeAutopsy(trades);
+    const baseRules = req.session?.preferences?.circuitRules || {};
+    const rules = normalizeCircuitRules({
+      ...baseRules,
+      ...(req.body?.rules && typeof req.body.rules === 'object' ? req.body.rules : {}),
+    });
+    const autopsy = analyzeTradeAutopsy(trades, rules);
+    const circuitBreaker = evaluateTodayCircuitBreaker(trades, rules);
     const chargesByTradeId = {};
     for (const t of trades) {
       if (t?.id) chargesByTradeId[t.id] = computeIndianIntradayCharges(t);
     }
-    res.json({ autopsy, chargesByTradeId });
+    res.json({ autopsy, circuitBreaker, chargesByTradeId });
   });
 
   router.get('/trades/tax-report', requireSession, (req, res) => {

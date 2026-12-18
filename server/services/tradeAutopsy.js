@@ -67,7 +67,199 @@ export function computeIndianIntradayCharges({ side, quantity, entry_price, exit
   };
 }
 
-export function analyzeTradeAutopsy(trades = []) {
+export function normalizeCircuitRules(rules = {}) {
+  const rawMaxTrades = Number(rules?.maxTradesPerDay);
+  const rawDailyLoss = Number(rules?.dailyMaxLossInr);
+  const maxTradesPerDay = Number.isFinite(rawMaxTrades)
+    ? Math.max(1, Math.min(20, Math.round(rawMaxTrades)))
+    : 3;
+  const dailyMaxLossInr = Number.isFinite(rawDailyLoss)
+    ? Math.max(250, Math.min(1_000_000, Math.round(rawDailyLoss)))
+    : 2500;
+  const blockRevengeSameSymbol = rules?.blockRevengeSameSymbol !== false;
+  return {
+    maxTradesPerDay,
+    dailyMaxLossInr,
+    blockRevengeSameSymbol,
+  };
+}
+
+export function simulateDisciplinedLedger(enrichedTrades = [], rules = {}) {
+  const normRules = normalizeCircuitRules(rules);
+  const byDay = new Map();
+  for (const t of enrichedTrades) {
+    const day = String(t.session_date || String(t.created_at || '').slice(0, 10) || 'Unknown');
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(t);
+  }
+
+  let actualNetPnlInr = 0;
+  let disciplinedNetPnlInr = 0;
+  let avoidedChargesInr = 0;
+  let keptTradesCount = 0;
+  let blockedTradesCount = 0;
+  let dailyLossLocks = 0;
+  let revengeBlocks = 0;
+  let overtradeBlocks = 0;
+  let ruleBreachDays = 0;
+  const blockedTrades = [];
+
+  const sortedDays = Array.from(byDay.keys()).sort((a, b) => a.localeCompare(b));
+  for (const day of sortedDays) {
+    const dayTrades = byDay.get(day) || [];
+    let dayExecutedCount = 0;
+    let dayRunningNetPnl = 0;
+    const losingSymbolsToday = new Set();
+    let dayHasBreach = false;
+
+    for (const t of dayTrades) {
+      const sym = String(t.symbol || '').toUpperCase();
+      const tradeNet = Number(t.netAfterCharges ?? t.pnl ?? 0);
+      const tradeCharges = Number(t.chargesInr || 0);
+      actualNetPnlInr += tradeNet;
+
+      let reasonCode = null;
+      let reasonText = '';
+
+      if (dayRunningNetPnl <= -normRules.dailyMaxLossInr) {
+        reasonCode = 'DAILY_LOSS_LOCK';
+        reasonText = `Daily stop (-₹${normRules.dailyMaxLossInr.toLocaleString('en-IN')}) already hit before this entry.`;
+        dailyLossLocks += 1;
+      } else if (normRules.blockRevengeSameSymbol && sym && losingSymbolsToday.has(sym)) {
+        reasonCode = 'SAME_SYMBOL_REVENGE';
+        reasonText = `Same-session revenge re-entry in ${sym} blocked after earlier loss.`;
+        revengeBlocks += 1;
+      } else if (dayExecutedCount >= normRules.maxTradesPerDay) {
+        reasonCode = 'OVERTRADING_CAP';
+        reasonText = `Exceeded ${normRules.maxTradesPerDay} disciplined setup${normRules.maxTradesPerDay === 1 ? '' : 's'}/day cap (Trade #${dayExecutedCount + 1}).`;
+        overtradeBlocks += 1;
+      }
+
+      if (reasonCode) {
+        dayHasBreach = true;
+        blockedTradesCount += 1;
+        avoidedChargesInr += tradeCharges;
+        blockedTrades.push({
+          id: t.id || `${day}-${sym}-${blockedTradesCount}`,
+          symbol: sym || t.symbol,
+          side: t.side || 'LONG',
+          session_date: day,
+          entry_price: Number(t.entry_price || 0),
+          exit_price: t.exit_price !== null && t.exit_price !== undefined ? Number(t.exit_price) : null,
+          grossPnlInr: round2(t.grossPnl ?? 0),
+          chargesInr: round2(tradeCharges),
+          netAfterChargesInr: round2(tradeNet),
+          equityImpactInr: round2(-tradeNet),
+          reasonCode,
+          reasonText,
+        });
+      } else {
+        keptTradesCount += 1;
+        dayExecutedCount += 1;
+        dayRunningNetPnl += tradeNet;
+        disciplinedNetPnlInr += tradeNet;
+        if (tradeNet < 0 && sym) {
+          losingSymbolsToday.add(sym);
+        }
+      }
+    }
+
+    if (dayHasBreach) {
+      ruleBreachDays += 1;
+    }
+  }
+
+  actualNetPnlInr = round2(actualNetPnlInr);
+  disciplinedNetPnlInr = round2(disciplinedNetPnlInr);
+  const recoverableEdgeInr = round2(disciplinedNetPnlInr - actualNetPnlInr);
+
+  blockedTrades.sort((a, b) => b.equityImpactInr - a.equityImpactInr);
+
+  return {
+    rules: normRules,
+    actualNetPnlInr,
+    disciplinedNetPnlInr,
+    recoverableEdgeInr,
+    avoidedChargesInr: round2(avoidedChargesInr),
+    keptTradesCount,
+    blockedTradesCount,
+    ruleBreachDays,
+    reasonCounts: {
+      dailyLossLocks,
+      revengeBlocks,
+      overtradeBlocks,
+    },
+    blockedTrades: blockedTrades.slice(0, 15),
+  };
+}
+
+export function evaluateTodayCircuitBreaker(trades = [], rules = {}, referenceDate = null) {
+  const normRules = normalizeCircuitRules(rules);
+  const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  const sessionDate =
+    typeof referenceDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(referenceDate)
+      ? referenceDate
+      : istNow.toISOString().slice(0, 10);
+
+  const ordered = [...(Array.isArray(trades) ? trades : [])]
+    .filter((t) => {
+      const d = String(t.session_date || String(t.created_at || '').slice(0, 10));
+      return d === sessionDate;
+    })
+    .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+
+  let todayNetPnlInr = 0;
+  let todayChargesInr = 0;
+  const losingSymbols = new Set();
+
+  for (const t of ordered) {
+    const charges = computeIndianIntradayCharges(t);
+    const hasExit = charges.hasExit || String(t.status || '').toUpperCase() === 'CLOSED';
+    const net = charges.hasExit ? charges.netAfterCharges : Number(t.pnl || 0);
+    if (hasExit || Number(t.pnl || 0) !== 0) {
+      todayNetPnlInr += net;
+    }
+    todayChargesInr += charges.totalCharges;
+    if (hasExit && net < 0 && t.symbol) {
+      losingSymbols.add(String(t.symbol).toUpperCase());
+    }
+  }
+
+  todayNetPnlInr = round2(todayNetPnlInr);
+  todayChargesInr = round2(todayChargesInr);
+
+  const tradesToday = ordered.length;
+  const remainingTrades = Math.max(0, normRules.maxTradesPerDay - tradesToday);
+  const remainingLossBudgetInr = Math.max(0, round2(normRules.dailyMaxLossInr + todayNetPnlInr));
+
+  const lockReasons = [];
+  if (todayNetPnlInr <= -normRules.dailyMaxLossInr) {
+    lockReasons.push(
+      `Daily stop limit (-₹${normRules.dailyMaxLossInr.toLocaleString('en-IN')}) reached today (${todayNetPnlInr < 0 ? '-' : ''}₹${Math.abs(todayNetPnlInr).toLocaleString('en-IN')}).`
+    );
+  }
+  if (tradesToday >= normRules.maxTradesPerDay) {
+    lockReasons.push(
+      `Daily execution cap reached (${tradesToday}/${normRules.maxTradesPerDay} trades logged today).`
+    );
+  }
+
+  return {
+    sessionDate,
+    rules: normRules,
+    tradesToday,
+    remainingTrades,
+    todayNetPnlInr,
+    todayChargesInr,
+    remainingLossBudgetInr,
+    losingSymbolsToday: Array.from(losingSymbols),
+    isLocked: lockReasons.length > 0,
+    lockReasons,
+    estimatedNextTradeChargeInr: 48,
+  };
+}
+
+export function analyzeTradeAutopsy(trades = [], rules = {}) {
   const ordered = [...(Array.isArray(trades) ? trades : [])].sort((a, b) => {
     const da = String(a.session_date || a.created_at || '');
     const db = String(b.session_date || b.created_at || '');
@@ -285,6 +477,7 @@ export function analyzeTradeAutopsy(trades = []) {
   const brokerageSharePct =
     totalChargesInr > 0 ? round2((chargesBreakdown.brokerageInr / totalChargesInr) * 100) : 0;
   const govTaxesInr = round2(chargesBreakdown.sttInr + chargesBreakdown.stampDutyInr + chargesBreakdown.gstInr);
+  const counterfactual = simulateDisciplinedLedger(settled, rules);
 
   return {
     totalTrades: ordered.length,
@@ -308,6 +501,7 @@ export function analyzeTradeAutopsy(trades = []) {
     totalLeakInr,
     topLeak,
     leaks,
+    counterfactual,
     coachPromptNotes,
   };
 }

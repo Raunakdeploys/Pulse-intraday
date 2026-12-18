@@ -953,6 +953,10 @@ function WorkspaceRouteRouter({
           trades={trades}
           isGuest={isGuest}
           compactRows={compactRows}
+          initialCircuitRules={user?.preferences?.circuitRules}
+          onSaveCircuitRules={async (rules) => {
+            await onUpdatePreferences({ circuitRules: rules });
+          }}
           onSelectTrade={onSelectTrade}
           onCreateTrade={onCreateTrade}
           onDeleteTrade={onDeleteTrade}
@@ -974,6 +978,7 @@ function WorkspaceRouteRouter({
           seedTrade={analyzerSeedTrade}
           initialMode={analyzerModeIntent}
           userEmail={isGuest ? '' : user?.email}
+          trades={trades}
           diagnostics={diagnostics}
           onDiagnosticsUpdated={onDiagnosticsUpdated}
           user={user}
@@ -992,6 +997,7 @@ function WorkspaceRouteRouter({
           alerts={alerts}
           compactRows={compactRows}
           diagnostics={diagnostics}
+          circuitRules={user?.preferences?.circuitRules}
           onSelectTrade={onSelectTrade}
           onDeleteTrade={onDeleteTrade}
           onCreateBatch={onCreateBatch}

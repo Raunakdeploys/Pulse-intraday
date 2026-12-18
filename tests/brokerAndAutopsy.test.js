@@ -12,7 +12,11 @@ import {
   upsertAccount,
 } from '../server/db/pulseStore.js';
 import { createPulseRouter } from '../server/routes/pulseApi.js';
-import { analyzeTradeAutopsy, computeIndianIntradayCharges } from '../server/services/tradeAutopsy.js';
+import {
+  analyzeTradeAutopsy,
+  computeIndianIntradayCharges,
+  evaluateTodayCircuitBreaker,
+} from '../server/services/tradeAutopsy.js';
 import { SAMPLE_ZERODHA_CSV, parseBrokerOrBackupImport } from '../frontend/src/lib/brokerTradebookParser.js';
 
 await ensureSqliteBackendReady();
@@ -911,6 +915,116 @@ test('Guest mode requires code quant, grants unlimited AI access, and persists z
     await app.close();
   }
 });
+
+test('Counterfactual circuit-breaker simulator & live today breaker block revenge, daily stop, and churn cleanly', async () => {
+  const trades = [
+    // Trade 1: Winning setup in RELIANCE
+    {
+      id: 'c1',
+      symbol: 'RELIANCE',
+      side: 'LONG',
+      quantity: 20,
+      entry_price: 1300,
+      stop_loss: 1290,
+      exit_price: 1350,
+      status: 'CLOSED',
+      session_date: '2026-12-17',
+      created_at: '2026-12-17T09:20:00Z',
+    },
+    // Trade 2: Loss in TCS -> adds TCS to losingSymbolsToday
+    {
+      id: 'c2',
+      symbol: 'TCS',
+      side: 'LONG',
+      quantity: 10,
+      entry_price: 4100,
+      stop_loss: 4050,
+      exit_price: 4000,
+      status: 'CLOSED',
+      session_date: '2026-12-17',
+      created_at: '2026-12-17T10:15:00Z',
+    },
+    // Trade 3: Same-symbol revenge re-entry in TCS -> blocked by SAME_SYMBOL_REVENGE
+    {
+      id: 'c3',
+      symbol: 'TCS',
+      side: 'LONG',
+      quantity: 10,
+      entry_price: 4000,
+      stop_loss: 3950,
+      exit_price: 3880,
+      status: 'CLOSED',
+      session_date: '2026-12-17',
+      created_at: '2026-12-17T11:00:00Z',
+    },
+    // Trade 4: 3rd setup on same day when cap is 2/day -> blocked by OVERTRADING_CAP
+    {
+      id: 'c4',
+      symbol: 'INFY',
+      side: 'LONG',
+      quantity: 15,
+      entry_price: 1850,
+      stop_loss: 1830,
+      exit_price: 1810,
+      status: 'CLOSED',
+      session_date: '2026-12-17',
+      created_at: '2026-12-17T13:30:00Z',
+    },
+  ];
+
+  const autopsy = analyzeTradeAutopsy(trades, {
+    maxTradesPerDay: 2,
+    dailyMaxLossInr: 2500,
+    blockRevengeSameSymbol: true,
+  });
+  const cf = autopsy.counterfactual;
+  assert.equal(cf.keptTradesCount, 2);
+  assert.equal(cf.blockedTradesCount, 2);
+  assert.equal(cf.reasonCounts.revengeBlocks, 1);
+  assert.equal(cf.reasonCounts.overtradeBlocks, 1);
+  assert.ok(cf.disciplinedNetPnlInr > cf.actualNetPnlInr);
+  assert.ok(cf.recoverableEdgeInr > 1500);
+  assert.ok(cf.avoidedChargesInr > 50);
+
+  const breaker = evaluateTodayCircuitBreaker(
+    trades,
+    { maxTradesPerDay: 2, dailyMaxLossInr: 1500, blockRevengeSameSymbol: true },
+    '2026-12-17'
+  );
+  assert.equal(breaker.isLocked, true);
+  assert.equal(breaker.remainingTrades, 0);
+  assert.equal(breaker.remainingLossBudgetInr, 0);
+  assert.ok(breaker.losingSymbolsToday.includes('TCS'));
+
+  // API check via POST /api/trades/autopsy with custom rules
+  const app = await startTestApp();
+  try {
+    const guestRes = await fetch(`${app.baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'quant' }),
+    });
+    const guest = await guestRes.json();
+    const res = await fetch(`${app.baseUrl}/api/trades/autopsy`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${guest.token}`,
+      },
+      body: JSON.stringify({
+        trades,
+        rules: { maxTradesPerDay: 2, dailyMaxLossInr: 2500, blockRevengeSameSymbol: true },
+      }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.autopsy.counterfactual.blockedTradesCount, 2);
+    assert.ok(body.circuitBreaker);
+  } finally {
+    await app.close();
+  }
+});
+
 
 
 

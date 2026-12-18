@@ -25,6 +25,7 @@ import {
 import { toast } from 'sonner';
 import { NSE_GRID_STOCKS, getStockLogoPath } from '@/components/HomeStockLogoGrid';
 import { pulseApi } from '@/lib/api';
+import { computeTodayCircuitStatus } from '@/lib/circuitBreaker';
 import { cn, formatIndex, formatInr, formatSavedDateTime, formatSignedPct } from '@/lib/utils';
 
 const KNOWN_LOGO_SYMBOLS = new Set([
@@ -642,6 +643,7 @@ export default function OverviewShowcaseView({
   alerts = [],
   compactRows = false,
   diagnostics,
+  circuitRules,
   onSelectTrade,
   onDeleteTrade,
   onCreateBatch,
@@ -664,6 +666,10 @@ export default function OverviewShowcaseView({
   const [speakingBrief, setSpeakingBrief] = useState(false);
 
   const sessionCue = useMemo(() => getIstSessionCue(), []);
+  const todayCircuit = useMemo(
+    () => computeTodayCircuitStatus(trades, circuitRules),
+    [trades, circuitRules]
+  );
   const disciplineScore = diagnostics?.disciplineScore ?? 100;
   const disciplineGrade = diagnostics?.disciplineGrade || 'Steady';
   const tiltSignals = diagnostics?.tiltSignals || [];
@@ -1024,6 +1030,27 @@ export default function OverviewShowcaseView({
                         <p className="text-white/50">Tips Flagged</p>
                         <p className="mt-0.5 text-base font-semibold text-white">{moneySaved.flaggedTipsCount}</p>
                       </div>
+                    </div>
+
+                    <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                      <div>
+                        <span className="text-white/55">Today&apos;s Circuit Breaker: </span>
+                        <strong className={todayCircuit.isLocked ? 'text-[#f87171]' : 'text-[#34d399]'}>
+                          {todayCircuit.isLocked
+                            ? 'LOCKED FOR TODAY'
+                            : `${todayCircuit.remainingTrades}/${todayCircuit.rules.maxTradesPerDay} setups left`}
+                        </strong>
+                        <span className="text-white/55 ml-2">
+                          · Stop cushion {formatInr(todayCircuit.remainingLossBudgetInr)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('journal')}
+                        className="text-[11px] font-semibold text-white/80 hover:text-white underline cursor-pointer whitespace-nowrap"
+                      >
+                        What-If Simulator
+                      </button>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
