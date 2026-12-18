@@ -2,7 +2,7 @@ import { ThinkingLevel, Type } from '@google/genai';
 import { getModelConfig, isGeminiConfigured, resolveInvokeFn } from '../agents/researchDesk.js';
 import { createId, ensureInstrument, sha256 } from '../db/database.js';
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
-import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
+import { executeStructuredCallWithRetry, getModelTimeoutMs } from '../orchestration/retryPolicy.js';
 import { reconcileBarsWithQuote, resolveQuickAlias } from '../providers/marketData.js';
 import { invokeNvidiaAsStructuredModel, isNvidiaConfigured } from '../providers/nvidiaNim.js';
 import { detectManipulationAndInjection, sanitizePromptField, sanitizeUntrustedText } from '../security/guard.js';
@@ -484,6 +484,7 @@ RULES:
     schema: TIP_CHECK_SCHEMA,
     thinkingLevel: ThinkingLevel.LOW,
     useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
+    timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(13000) : undefined,
     deadlineAt,
     crossProviderFallbackFn,
   });
@@ -646,6 +647,7 @@ RULES:
     schema: DEVIL_ADVOCATE_SCHEMA,
     thinkingLevel: ThinkingLevel.LOW,
     useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
+    timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(13000) : undefined,
     deadlineAt,
     crossProviderFallbackFn,
   });
@@ -1122,6 +1124,7 @@ RULES:
     schema: MORNING_BRIEF_SCHEMA,
     thinkingLevel: ThinkingLevel.LOW,
     useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
+    timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(13000) : undefined,
     deadlineAt,
     crossProviderFallbackFn,
   });

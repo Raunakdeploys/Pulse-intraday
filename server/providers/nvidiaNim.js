@@ -18,6 +18,8 @@ const NVIDIA_BACKUP_MODELS = [
   'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
   'nvidia/nemotron-3.5-bolt-e4b',
+  'meta/llama-3.3-70b-instruct',
+  'qwen/qwen2.5-72b-instruct',
   'z-ai/glm-5.3-flash',
   'minimaxai/minimax-m3.1-flash',
   'qwen/qwen4-35b-a3b',
@@ -67,13 +69,15 @@ export function clearNvidiaCooldowns() {
 async function discoverLiveChatModels(fetchImpl = globalThis.fetch, deadlineAt = null) {
   // Only query /v1/models when using real global fetch (skip inside mock fetch unit tests or tight deadlines)
   if (fetchImpl !== globalThis.fetch) return null;
-  if (deadlineAt && deadlineAt - Date.now() < 8000) return cachedLiveModels || null;
+  if (deadlineAt && deadlineAt - Date.now() < (process.env.VERCEL ? 10000 : 8000)) {
+    return cachedLiveModels || null;
+  }
   if (cachedLiveModels && Date.now() - cachedLiveModelsAt < CATALOG_TTL_MS) {
     return cachedLiveModels;
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1500);
+  const timer = setTimeout(() => controller.abort(), process.env.VERCEL ? 900 : 1500);
   try {
     const res = await fetchImpl(NVIDIA_MODELS_ENDPOINT, {
       method: 'GET',
@@ -158,7 +162,7 @@ export async function invokeNvidiaStructured({
   systemInstruction,
   userPrompt,
   deadlineAt = null,
-  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 14000 : 26000),
+  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 10500 : 26000),
   temperature = 0.25,
   maxTokens = 3600,
   fetchImpl = globalThis.fetch,
@@ -192,7 +196,8 @@ export async function invokeNvidiaStructured({
   }
 
   const active = orderedCandidates.filter((m) => !isOnCooldown(m));
-  const candidates = (active.length > 0 ? active : orderedCandidates).slice(0, 5);
+  const maxCandidates = process.env.VERCEL ? 3 : 5;
+  const candidates = (active.length > 0 ? active : orderedCandidates).slice(0, maxCandidates);
 
   let lastErr = null;
 
@@ -610,7 +615,7 @@ export async function pingNvidiaNim({ fetchImpl = globalThis.fetch } = {}) {
       fallbackModels: [cfg.debateModel, ...NVIDIA_BACKUP_MODELS],
       systemInstruction: 'Return strictly valid JSON only.',
       userPrompt: 'Respond with {"ok":true,"provider":"nvidia_nim"}',
-      timeoutMs: 12000,
+      timeoutMs: process.env.VERCEL ? 9000 : 12000,
       maxTokens: 200,
       fetchImpl,
     });
@@ -668,7 +673,7 @@ export async function invokeNvidiaAsStructuredModel({
   schema = null,
   preferDebateModel = false,
   deadlineAt = null,
-  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 16000 : 28000),
+  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 11500 : 28000),
   maxTokens = 3600,
   fetchImpl = globalThis.fetch,
 }) {
@@ -712,7 +717,7 @@ Respond with STRICT VALID JSON ONLY (no markdown prose outside JSON, no commenta
 export function buildNvidiaBridgeInvokeFn({
   preferDebateModel = false,
   deadlineAt = null,
-  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 16000 : 28000),
+  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 11500 : 28000),
   fetchImpl = globalThis.fetch,
 } = {}) {
   return async ({ contents, systemInstruction, schema }) => {

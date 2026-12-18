@@ -2,7 +2,7 @@ const modelCooldowns = new Map();
 const COOLDOWN_TTL_MS = 5 * 60 * 1000;
 const LIVE_BACKUP_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
 
-export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 18000 : 35000) {
+export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 13000 : 35000) {
   const raw = Number.parseInt(process.env.MODEL_TIMEOUT_MS || '', 10);
   if (Number.isFinite(raw) && raw >= 100 && raw <= 120000) {
     return raw;
@@ -36,7 +36,9 @@ function extractRetryDelayMs(err) {
   if (secMatch) {
     const ms = Math.ceil(Number(secMatch[1]) * 1000) + 250;
     if (Number.isFinite(ms) && ms > 0) {
-      return Math.min(6500, Math.max(700, ms));
+      const capMs = process.env.VERCEL ? 2400 : 6500;
+      const minMs = process.env.VERCEL ? 350 : 700;
+      return Math.min(capMs, Math.max(minMs, ms));
     }
   }
   return null;
@@ -222,8 +224,8 @@ export async function executeStructuredCallWithRetry({
   useQuotaCooldown = false,
   timeoutMs = getModelTimeoutMs(),
   deadlineAt = null,
-  maxTransientRetries = 2,
-  retryDelayBaseMs = 850,
+  maxTransientRetries = process.env.VERCEL ? 1 : 2,
+  retryDelayBaseMs = process.env.VERCEL ? 400 : 850,
   allowedEvidenceIds = null,
   crossProviderFallbackFn = null,
 }) {

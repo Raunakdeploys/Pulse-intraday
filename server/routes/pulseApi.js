@@ -33,7 +33,7 @@ import {
   verifyGoogleRedirectIdTokenCallback,
 } from '../services/googleAuthService.js';
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
-import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
+import { executeStructuredCallWithRetry, getModelTimeoutMs } from '../orchestration/retryPolicy.js';
 import { reconcileBarsWithQuote, resolveQuickAlias } from '../providers/marketData.js';
 import {
   formatNvidiaSafeError,
@@ -321,12 +321,17 @@ export function createPulseRouter({
   router.get('/health', (req, res) => {
     const providers = marketAdapter.getHealthStatus();
     const tradesRow = db.prepare('SELECT COUNT(*) AS count FROM journal_trades').get();
+    const geminiConfigured = isGeminiConfigured();
+    const nvidiaConfigured = isNvidiaConfigured();
     res.json({
       status: 'ok',
       service: 'pulse intraday',
       nodeVersion: process.version,
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
-      nvidiaConfigured: isNvidiaConfigured(),
+      vercelRuntime: Boolean(process.env.VERCEL),
+      geminiConfigured,
+      nvidiaConfigured,
+      dualProviderActive: geminiConfigured && nvidiaConfigured,
+      geminiModels: getModelConfig(),
       nvidiaModels: getNvidiaModelConfig(),
       tradesCount: tradesRow.count,
       providers,
@@ -2382,20 +2387,30 @@ Injection Guard Flagged: ${injectionDetected}
                 })
           : () => null;
 
+      const optionalNvidiaDeadlineAt = process.env.VERCEL
+        ? Math.min(deadlineAt - 12000, Date.now() + 13000)
+        : deadlineAt;
+
       const runNvidiaReasoningTask = async () => {
         if (!nvidiaEnabled) return null;
-        if (injectedNvidiaRunner?.runQuickReasoning) {
-          return injectedNvidiaRunner.runQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt });
+        if (optionalNvidiaDeadlineAt && optionalNvidiaDeadlineAt - Date.now() <= 2500) {
+          throw new Error('Skipped optional NVIDIA reasoning check to preserve Vercel Judge deadline.');
         }
-        return runNvidiaQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt });
+        if (injectedNvidiaRunner?.runQuickReasoning) {
+          return injectedNvidiaRunner.runQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt: optionalNvidiaDeadlineAt });
+        }
+        return runNvidiaQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt: optionalNvidiaDeadlineAt });
       };
 
       const runNvidiaDebateTask = async () => {
         if (!nvidiaEnabled) return null;
-        if (injectedNvidiaRunner?.runQuickDebate) {
-          return injectedNvidiaRunner.runQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt });
+        if (optionalNvidiaDeadlineAt && optionalNvidiaDeadlineAt - Date.now() <= 2500) {
+          throw new Error('Skipped optional NVIDIA debate challenger to preserve Vercel Judge deadline.');
         }
-        return runNvidiaQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt });
+        if (injectedNvidiaRunner?.runQuickDebate) {
+          return injectedNvidiaRunner.runQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt: optionalNvidiaDeadlineAt });
+        }
+        return runNvidiaQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt: optionalNvidiaDeadlineAt });
       };
 
       // Step 1: Parallel Cross-Model Adversarial Debate (Bull vs Bear + live NVIDIA Reasoning & 3rd Debate Challenger)
@@ -2411,6 +2426,7 @@ Argue the strongest DEFENSIBLE upside/execution opportunity case and pinpoint wh
           schema: DEBATE_ADVOCATE_SCHEMA,
           thinkingLevel: ThinkingLevel.LOW,
           useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
+          timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(11000) : undefined,
           deadlineAt,
           crossProviderFallbackFn: liveNvidiaCrossFallback(false),
         }).catch((err) => ({ __error: sanitizeErrorMessage(err), modelUsed: primaryModel, data: null })),
@@ -2425,6 +2441,7 @@ Actively try to break the trade or thesis: expose valuation/data gaps, volatilit
           schema: DEBATE_ADVOCATE_SCHEMA,
           thinkingLevel: ThinkingLevel.LOW,
           useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
+          timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(11000) : undefined,
           deadlineAt,
           crossProviderFallbackFn: liveNvidiaCrossFallback(true),
         }).catch((err) => ({ __error: sanitizeErrorMessage(err), modelUsed: challengerModel, data: null })),
@@ -2482,6 +2499,7 @@ Decide which side had stronger verified evidence, explain their exact clash in d
         schema: ANALYZER_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
+        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(14500) : undefined,
         deadlineAt,
         crossProviderFallbackFn: liveNvidiaCrossFallback(true),
       });

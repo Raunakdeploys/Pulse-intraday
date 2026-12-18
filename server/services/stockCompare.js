@@ -2,7 +2,7 @@ import { ThinkingLevel, Type } from '@google/genai';
 import { getModelConfig, isGeminiConfigured, resolveInvokeFn } from '../agents/researchDesk.js';
 import { ensureInstrument } from '../db/database.js';
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
-import { executeStructuredCallWithRetry } from '../orchestration/retryPolicy.js';
+import { executeStructuredCallWithRetry, getModelTimeoutMs } from '../orchestration/retryPolicy.js';
 import { reconcileBarsWithQuote, resolveQuickAlias } from '../providers/marketData.js';
 import { invokeNvidiaAsStructuredModel, isNvidiaConfigured } from '../providers/nvidiaNim.js';
 import { sanitizePromptField } from '../security/guard.js';
@@ -658,6 +658,7 @@ Compare the verified stocks head-to-head and argue which stock (or combination, 
         schema: COMPARE_ADVOCATE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
+        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(12000) : undefined,
         deadlineAt,
         crossProviderFallbackFn: liveNvidiaCrossFallback(false),
       }).catch((err) => ({ __error: sanitizeErrorMessage(err), modelUsed: primaryModel, data: null })),
@@ -672,6 +673,7 @@ Challenge optimistic momentum picks: highlight valuation-vs-ROE gaps, negative c
         schema: COMPARE_ADVOCATE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
+        timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(12000) : undefined,
         deadlineAt,
         crossProviderFallbackFn: liveNvidiaCrossFallback(true),
       }).catch((err) => ({ __error: sanitizeErrorMessage(err), modelUsed: challengerModel, data: null })),
@@ -708,6 +710,7 @@ Produce an objective ranking, a conservative allocationPlan obeying <=20% per st
       schema: COMPARE_JUDGE_SCHEMA,
       thinkingLevel: ThinkingLevel.LOW,
       useQuotaCooldown: isLiveClient && primaryProvider === 'google_genai',
+      timeoutMs: isLiveClient && process.env.VERCEL ? getModelTimeoutMs(15000) : undefined,
       deadlineAt,
       crossProviderFallbackFn: liveNvidiaCrossFallback(true),
     });
