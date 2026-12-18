@@ -7,12 +7,14 @@ import { MarketDataAdapter } from '../server/providers/marketData.js';
 import {
   clearNvidiaCooldowns,
   extractReasoningAndJson,
+  invokeNvidiaAsStructuredModel,
   invokeNvidiaStructured,
   isNvidiaConfigured,
   pingNvidiaNim,
   runNvidiaQuickDebate,
   runNvidiaQuickReasoning,
 } from '../server/providers/nvidiaNim.js';
+import { executeStructuredCallWithRetry, parseRobustJson } from '../server/orchestration/retryPolicy.js';
 import { createPulseRouter } from '../server/routes/pulseApi.js';
 import { validateDebateRecord } from '../server/validators/debateSchema.js';
 
@@ -391,4 +393,190 @@ test('validateDebateRecord preserves Bull/Bear fields and attaches optional NVID
   assert.equal(rec.nvidiaModel, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
   assert.equal(rec.nvidiaReasoningModel, 'nvidia/nemotron-3.5-lightning-30b-a3b');
   assert.ok(rec.missingEvidence.includes('Q4 cash flow'));
+});
+
+test('parseRobustJson handles reasoning tags, prose wrapping, and trailing commas, and executeStructuredCallWithRetry fails over to NVIDIA', async () => {
+  const messy = `<reasoning>Checking valuation first.</reasoning>
+Here is your JSON payload:
+\`\`\`json
+{
+  "stance": "mixed",
+  "confidence": 0.65,
+  "tags": ["nse", "nifty50",],
+}
+\`\`\`
+Note: check closing prices on NSE.`;
+  const parsed = parseRobustJson(messy);
+  assert.equal(parsed.stance, 'mixed');
+  assert.deepEqual(parsed.tags, ['nse', 'nifty50']);
+
+  // Empty response triggers fallback rotation, then cross-provider failover when all primary/fallback models fail
+  const prevNvKey = process.env.NVIDIA_API_KEY;
+  process.env.NVIDIA_API_KEY = 'nvapi-test-failover';
+  clearNvidiaCooldowns();
+
+  try {
+    const calls = [];
+    const crossRes = await executeStructuredCallWithRetry({
+      invokeModelFn: async ({ modelName }) => {
+        calls.push(modelName);
+        if (calls.length === 1) return { text: '   ' };
+        throw new Error('503 SERVICE_UNAVAILABLE');
+      },
+      primaryModel: 'gemini-4-hydrogen',
+      fallbackModel: 'gemini-3.5-flash-lite',
+      contents: 'Analyze TCS',
+      systemInstruction: 'Return stance JSON',
+      maxTransientRetries: 0,
+      crossProviderFallbackFn: async ({ contents, systemInstruction }) =>
+        invokeNvidiaAsStructuredModel({
+          contents,
+          systemInstruction,
+          fetchImpl: async () => ({
+            ok: true,
+            json: async () => ({
+              model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+              choices: [{ message: { content: '{"stance":"neutral","summary":"NVIDIA bridge saved run"}' } }],
+            }),
+          }),
+        }),
+    });
+
+    assert.equal(calls.length, 2);
+    assert.equal(crossRes.provider, 'nvidia_nim');
+    assert.equal(crossRes.modelUsed, 'nvidia/nemotron-3.5-lightning-30b-a3b');
+    assert.equal(crossRes.data.stance, 'neutral');
+  } finally {
+    clearNvidiaCooldowns();
+    if (prevNvKey === undefined) delete process.env.NVIDIA_API_KEY;
+    else process.env.NVIDIA_API_KEY = prevNvKey;
+  }
+});
+
+test('POST /api/analyze survives single advocate failure without 502 and preserves daily quota when all models fail', async () => {
+  await ensureSqliteBackendReady();
+  const db = initDatabase(':memory:');
+  const adapter = createSampleMarketAdapter();
+  ensurePulseSchema(db);
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `INSERT OR IGNORE INTO instruments (id, symbol, exchange, company_name, sector, created_at)
+     VALUES ('inst_tcs', 'TCS', 'NSE', 'Tata Consultancy Services', 'IT Services', ?)`
+  ).run(nowIso);
+  db.prepare(
+    `INSERT INTO evidence_items (
+      id, instrument_id, symbol, evidence_type, title, publisher, url, canonical_url,
+      published_at, retrieved_at, excerpt, full_text_or_reference, content_hash, trust_status, is_synthetic
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+  ).run(
+    'ev_test_tcs_1',
+    'inst_tcs',
+    'TCS',
+    'exchange_filing',
+    'TCS Q4 Large Deal Pipeline Filing',
+    'NSE Filing',
+    'https://www.nseindia.com',
+    'https://www.nseindia.com',
+    nowIso,
+    nowIso,
+    'Steady deal pipeline reported.',
+    'Steady deal pipeline reported.',
+    'hash_tcs_1',
+    'verified_exchange'
+  );
+
+  let mode = 'bear_fails';
+  const invoke = async ({ systemInstruction }) => {
+    if (mode === 'all_fail') {
+      throw new Error('503 All models overloaded');
+    }
+    if (systemInstruction.includes('Bear / Risk & Valuation Challenger')) {
+      throw new Error('429 Bear model throttled');
+    }
+    if (systemInstruction.includes('Bull / Setup Catalyst Advocate')) {
+      return {
+        text: JSON.stringify({
+          stance: 'bullish',
+          thesis: 'TCS deal flow supports steady relative trend.',
+          keyPoints: ['Large deal visibility'],
+          strongestCounterpoint: 'Margin headwinds in US retail vertical',
+          confidence: 0.65,
+        }),
+      };
+    }
+    return {
+      text: JSON.stringify({
+        bias: 'Bullish',
+        conviction: 'Moderate',
+        recommendedAction: 'Wait for Closing Confirmation',
+        estimatedOutperformanceProb: 0.6,
+        sizingGuidance: 'Size conservatively with strict stop.',
+        headline: 'TCS Resilient Debate Verdict',
+        summary: 'Judge synthesized Bull thesis cleanly despite Bear advocate outage.',
+        plainLanguageHindi: 'TCS में संतुलित रुझान है।',
+        bullCase: 'Deal wins support revenue visibility.',
+        bearCase: 'Bear advocate unavailable during run.',
+        debateSummary: 'Bull advocate presented verified evidence while Bear seat failed cleanly.',
+        keyLevels: ['Support ₹2,500'],
+        riskChecks: ['Wait for close'],
+        invalidation: 'Daily close below ₹2,500.',
+        whenToBuy: ['Close above ₹2,610'],
+        whenToHoldOrExit: ['Exit below ₹2,500'],
+        pros: ['Verified filing'],
+        cons: ['One advocate failed'],
+        unresolvedDisagreements: ['Bear perspective unavailable'],
+        citations: ['NSE_BHAVCOPY_MCP'],
+      }),
+    };
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createPulseRouter({ marketAdapter: adapter, db, invokeModelFn: invoke }));
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    // Use non-guest FREE account to verify exact quota accounting
+    db.prepare(
+      `INSERT INTO registered_accounts (email, display_name, email_verified, auth_provider, plan_tier, last_login_at, created_at, updated_at)
+       VALUES ('trader@test.local', 'Test Trader', 1, 'email_otp', 'FREE', ?, ?, ?)`
+    ).run(nowIso, nowIso, nowIso);
+    const { token } = createSession(db, {
+      email: 'trader@test.local',
+      displayName: 'Test Trader',
+      authMode: 'email_otp',
+      emailVerified: true,
+    });
+    const base = `http://127.0.0.1:${server.address().port}/api`;
+
+    // 1. All-fail must return 502 and MUST NOT charge daily quota
+    mode = 'all_fail';
+    const failRes = await fetch(`${base}/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ mode: 'equity_deep_dive', symbol: 'TCS' }),
+    });
+    assert.equal(failRes.status, 502);
+    const acctAfterFail = db.prepare('SELECT daily_ai_used FROM registered_accounts WHERE email = ?').get('trader@test.local');
+    assert.equal(acctAfterFail.daily_ai_used, 0);
+
+    // 2. Single-advocate failure must STILL succeed (200) and then charge exactly 1 quota
+    mode = 'bear_fails';
+    const okRes = await fetch(`${base}/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ mode: 'equity_deep_dive', symbol: 'TCS' }),
+    });
+    assert.equal(okRes.status, 200);
+    const okJson = await okRes.json();
+    assert.equal(okJson.debateModels.bullModel, 'gemini-4-hydrogen');
+    assert.equal(okJson.debateModels.bearModel, null);
+    assert.equal(okJson.debateTranscript.bear.unavailable, true);
+    const acctAfterSuccess = db.prepare('SELECT daily_ai_used FROM registered_accounts WHERE email = ?').get('trader@test.local');
+    assert.equal(acctAfterSuccess.daily_ai_used, 1);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

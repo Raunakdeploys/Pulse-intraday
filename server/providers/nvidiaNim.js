@@ -1,5 +1,5 @@
 import { sanitizeErrorMessage } from '../orchestration/checkpointStore.js';
-import { getModelTimeoutMs } from '../orchestration/retryPolicy.js';
+import { getModelTimeoutMs, parseRobustJson } from '../orchestration/retryPolicy.js';
 import { sanitizeFalseReasoningText } from '../services/qualityGate.js';
 
 const NVIDIA_ENDPOINT = 'https://integrate.api.nvidia.com/v1/chat/completions';
@@ -17,12 +17,15 @@ const NVIDIA_BACKUP_MODELS = [
   'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-  'mistralai/mistral-large-4-1t-a52b',
+  'nvidia/nemotron-3.5-bolt-e4b',
   'z-ai/glm-5.3-flash',
+  'minimaxai/minimax-m3.1-flash',
+  'qwen/qwen4-35b-a3b',
   'google/gemma-3-12b-it',
 ];
 
-const NON_CHAT_MODEL_RE = /embed|nvclip|nemoguard|safety|guard|retriever|translate|pii|video-detector|starcoder|cosmos/i;
+const NON_CHAT_MODEL_RE =
+  /embed|nvclip|nemoguard|safety|guard|retriever|translate|pii|video-detector|starcoder|cosmos|decision|decider|rerank|reward|whisper|tts|speech|ocr|parse/i;
 
 export function isNvidiaConfigured() {
   const key = (process.env.NVIDIA_API_KEY || '').trim();
@@ -61,15 +64,16 @@ export function clearNvidiaCooldowns() {
   cachedLiveModelsAt = 0;
 }
 
-async function discoverLiveChatModels(fetchImpl = globalThis.fetch) {
-  // Only query /v1/models when using real global fetch (skip inside mock fetch unit tests)
+async function discoverLiveChatModels(fetchImpl = globalThis.fetch, deadlineAt = null) {
+  // Only query /v1/models when using real global fetch (skip inside mock fetch unit tests or tight deadlines)
   if (fetchImpl !== globalThis.fetch) return null;
+  if (deadlineAt && deadlineAt - Date.now() < 8000) return cachedLiveModels || null;
   if (cachedLiveModels && Date.now() - cachedLiveModelsAt < CATALOG_TTL_MS) {
     return cachedLiveModels;
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
+  const timer = setTimeout(() => controller.abort(), 1500);
   try {
     const res = await fetchImpl(NVIDIA_MODELS_ENDPOINT, {
       method: 'GET',
@@ -95,7 +99,12 @@ async function discoverLiveChatModels(fetchImpl = globalThis.fetch) {
 }
 
 export function extractReasoningAndJson(rawMessage) {
-  const rawReasoning = typeof rawMessage?.reasoning_content === 'string' ? rawMessage.reasoning_content.trim() : '';
+  const rawReasoning =
+    typeof rawMessage?.reasoning_content === 'string'
+      ? rawMessage.reasoning_content.trim()
+      : typeof rawMessage?.reasoning === 'string'
+        ? rawMessage.reasoning.trim()
+        : '';
   const contentVal = Array.isArray(rawMessage?.content)
     ? rawMessage.content.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('\n')
     : rawMessage?.content;
@@ -103,43 +112,37 @@ export function extractReasoningAndJson(rawMessage) {
 
   const thinkMatches = [];
   let cleanedContent = rawContent
-    .replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {
+    .replace(/<(?:think|reasoning)>([\s\S]*?)<\/(?:think|reasoning)>/gi, (_, inner) => {
       if (inner && inner.trim()) thinkMatches.push(inner.trim());
       return '';
     })
     .trim();
 
-  // If a model opened <think> without closing </think>, separate reasoning from trailing JSON if present
-  if (/^<think>/i.test(cleanedContent) && !/<\/think>/i.test(cleanedContent)) {
-    const firstBrace = cleanedContent.indexOf('{');
+  // If a model opened <think> or <reasoning> without closing tag, separate reasoning from trailing JSON if present
+  if (/^<(?:think|reasoning)>/i.test(cleanedContent) && !/<\/(?:think|reasoning)>/i.test(cleanedContent)) {
+    const firstObj = cleanedContent.indexOf('{');
+    const firstArr = cleanedContent.indexOf('[');
+    const firstBrace =
+      firstObj !== -1 && firstArr !== -1
+        ? Math.min(firstObj, firstArr)
+        : firstObj !== -1
+          ? firstObj
+          : firstArr;
     if (firstBrace > 0) {
-      thinkMatches.push(cleanedContent.slice(7, firstBrace).trim());
+      const openTagLen = /^<reasoning>/i.test(cleanedContent) ? 11 : 7;
+      thinkMatches.push(cleanedContent.slice(openTagLen, firstBrace).trim());
       cleanedContent = cleanedContent.slice(firstBrace).trim();
     }
   }
 
   const reasoningTrace = [rawReasoning, ...thinkMatches].filter(Boolean).join('\n\n').slice(0, 6000);
 
-  const unfenced = cleanedContent
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-
-  if (!unfenced) {
+  if (!cleanedContent.trim()) {
     throw new Error('NVIDIA NIM returned empty message content before JSON output.');
   }
 
-  try {
-    return { reasoningTrace, data: JSON.parse(unfenced) };
-  } catch {
-    const firstBrace = unfenced.indexOf('{');
-    const lastBrace = unfenced.lastIndexOf('}');
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      const slice = unfenced.slice(firstBrace, lastBrace + 1);
-      return { reasoningTrace, data: JSON.parse(slice) };
-    }
-    throw new Error('NVIDIA NIM response did not contain valid JSON.');
-  }
+  const data = parseRobustJson(cleanedContent);
+  return { reasoningTrace, data };
 }
 
 function isNonRetryableNvidiaStatus(status, bodyText) {
@@ -168,7 +171,7 @@ export async function invokeNvidiaStructured({
   }
 
   const baseCandidates = Array.from(new Set([primaryModel, ...fallbackModels, ...NVIDIA_BACKUP_MODELS].filter(Boolean)));
-  const liveCatalog = await discoverLiveChatModels(fetchImpl);
+  const liveCatalog = await discoverLiveChatModels(fetchImpl, deadlineAt);
   let orderedCandidates = baseCandidates;
   if (liveCatalog && liveCatalog.size > 0) {
     const inCatalog = baseCandidates.filter((m) => liveCatalog.has(m));
@@ -182,14 +185,14 @@ export async function invokeNvidiaStructured({
       new Set([
         ...(primaryModel && customEnvModels.has(primaryModel) ? [primaryModel] : []),
         ...inCatalog,
-        ...discoveredExtras.slice(0, 3),
+        ...discoveredExtras.slice(0, 2),
         ...unconfirmed,
       ])
     );
   }
 
   const active = orderedCandidates.filter((m) => !isOnCooldown(m));
-  const candidates = active.length > 0 ? active : orderedCandidates;
+  const candidates = (active.length > 0 ? active : orderedCandidates).slice(0, 5);
 
   let lastErr = null;
 
@@ -200,7 +203,7 @@ export async function invokeNvidiaStructured({
     }
     const callTimeout = Math.max(1500, Math.min(timeoutMs, deadlineAt ? remaining - 500 : remaining));
 
-    const sendChat = async (foldSystemIntoUser = false) => {
+    const sendChat = async ({ foldSystemIntoUser = false, omitSamplingParams = false } = {}) => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(new Error(`NVIDIA NIM timeout after ${callTimeout}ms`)), callTimeout);
       const messages = foldSystemIntoUser
@@ -209,6 +212,16 @@ export async function invokeNvidiaStructured({
             { role: 'system', content: systemInstruction },
             { role: 'user', content: userPrompt },
           ];
+      const payload = {
+        model: modelName,
+        messages,
+        max_tokens: maxTokens,
+        stream: false,
+      };
+      if (!omitSamplingParams) {
+        payload.temperature = temperature;
+        payload.top_p = 0.85;
+      }
       try {
         return await fetchImpl(NVIDIA_ENDPOINT, {
           method: 'POST',
@@ -217,14 +230,7 @@ export async function invokeNvidiaStructured({
             Accept: 'application/json',
             Authorization: `Bearer ${apiKey}`,
           },
-          body: JSON.stringify({
-            model: modelName,
-            messages,
-            temperature,
-            top_p: 0.85,
-            max_tokens: maxTokens,
-            stream: false,
-          }),
+          body: JSON.stringify(payload),
           signal: controller.signal,
         });
       } finally {
@@ -233,11 +239,13 @@ export async function invokeNvidiaStructured({
     };
 
     try {
-      let response = await sendChat(false);
+      let response = await sendChat();
       if (response.status === 400 || response.status === 422) {
         const firstErrBody = await response.text().catch(() => '');
         if (/system|role|developer/i.test(firstErrBody)) {
-          response = await sendChat(true);
+          response = await sendChat({ foldSystemIntoUser: true });
+        } else if (/temperature|top_p|reasoning_effort|unsupported/i.test(firstErrBody)) {
+          response = await sendChat({ omitSamplingParams: true });
         } else {
           if (isNonRetryableNvidiaStatus(response.status, firstErrBody)) {
             markCooldown(modelName);
@@ -266,7 +274,16 @@ export async function invokeNvidiaStructured({
         throw new Error(`NVIDIA NIM (${modelName}) returned no choices.`);
       }
 
-      const { reasoningTrace, data } = extractReasoningAndJson(message);
+      let extracted;
+      try {
+        extracted = extractReasoningAndJson(message);
+      } catch (parseErr) {
+        if (choice?.finish_reason === 'length') {
+          throw new Error(`NVIDIA NIM (${modelName}) output truncated at max_tokens before JSON completed.`);
+        }
+        throw parseErr;
+      }
+      const { reasoningTrace, data } = extracted;
       return {
         modelUsed: json?.model || modelName,
         provider: 'nvidia_nim',
@@ -620,4 +637,100 @@ export async function pingNvidiaNim({ fetchImpl = globalThis.fetch } = {}) {
 
 export function formatNvidiaSafeError(err) {
   return sanitizeErrorMessage(err);
+}
+
+function summarizeSchemaContract(schema, depth = 0) {
+  if (!schema || typeof schema !== 'object' || depth > 3) return null;
+  if (schema.properties && typeof schema.properties === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(schema.properties)) {
+      const desc = v?.description ? ` (${v.description})` : '';
+      if (v?.properties) {
+        out[k] = summarizeSchemaContract(v, depth + 1);
+      } else if (v?.items) {
+        out[k] = [summarizeSchemaContract(v.items, depth + 1) || `${String(v.items.type || 'string').toLowerCase()}`];
+      } else {
+        out[k] = `${String(v?.type || 'string').toLowerCase()}${desc}`;
+      }
+    }
+    return out;
+  }
+  return schema.type ? String(schema.type).toLowerCase() : 'string';
+}
+
+/**
+ * Cross-provider structured-JSON bridge allowing any Gemini stage (Analysts, Bull/Bear,
+ * Rebuttals, Moderator, Judge, Compare, Co-Pilot) to fail over cleanly onto NVIDIA NIM.
+ */
+export async function invokeNvidiaAsStructuredModel({
+  contents,
+  systemInstruction,
+  schema = null,
+  preferDebateModel = false,
+  deadlineAt = null,
+  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 16000 : 28000),
+  maxTokens = 3600,
+  fetchImpl = globalThis.fetch,
+}) {
+  const cfg = getNvidiaModelConfig();
+  const primaryModel = preferDebateModel ? cfg.debateModel : cfg.reasoningModel;
+  const fallbackModels = preferDebateModel
+    ? [cfg.reasoningModel, ...cfg.backupModels]
+    : [cfg.debateModel, ...cfg.backupModels];
+
+  const schemaContract = schema ? summarizeSchemaContract(schema) : null;
+  const fullSystemInstruction = `${String(systemInstruction || '')}
+
+CRITICAL OUTPUT FORMAT:
+Respond with STRICT VALID JSON ONLY (no markdown prose outside JSON, no commentary).${
+    schemaContract
+      ? `\nFollow this exact JSON object shape:\n${JSON.stringify(schemaContract)}`
+      : ''
+  }`;
+
+  const res = await invokeNvidiaStructured({
+    primaryModel,
+    fallbackModels,
+    systemInstruction: fullSystemInstruction,
+    userPrompt: typeof contents === 'string' ? contents : JSON.stringify(contents),
+    deadlineAt,
+    timeoutMs,
+    maxTokens,
+    fetchImpl,
+  });
+
+  return {
+    data: res.data,
+    modelUsed: res.modelUsed,
+    provider: 'nvidia_nim',
+    reasoningTrace: res.reasoningTrace,
+    usage: res.usage,
+    text: JSON.stringify(res.data),
+  };
+}
+
+export function buildNvidiaBridgeInvokeFn({
+  preferDebateModel = false,
+  deadlineAt = null,
+  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 16000 : 28000),
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  return async ({ contents, systemInstruction, schema }) => {
+    const res = await invokeNvidiaAsStructuredModel({
+      contents,
+      systemInstruction,
+      schema,
+      preferDebateModel,
+      deadlineAt,
+      timeoutMs,
+      fetchImpl,
+    });
+    return {
+      text: res.text,
+      data: res.data,
+      modelUsed: res.modelUsed,
+      provider: res.provider,
+      usageMetadata: res.usage || null,
+    };
+  };
 }
