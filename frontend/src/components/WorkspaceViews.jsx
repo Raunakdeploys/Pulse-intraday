@@ -135,10 +135,19 @@ const STARTER_SAMPLE_TRADES = [
   },
 ];
 
+async function safeDownloadFetch(url, headers) {
+  try {
+    return await fetch(url, { headers });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new Error('Unable to reach the Pulse Intraday server right now. Check your connection and retry.');
+  }
+}
+
 async function triggerJournalDownload(format) {
   const token = getStoredToken();
-  const res = await fetch(`/api/trades/export?format=${format}`, {
-    headers: { Authorization: `Bearer ${token}` },
+  const res = await safeDownloadFetch(`/api/trades/export?format=${format}`, {
+    Authorization: `Bearer ${token}`,
   });
   if (!res.ok) throw new Error('Export failed.');
   const blob = await res.blob();
@@ -152,8 +161,8 @@ async function triggerJournalDownload(format) {
 
 async function triggerTaxReportDownload() {
   const token = getStoredToken();
-  const res = await fetch('/api/trades/tax-report', {
-    headers: { Authorization: `Bearer ${token}` },
+  const res = await safeDownloadFetch('/api/trades/tax-report', {
+    Authorization: `Bearer ${token}`,
   });
   if (!res.ok) throw new Error('CA Tax report export failed.');
   const blob = await res.blob();

@@ -43,18 +43,47 @@ export function isEphemeralMemorySession() {
 
 async function request(url, options = {}) {
   const token = getStoredToken();
+  const method = String(options.method || 'GET').toUpperCase();
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {}),
   };
 
-  const res = await fetch(url, { ...options, headers });
+  let res;
+  const maxAttempts = method === 'GET' ? 2 : 1;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      res = await fetch(url, { ...options, headers });
+      break;
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+      const netErr = new Error(
+        'Unable to reach the Pulse Intraday server right now. Check your connection or retry in a few seconds.'
+      );
+      netErr.code = 'NETWORK_ERROR';
+      netErr.cause = err;
+      throw netErr;
+    }
+  }
+
   const text = await res.text();
   let data = {};
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
+    if (res.status >= 502 && res.status <= 504) {
+      const proxyErr = new Error(
+        'Pulse Intraday server is momentarily restarting or busy. Please retry in a few seconds.'
+      );
+      proxyErr.status = res.status;
+      proxyErr.code = 'SERVER_UNAVAILABLE';
+      throw proxyErr;
+    }
     throw new Error(`Unexpected response (${res.status})`);
   }
   if (!res.ok) {

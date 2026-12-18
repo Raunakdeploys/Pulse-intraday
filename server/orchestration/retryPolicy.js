@@ -290,10 +290,10 @@ export async function executeStructuredCallWithRetry({
   if (lastAttemptErr && recoverableCandidates.length > 0 && (!deadlineAt || deadlineAt - Date.now() > 3500)) {
     const survivor = recoverableCandidates[0];
     const isTestFast = retryDelayBaseMs < 200;
-    const extraRetries = isTestFast ? Math.max(1, maxTransientRetries) : 3;
+    const extraRetries = isTestFast ? Math.max(1, maxTransientRetries) : 4;
     for (let extra = 0; extra < extraRetries; extra++) {
       if (deadlineAt && deadlineAt - Date.now() <= 2000) break;
-      const waitMs = isTestFast ? retryDelayBaseMs : Math.min(3200, retryDelayBaseMs * Math.pow(1.6, extra + 1));
+      const waitMs = isTestFast ? retryDelayBaseMs : Math.min(2500, retryDelayBaseMs * Math.pow(1.45, extra + 1));
       await new Promise((r) => setTimeout(r, waitMs));
       try {
         usedModel = survivor;

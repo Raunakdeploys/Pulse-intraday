@@ -399,7 +399,8 @@ export async function runTipRealityCheck({
 
   // Require real Gemini API key — never fabricate fake AI text
   const invokeFn = ensureGeminiConfigured(invokeModelFn);
-  const { primaryModel, fallbackModel } = getModelConfig();
+  const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
+  const isLiveGemini = !invokeModelFn;
   const deadlineAt = process.env.VERCEL ? Date.now() + 42000 : null;
 
   const verifiedEvidence = ctx.evidenceItems.filter(
@@ -455,13 +456,13 @@ RULES:
 
   const aiRes = await executeStructuredCallWithRetry({
     invokeModelFn: invokeFn,
-    primaryModel,
-    fallbackModel,
+    primaryModel: isLiveGemini ? challengerModel || fallbackModel || primaryModel : primaryModel,
+    fallbackModel: isLiveGemini ? primaryModel : fallbackModel,
     contents: promptContents,
     systemInstruction,
     schema: TIP_CHECK_SCHEMA,
     thinkingLevel: ThinkingLevel.LOW,
-    useQuotaCooldown: !invokeModelFn,
+    useQuotaCooldown: isLiveGemini,
     deadlineAt,
   });
 
@@ -613,8 +614,8 @@ RULES:
 
   const aiRes = await executeStructuredCallWithRetry({
     invokeModelFn: invokeFn,
-    primaryModel: challengerModel || primaryModel,
-    fallbackModel,
+    primaryModel: !invokeModelFn ? challengerModel || fallbackModel || primaryModel : challengerModel || primaryModel,
+    fallbackModel: !invokeModelFn ? primaryModel : fallbackModel,
     contents: promptContents,
     systemInstruction,
     schema: DEVIL_ADVOCATE_SCHEMA,
@@ -1031,7 +1032,8 @@ export async function generateMorningChaiBrief({
   invokeModelFn = null,
 }) {
   const invokeFn = ensureGeminiConfigured(invokeModelFn);
-  const { primaryModel, fallbackModel } = getModelConfig();
+  const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
+  const isLiveGemini = !invokeModelFn;
   const deadlineAt = process.env.VERCEL ? Date.now() + 40000 : null;
 
   // Gather unique watchlist symbols from user's open/recent trades & alerts (fallback to top 4 bellwethers)
@@ -1085,13 +1087,13 @@ RULES:
 
   const aiRes = await executeStructuredCallWithRetry({
     invokeModelFn: invokeFn,
-    primaryModel,
-    fallbackModel,
+    primaryModel: isLiveGemini ? challengerModel || fallbackModel || primaryModel : primaryModel,
+    fallbackModel: isLiveGemini ? primaryModel : fallbackModel,
     contents: promptContents,
     systemInstruction,
     schema: MORNING_BRIEF_SCHEMA,
     thinkingLevel: ThinkingLevel.LOW,
-    useQuotaCooldown: !invokeModelFn,
+    useQuotaCooldown: isLiveGemini,
     deadlineAt,
   });
 
@@ -1200,10 +1202,13 @@ export function syncCopilotState({ db, userEmail, tipChecks = [], challenges = [
 
 export function formatCopilotError(err) {
   const safeMsg = sanitizeErrorMessage(err);
-  const status = err?.status || (/GEMINI_KEY_MISSING|not configured/i.test(safeMsg) ? 503 : 502);
+  const isKeyMissing = /GEMINI_KEY_MISSING|not configured/i.test(safeMsg);
+  const isUnavailable = /503|UNAVAILABLE|high demand|overloaded|timeout|budget exhausted/i.test(safeMsg);
+  const status = err?.status || (isKeyMissing || isUnavailable ? 503 : 502);
+  const code = err?.code || (isKeyMissing ? 'GEMINI_KEY_MISSING' : isUnavailable ? 'AI_MODEL_UNAVAILABLE' : 'COPILOT_ERROR');
   return {
     status,
-    code: err?.code || (status === 503 ? 'GEMINI_KEY_MISSING' : 'COPILOT_ERROR'),
-    message: safeMsg,
+    code,
+    message: isUnavailable && !isKeyMissing ? `AI model temporarily overloaded — please retry shortly. (${safeMsg})` : safeMsg,
   };
 }

@@ -636,41 +636,52 @@ Injection Guard Flagged: ${goalSanitized.injectionDetected}
 5. Consider pairwise correlations: if two stocks are in the same sector or have correlation >= 0.70, explicitly warn against double-counting them as independent bets.`;
 
   try {
-    // Round 1: Parallel Cross-Model Head-to-Head Debate
+    // Round 1: Cross-Model Head-to-Head Debate (mildly staggered on live calls to prevent simultaneous 503 bursts)
+    const isLiveGemini = !invokeModelFn;
+    const strategistPrimary = isLiveGemini ? fallbackModel || primaryModel : primaryModel;
+    const strategistFallback = isLiveGemini ? primaryModel : fallbackModel;
+    const contrarianPrimary = challengerModel || fallbackModel;
+    const contrarianFallback = primaryModel;
+    const judgePrimary = isLiveGemini ? challengerModel || fallbackModel || primaryModel : primaryModel;
+    const judgeFallback = isLiveGemini ? primaryModel : challengerModel;
+
     const [strategistRes, contrarianRes] = await Promise.all([
       executeStructuredCallWithRetry({
         invokeModelFn: invokeFn,
-        primaryModel,
-        fallbackModel,
+        primaryModel: strategistPrimary,
+        fallbackModel: strategistFallback,
         contents: sharedContext,
-        systemInstruction: `You are Model A: Growth, Valuation & Relative-Strength Strategist (${primaryModel}).
+        systemInstruction: `You are Model A: Growth, Valuation & Relative-Strength Strategist (${strategistPrimary}).
 ${securityRules}
 Compare the verified stocks head-to-head and argue which stock (or combination, or CASH_HOLD) gives the strongest risk-adjusted edge over ${cleanHorizonDays} sessions.`,
         schema: COMPARE_ADVOCATE_SCHEMA,
         thinkingLevel: ThinkingLevel.LOW,
-        useQuotaCooldown: !invokeModelFn,
+        useQuotaCooldown: isLiveGemini,
         deadlineAt,
       }),
-      executeStructuredCallWithRetry({
-        invokeModelFn: invokeFn,
-        primaryModel: challengerModel,
-        fallbackModel: primaryModel,
-        contents: sharedContext,
-        systemInstruction: `You are Model B: Contrarian Risk, Cash-Flow & Correlation Auditor (${challengerModel}).
+      (async () => {
+        if (isLiveGemini) await new Promise((r) => setTimeout(r, 250));
+        return executeStructuredCallWithRetry({
+          invokeModelFn: invokeFn,
+          primaryModel: contrarianPrimary,
+          fallbackModel: contrarianFallback,
+          contents: sharedContext,
+          systemInstruction: `You are Model B: Contrarian Risk, Cash-Flow & Correlation Auditor (${contrarianPrimary}).
 ${securityRules}
 Challenge optimistic momentum picks: highlight valuation-vs-ROE gaps, negative cash-flow conversion, drawdown/ATR-14 volatility asymmetry, stretched RSI, sector correlation traps, and reasons to stay cautious or prefer cash.`,
-        schema: COMPARE_ADVOCATE_SCHEMA,
-        thinkingLevel: ThinkingLevel.LOW,
-        useQuotaCooldown: !invokeModelFn,
-        deadlineAt,
-      }),
+          schema: COMPARE_ADVOCATE_SCHEMA,
+          thinkingLevel: ThinkingLevel.LOW,
+          useQuotaCooldown: isLiveGemini,
+          deadlineAt,
+        });
+      })(),
     ]);
 
     // Round 2: Research Judge Synthesis
     const judgeRes = await executeStructuredCallWithRetry({
       invokeModelFn: invokeFn,
-      primaryModel,
-      fallbackModel: challengerModel,
+      primaryModel: judgePrimary,
+      fallbackModel: judgeFallback,
       contents: `${sharedContext}
 
 <MODEL_A_STRATEGIST model="${strategistRes.modelUsed}">
@@ -685,7 +696,7 @@ ${securityRules}
 Produce an objective ranking, a conservative allocationPlan obeying <=20% per stock, <=35% per sector, <=80% invested, explicit ATR-14/volatility stopLossPrice levels strictly below current lastPrice, clear invalidationConditions, and plainLanguageSummary for a real investor.`,
       schema: COMPARE_JUDGE_SCHEMA,
       thinkingLevel: ThinkingLevel.LOW,
-      useQuotaCooldown: !invokeModelFn,
+      useQuotaCooldown: isLiveGemini,
       deadlineAt,
     });
 
@@ -754,9 +765,11 @@ Produce an objective ranking, a conservative allocationPlan obeying <=20% per st
     };
   } catch (err) {
     const safeMsg = sanitizeErrorMessage(err);
+    const isKeyMissing = /GEMINI_KEY_MISSING|not configured/i.test(safeMsg);
+    const isUnavailable = /503|UNAVAILABLE|high demand|overloaded|timeout|budget exhausted/i.test(safeMsg);
     const wrapped = new Error(`Multi-model stock comparison failed cleanly without fabricating results: ${safeMsg}`);
-    wrapped.status = /GEMINI_KEY_MISSING|not configured/i.test(safeMsg) ? 503 : 502;
-    wrapped.code = wrapped.status === 503 ? 'GEMINI_KEY_MISSING' : 'COMPARE_DEBATE_FAILED';
+    wrapped.status = isKeyMissing || isUnavailable ? 503 : 502;
+    wrapped.code = isKeyMissing ? 'GEMINI_KEY_MISSING' : isUnavailable ? 'COMPARE_MODEL_UNAVAILABLE' : 'COMPARE_DEBATE_FAILED';
     throw wrapped;
   }
 }

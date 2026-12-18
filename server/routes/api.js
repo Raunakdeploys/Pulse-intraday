@@ -254,19 +254,23 @@ export function createApiRouter({ db, marketAdapter }) {
   }
 
   router.get('/health', async (req, res) => {
-    const providers = marketAdapter.getHealthStatus();
-    const dbCheck = db.prepare('SELECT COUNT(*) AS count FROM instruments').get();
-    res.json({
-      status: 'ok',
-      service: 'SIGNAL//DESK',
-      paperTradingOnly: true,
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
-      nvidiaConfigured: isNvidiaConfigured(),
-      nvidiaModels: getNvidiaModelConfig(),
-      instrumentsCount: dbCheck.count,
-      providers,
-      timestamp: new Date().toISOString(),
-    });
+    try {
+      const providers = marketAdapter.getHealthStatus();
+      const dbCheck = db.prepare('SELECT COUNT(*) AS count FROM instruments').get();
+      res.json({
+        status: 'ok',
+        service: 'SIGNAL//DESK',
+        paperTradingOnly: true,
+        geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'),
+        nvidiaConfigured: isNvidiaConfigured(),
+        nvidiaModels: getNvidiaModelConfig(),
+        instrumentsCount: dbCheck.count,
+        providers,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err?.message || 'Health check failed.' });
+    }
   });
 
   router.get('/instruments/search', async (req, res) => {
@@ -414,25 +418,29 @@ export function createApiRouter({ db, marketAdapter }) {
   });
 
   router.get('/instruments/:symbol/memory', async (req, res) => {
-    const rawParam = String(req.params.symbol || '').trim().toUpperCase();
-    if (!/^[A-Z0-9&.\s-]{1,30}$/.test(rawParam)) {
-      return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+    try {
+      const rawParam = String(req.params.symbol || '').trim().toUpperCase();
+      if (!/^[A-Z0-9&.\s-]{1,30}$/.test(rawParam)) {
+        return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+      }
+      const resolution = await resolveSymbolSafe(marketAdapter, db, rawParam);
+      const symbol = resolution.resolvedSymbol || rawParam;
+      if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
+        return res.status(400).json({ error: 'Invalid NSE symbol format.' });
+      }
+      const rawLimit = req.query.limit !== undefined ? Number.parseInt(String(req.query.limit), 10) : 5;
+      if (Number.isNaN(rawLimit) || rawLimit < 1 || rawLimit > 10) {
+        return res.status(400).json({ error: 'Query parameter limit must be an integer between 1 and 10.' });
+      }
+      const asOf = req.query.asOf ? String(req.query.asOf) : new Date().toISOString();
+      if (Number.isNaN(Date.parse(asOf))) {
+        return res.status(400).json({ error: 'Invalid asOf timestamp.' });
+      }
+      const memory = getDecisionMemory(db, { symbol, asOf, limit: rawLimit });
+      res.json(memory);
+    } catch (err) {
+      res.status(500).json({ error: err?.message || 'Unable to load instrument decision memory.' });
     }
-    const resolution = await resolveSymbolSafe(marketAdapter, db, rawParam);
-    const symbol = resolution.resolvedSymbol || rawParam;
-    if (!/^[A-Z0-9&-]{1,20}$/.test(symbol)) {
-      return res.status(400).json({ error: 'Invalid NSE symbol format.' });
-    }
-    const rawLimit = req.query.limit !== undefined ? Number.parseInt(String(req.query.limit), 10) : 5;
-    if (Number.isNaN(rawLimit) || rawLimit < 1 || rawLimit > 10) {
-      return res.status(400).json({ error: 'Query parameter limit must be an integer between 1 and 10.' });
-    }
-    const asOf = req.query.asOf ? String(req.query.asOf) : new Date().toISOString();
-    if (Number.isNaN(Date.parse(asOf))) {
-      return res.status(400).json({ error: 'Invalid asOf timestamp.' });
-    }
-    const memory = getDecisionMemory(db, { symbol, asOf, limit: rawLimit });
-    res.json(memory);
   });
 
   router.get('/feed', (req, res) => {

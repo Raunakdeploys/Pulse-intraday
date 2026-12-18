@@ -328,12 +328,20 @@ export function createPulseRouter({
   });
 
   router.get('/health/nvidia', async (req, res) => {
-    const result = await pingNvidiaNim();
-    const statusCode = result.ok ? 200 : result.configured ? 502 : 503;
-    return res.status(statusCode).json({
-      ...result,
-      timestamp: new Date().toISOString(),
-    });
+    try {
+      const result = await pingNvidiaNim();
+      const statusCode = result.ok ? 200 : result.configured ? 502 : 503;
+      return res.status(statusCode).json({
+        ...result,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      return res.status(502).json({
+        ok: false,
+        error: sanitizeErrorMessage(err),
+        timestamp: new Date().toISOString(),
+      });
+    }
   });
 
   // 1. Hero & Intraday Live Quote + Anchored 3D Bars (resolves names/aliases; never invents fake equity prices)
@@ -1405,10 +1413,11 @@ export function createPulseRouter({
   });
 
   router.post('/trades', requireSession, async (req, res) => {
-    const validated = await validateTradePayload(req.body || {}, null);
-    if (!validated.ok) {
-      return res.status(400).json({ error: validated.error, errors: validated.errors });
-    }
+    try {
+      const validated = await validateTradePayload(req.body || {}, null);
+      if (!validated.ok) {
+        return res.status(400).json({ error: validated.error, errors: validated.errors });
+      }
 
     const v = validated.data;
     const inst = ensureInstrument(db, {
@@ -1498,18 +1507,22 @@ export function createPulseRouter({
       now
     );
 
-    const created = db.prepare('SELECT * FROM journal_trades WHERE id = ?').get(id);
-    res.status(201).json({ trade: created, resolutionNote: validated.resolutionNote });
+      const created = db.prepare('SELECT * FROM journal_trades WHERE id = ?').get(id);
+      return res.status(201).json({ trade: created, resolutionNote: validated.resolutionNote });
+    } catch (err) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to log trade entry.' });
+    }
   });
 
   router.post('/trades/import', requireSession, async (req, res) => {
-    const incoming = Array.isArray(req.body?.trades) ? req.body.trades : null;
-    if (!incoming || incoming.length === 0) {
-      return res.status(400).json({ error: 'Provide at least one trade entry to import.' });
-    }
-    if (incoming.length > 250) {
-      return res.status(400).json({ error: 'Maximum 250 trade rows can be imported in a single batch.' });
-    }
+    try {
+      const incoming = Array.isArray(req.body?.trades) ? req.body.trades : null;
+      if (!incoming || incoming.length === 0) {
+        return res.status(400).json({ error: 'Provide at least one trade entry to import.' });
+      }
+      if (incoming.length > 250) {
+        return res.status(400).json({ error: 'Maximum 250 trade rows can be imported in a single batch.' });
+      }
 
     if (req.session.isGuest) {
       const created = [];
@@ -1662,19 +1675,23 @@ export function createPulseRouter({
       .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
       .all(req.session.email);
 
-    res.status(created.length > 0 ? 201 : 200).json({
-      importedCount: created.length,
-      skippedDuplicates,
-      invalidRows,
-      created,
-      trades,
-    });
+      return res.status(created.length > 0 ? 201 : 200).json({
+        importedCount: created.length,
+        skippedDuplicates,
+        invalidRows,
+        created,
+        trades,
+      });
+    } catch (err) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to import trades.' });
+    }
   });
 
   router.post('/trades/sync', requireSession, async (req, res) => {
-    if (req.session.isGuest) {
-      return res.json({ trades: [], guestNoSave: true });
-    }
+    try {
+      if (req.session.isGuest) {
+        return res.json({ trades: [], guestNoSave: true });
+      }
     const clientTrades = Array.isArray(req.body?.trades) ? req.body.trades.slice(0, 250) : [];
     const deletedIds = Array.isArray(req.body?.deletedIds)
       ? req.body.deletedIds.filter((id) => typeof id === 'string' && id.length <= 64).slice(0, 250)
@@ -1788,18 +1805,22 @@ export function createPulseRouter({
       }
     }
 
-    const trades = db
-      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
-      .all(req.session.email);
-    res.json({ trades });
+      const trades = db
+        .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
+        .all(req.session.email);
+      return res.json({ trades });
+    } catch (err) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to sync journal trades.' });
+    }
   });
 
   router.patch('/trades/:id', requireSession, async (req, res) => {
-    if (req.session.isGuest) {
-      const validated = await validateTradePayload(req.body || {}, null);
-      if (!validated.ok) {
-        return res.status(400).json({ error: validated.error, errors: validated.errors });
-      }
+    try {
+      if (req.session.isGuest) {
+        const validated = await validateTradePayload(req.body || {}, null);
+        if (!validated.ok) {
+          return res.status(400).json({ error: validated.error, errors: validated.errors });
+        }
       const v = validated.data;
       const { pnl, pnl_pct } = computeTradePnl({
         side: v.side,
@@ -1899,9 +1920,12 @@ export function createPulseRouter({
       req.session.email
     );
 
-    res.json({
-      trade: db.prepare('SELECT * FROM journal_trades WHERE id = ? AND user_email = ?').get(existing.id, req.session.email),
-    });
+      return res.json({
+        trade: db.prepare('SELECT * FROM journal_trades WHERE id = ? AND user_email = ?').get(existing.id, req.session.email),
+      });
+    } catch (err) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to update trade.' });
+    }
   });
 
   router.delete('/trades/:id', requireSession, (req, res) => {
@@ -1972,11 +1996,12 @@ export function createPulseRouter({
   });
 
   router.post('/alerts', requireSession, async (req, res) => {
-    const { symbol, condition = 'ABOVE', target_value, note = '' } = req.body || {};
-    const rawSym = String(symbol || '').trim();
-    if (!rawSym) {
-      return res.status(400).json({ error: 'NSE stock symbol is required.' });
-    }
+    try {
+      const { symbol, condition = 'ABOVE', target_value, note = '' } = req.body || {};
+      const rawSym = String(symbol || '').trim();
+      if (!rawSym) {
+        return res.status(400).json({ error: 'NSE stock symbol is required.' });
+      }
     const resolution = await resolveSymbolSafe(marketAdapter, db, rawSym);
     const cleanSymbol = resolution.resolvedSymbol || rawSym.toUpperCase();
     const target = parseStrictNumber(target_value);
@@ -2021,10 +2046,13 @@ export function createPulseRouter({
       INSERT INTO price_alerts (id, user_email, symbol, condition, target_value, note, active, triggered, created_at)
       VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)
     `).run(id, req.session.email, cleanSymbol, cleanCondition, Number(target.toFixed(2)), String(note || '').trim().slice(0, 240), now);
-    res.status(201).json({
-      alert: db.prepare('SELECT * FROM price_alerts WHERE id = ?').get(id),
-      resolutionNote: resolution.resolutionNote,
-    });
+      return res.status(201).json({
+        alert: db.prepare('SELECT * FROM price_alerts WHERE id = ?').get(id),
+        resolutionNote: resolution.resolutionNote,
+      });
+    } catch (err) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to create alert.' });
+    }
   });
 
   router.patch('/alerts/:id', requireSession, (req, res) => {
@@ -2064,9 +2092,10 @@ export function createPulseRouter({
   });
 
   router.post('/alerts/sync', requireSession, async (req, res) => {
-    if (req.session.isGuest) {
-      return res.json({ alerts: [], guestNoSave: true });
-    }
+    try {
+      if (req.session.isGuest) {
+        return res.json({ alerts: [], guestNoSave: true });
+      }
     const clientAlerts = Array.isArray(req.body?.alerts) ? req.body.alerts.slice(0, 150) : [];
     const deletedIds = Array.isArray(req.body?.deletedIds)
       ? req.body.deletedIds.filter((id) => typeof id === 'string' && id.length <= 64).slice(0, 150)
@@ -2119,10 +2148,13 @@ export function createPulseRouter({
       }
     }
 
-    const alerts = db
-      .prepare('SELECT * FROM price_alerts WHERE user_email = ? ORDER BY created_at DESC')
-      .all(req.session.email);
-    res.json({ alerts });
+      const alerts = db
+        .prepare('SELECT * FROM price_alerts WHERE user_email = ? ORDER BY created_at DESC')
+        .all(req.session.email);
+      return res.json({ alerts });
+    } catch (err) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to sync alerts.' });
+    }
   });
 
   // 5. Server-Side Multi-Model Gemini AI Debate Analyzer (No fake heuristics; honest errors when unconfigured)
@@ -2371,34 +2403,45 @@ Injection Guard Flagged: ${injectionDetected}
         return runNvidiaQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt });
       };
 
-      // Step 1: Parallel Cross-Model Adversarial Debate (Gemini Bull vs Gemini Bear + live NVIDIA Reasoning & 3rd Debate Challenger)
+      // Step 1: Cross-Model Adversarial Debate (staggered slightly on live calls to prevent simultaneous 503 bursts)
+      const isLiveGemini = !injectedInvokeModelFn;
+      const bullPrimary = isLiveGemini ? fallbackModel || primaryModel : primaryModel;
+      const bullFallback = isLiveGemini ? primaryModel : fallbackModel;
+      const bearPrimary = challengerModel || fallbackModel;
+      const bearFallback = primaryModel;
+      const judgePrimary = isLiveGemini ? challengerModel || fallbackModel || primaryModel : primaryModel;
+      const judgeFallback = isLiveGemini ? primaryModel : challengerModel;
+
       const [bullDebateRes, bearDebateRes, nvidiaReasoningRes, nvidiaDebateRes] = await Promise.all([
         executeStructuredCallWithRetry({
           invokeModelFn: invokeFn,
-          primaryModel,
-          fallbackModel,
+          primaryModel: bullPrimary,
+          fallbackModel: bullFallback,
           contents: sharedContext,
-          systemInstruction: `You are the Bull / Setup Catalyst Advocate (${primaryModel}) in a 2-model debate.
+          systemInstruction: `You are the Bull / Setup Catalyst Advocate (${bullPrimary}) in a 2-model debate.
 ${securityRules}
 Argue the strongest DEFENSIBLE upside/execution opportunity case and pinpoint what could falsify bearish doubts.`,
           schema: DEBATE_ADVOCATE_SCHEMA,
           thinkingLevel: ThinkingLevel.LOW,
-          useQuotaCooldown: !injectedInvokeModelFn,
+          useQuotaCooldown: isLiveGemini,
           deadlineAt,
         }),
-        executeStructuredCallWithRetry({
-          invokeModelFn: invokeFn,
-          primaryModel: challengerModel,
-          fallbackModel: primaryModel,
-          contents: sharedContext,
-          systemInstruction: `You are the Bear / Risk & Valuation Challenger (${challengerModel}) in a 2-model debate.
+        (async () => {
+          if (isLiveGemini) await new Promise((r) => setTimeout(r, 250));
+          return executeStructuredCallWithRetry({
+            invokeModelFn: invokeFn,
+            primaryModel: bearPrimary,
+            fallbackModel: bearFallback,
+            contents: sharedContext,
+            systemInstruction: `You are the Bear / Risk & Valuation Challenger (${bearPrimary}) in a 2-model debate.
 ${securityRules}
 Actively try to break the trade or thesis: expose valuation/data gaps, volatility risk, poor R:R, drawdown risk, or sector/market weakness.`,
-          schema: DEBATE_ADVOCATE_SCHEMA,
-          thinkingLevel: ThinkingLevel.LOW,
-          useQuotaCooldown: !injectedInvokeModelFn,
-          deadlineAt,
-        }),
+            schema: DEBATE_ADVOCATE_SCHEMA,
+            thinkingLevel: ThinkingLevel.LOW,
+            useQuotaCooldown: isLiveGemini,
+            deadlineAt,
+          });
+        })(),
         runNvidiaReasoningTask().catch((err) => ({ __error: formatNvidiaSafeError(err) })),
         runNvidiaDebateTask().catch((err) => ({ __error: formatNvidiaSafeError(err) })),
       ]);
@@ -2409,8 +2452,8 @@ Actively try to break the trade or thesis: expose valuation/data gaps, volatilit
       // Step 2: Judge Synthesis across Gemini Bull & Bear (plus live NVIDIA Challenger when available)
       const judgeRes = await executeStructuredCallWithRetry({
         invokeModelFn: invokeFn,
-        primaryModel,
-        fallbackModel: challengerModel,
+        primaryModel: judgePrimary,
+        fallbackModel: judgeFallback,
         contents: `${sharedContext}
 
 <MODEL_A_BULL_ADVOCATE model="${bullDebateRes.modelUsed}">
