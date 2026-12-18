@@ -2,39 +2,105 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { cn } from '@/lib/utils';
 
-const TARGET_BRAND = 'pulse intraday';
-const COLS = TARGET_BRAND.length; // 14 columns
-const ROWS = 5;
-const CENTER_ROW = 2;
-const GLYPH_POOL = 'PULSEINTRADAY091530NSX';
+const LEFT_WORD = 'pulse';
+const RIGHT_WORD = 'intraday';
+const REEL_EASE = [0.16, 1, 0.3, 1];
+const PORTAL_EASE = [0.65, 0, 0.35, 1];
+const LOWER_POOL = 'acdeilnoprstuy';
 
-function buildInitialGrid() {
-  const cells = [];
-  for (let r = 0; r < ROWS; r += 1) {
-    for (let c = 0; c < COLS; c += 1) {
-      const idx = r * COLS + c;
-      cells.push({
-        key: `${r}-${c}`,
-        row: r,
-        col: c,
-        isCenterRow: r === CENTER_ROW,
-        targetChar: r === CENTER_ROW ? TARGET_BRAND[c] : '',
-        glyph: GLYPH_POOL[(idx * 7 + r * 3 + c) % GLYPH_POOL.length],
-      });
-    }
-  }
-  return cells;
+function buildLetterReel(char, globalIndex) {
+  const direction = globalIndex % 2 === 0 ? 1 : -1;
+  const steps = 4;
+  const targetIdx = LOWER_POOL.indexOf(char);
+  const baseIdx = targetIdx >= 0 ? targetIdx : globalIndex;
+
+  const trail = Array.from({ length: steps - 1 }, (_, i) => {
+    const offset = (i + 1) * 3 + globalIndex;
+    return LOWER_POOL[(baseIdx + offset) % LOWER_POOL.length];
+  });
+
+  // Even indices roll downward (top -> bottom); odd indices roll upward (bottom -> top)
+  const glyphs = direction > 0 ? [...trail, char] : [char, ...trail];
+  return {
+    key: `${globalIndex}-${char}`,
+    char,
+    direction,
+    steps,
+    glyphs,
+    delay: 0.06 + globalIndex * 0.036,
+  };
+}
+
+function LetterReel({ reel, locked }) {
+  const stepPct = 100 / reel.steps;
+  const restY = reel.direction > 0 ? `-${(reel.steps - 1) * stepPct}%` : '0%';
+  const startY = reel.direction > 0 ? '0%' : `-${(reel.steps - 1) * stepPct}%`;
+
+  return (
+    <span
+      className="relative inline-block overflow-hidden h-[1.16em] leading-[1.16em] align-bottom"
+      style={{
+        WebkitMaskImage:
+          'linear-gradient(to bottom, transparent 0%, black 18%, black 82%, transparent 100%)',
+        maskImage:
+          'linear-gradient(to bottom, transparent 0%, black 18%, black 82%, transparent 100%)',
+      }}
+    >
+      {/* Invisible baseline glyph locks exact kerning & optical width */}
+      <span className="opacity-0 pointer-events-none select-none" aria-hidden="true">
+        {reel.char}
+      </span>
+
+      <motion.span
+        aria-hidden="true"
+        initial={{ y: startY, opacity: 0.35 }}
+        animate={
+          locked
+            ? { y: restY, opacity: 1 }
+            : { y: startY, opacity: 0.35 }
+        }
+        transition={{
+          y: { duration: 0.78, delay: reel.delay, ease: REEL_EASE },
+          opacity: { duration: 0.45, delay: reel.delay, ease: 'easeOut' },
+        }}
+        className="absolute inset-x-0 top-0 flex flex-col items-center will-change-transform"
+      >
+        {reel.glyphs.map((g, idx) => {
+          const isTarget = reel.direction > 0 ? idx === reel.steps - 1 : idx === 0;
+          return (
+            <span
+              key={`${reel.key}-${idx}`}
+              className={cn(
+                'block h-[1.16em] leading-[1.16em]',
+                isTarget ? 'text-white' : 'text-white/30'
+              )}
+            >
+              {g}
+            </span>
+          );
+        })}
+      </motion.span>
+    </span>
+  );
 }
 
 export default function LetterGridPreloader({ active, reducedMotion, onComplete }) {
   const [visible, setVisible] = useState(() => Boolean(active && !reducedMotion));
-  const [lockedCount, setLockedCount] = useState(0);
-  const [soloPhase, setSoloPhase] = useState(false);
-  const [zoomPhase, setZoomPhase] = useState(false);
-  const [tick, setTick] = useState(0);
+  const [reelsActive, setReelsActive] = useState(false);
+  const [portalOpen, setPortalOpen] = useState(false);
   const completedRef = useRef(false);
 
-  const cells = useMemo(() => buildInitialGrid(), []);
+  const leftReels = useMemo(
+    () => LEFT_WORD.split('').map((ch, idx) => buildLetterReel(ch, idx)),
+    []
+  );
+  const rightReels = useMemo(
+    () =>
+      RIGHT_WORD.split('').map((ch, idx) =>
+        buildLetterReel(ch, idx + LEFT_WORD.length)
+      ),
+    []
+  );
 
   const dismiss = useCallback(() => {
     if (completedRef.current) return;
@@ -49,7 +115,7 @@ export default function LetterGridPreloader({ active, reducedMotion, onComplete 
     }
   }, [active, reducedMotion, dismiss, onComplete]);
 
-  // Keep viewport stationary while matrix resolves (no background scroll drift)
+  // Lock page scroll while preloader covers the viewport
   useEffect(() => {
     if (!visible) return undefined;
     const prevOverflow = document.body.style.overflow;
@@ -72,37 +138,17 @@ export default function LetterGridPreloader({ active, reducedMotion, onComplete 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [visible, dismiss]);
 
-  // Sequence: scramble matrix -> settle "pulse intraday" -> solo hold -> zoom-through reveal
+  // Choreograph: reel lock -> brief optical hold -> smooth feathered portal reveal
   useEffect(() => {
     if (!visible || reducedMotion) return undefined;
 
     let cancelled = false;
-    let currentLock = 0;
-    let lockIntervalId = null;
+    let finishTimer = null;
 
-    const scrambleId = window.setInterval(() => {
-      if (!cancelled) {
-        setTick((t) => t + 1);
-      }
-    }, 52);
+    const rafId = window.requestAnimationFrame(() => {
+      if (!cancelled) setReelsActive(true);
+    });
 
-    const lockDelayTimer = window.setTimeout(() => {
-      lockIntervalId = window.setInterval(() => {
-        if (cancelled) return;
-        currentLock += 1;
-        setLockedCount(currentLock);
-        if (currentLock >= COLS) {
-          window.clearInterval(lockIntervalId);
-          window.clearInterval(scrambleId);
-        }
-      }, 52);
-    }, 140);
-
-    const soloTimer = window.setTimeout(() => {
-      if (!cancelled) setSoloPhase(true);
-    }, 960);
-
-    // Coordinate zoom-through with document.fonts.ready (capped cleanly so slow CDNs never stall)
     let fontsDone = false;
     const fontsReadyPromise =
       typeof document !== 'undefined' && document.fonts?.ready
@@ -116,34 +162,29 @@ export default function LetterGridPreloader({ active, reducedMotion, onComplete 
       fontsDone = true;
     });
 
-    let finishTimer = null;
-
-    const triggerZoom = () => {
+    const openPortal = () => {
       if (cancelled) return;
-      setZoomPhase(true);
+      setPortalOpen(true);
       finishTimer = window.setTimeout(() => {
         if (!cancelled) dismiss();
-      }, 880);
+      }, 900);
     };
 
-    const zoomTimer = window.setTimeout(() => {
+    const portalTimer = window.setTimeout(() => {
       if (cancelled) return;
       if (fontsDone) {
-        triggerZoom();
+        openPortal();
       } else {
         fontsReadyPromise.then(() => {
-          triggerZoom();
+          openPortal();
         });
       }
-    }, 1260);
+    }, 1180);
 
     return () => {
       cancelled = true;
-      window.clearInterval(scrambleId);
-      if (lockIntervalId) window.clearInterval(lockIntervalId);
-      window.clearTimeout(lockDelayTimer);
-      window.clearTimeout(soloTimer);
-      window.clearTimeout(zoomTimer);
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(portalTimer);
       if (finishTimer) window.clearTimeout(finishTimer);
     };
   }, [visible, reducedMotion, dismiss]);
@@ -157,124 +198,132 @@ export default function LetterGridPreloader({ active, reducedMotion, onComplete 
           aria-modal="true"
           aria-label="pulse intraday intro reveal"
           initial={{ opacity: 1 }}
-          animate={{
-            opacity: zoomPhase ? 0 : 1,
-            transition: zoomPhase
-              ? { duration: 0.72, delay: 0.14, ease: [0.22, 1, 0.36, 1] }
-              : { duration: 0.2 },
-          }}
+          animate={{ opacity: 1 }}
           exit={{
             opacity: 0,
-            transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] },
+            transition: { duration: 0.36, ease: [0.22, 1, 0.36, 1] },
           }}
           className={cn(
-            'fixed inset-0 z-[100] bg-[#0b0c0e] text-white flex flex-col items-center justify-center px-5 sm:px-10 select-none overflow-hidden',
-            zoomPhase && 'pointer-events-none'
+            'fixed inset-0 z-[100] flex flex-col items-center justify-center px-6 select-none overflow-hidden',
+            portalOpen && 'pointer-events-none'
           )}
         >
-          {/* Stationary frame holding the zoomable typography & non-zoomed captions */}
-          <div className="relative w-full max-w-[780px] flex flex-col items-center justify-center">
-            {/* Zoom-through portal: scales cleanly outward toward camera centered on the wordmark gap */}
+          {/* Feathered radial aperture SVG curtain: punches smoothly outward from center to expose live landing page */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="xMidYMid slice"
+            className="absolute inset-0 w-full h-full pointer-events-none"
+          >
+            <defs>
+              <radialGradient id="pulseApertureFeather" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="black" />
+                <stop offset="65%" stopColor="black" />
+                <stop offset="100%" stopColor="white" />
+              </radialGradient>
+              <mask id="pulseApertureMask">
+                <rect width="1000" height="1000" fill="white" />
+                <g transform="translate(500, 500)">
+                  <motion.circle
+                    cx="0"
+                    cy="0"
+                    r="760"
+                    fill="url(#pulseApertureFeather)"
+                    initial={{ scale: 0 }}
+                    animate={portalOpen ? { scale: 2.05 } : { scale: 0 }}
+                    transition={{ duration: 0.88, ease: PORTAL_EASE }}
+                  />
+                </g>
+              </mask>
+            </defs>
+            <rect
+              width="1000"
+              height="1000"
+              fill="#0b0c0e"
+              mask="url(#pulseApertureMask)"
+            />
+          </svg>
+
+          {/* Subtle architectural 4-column structural grid lines */}
+          <motion.div
+            aria-hidden="true"
+            animate={{ opacity: portalOpen ? 0 : 1 }}
+            transition={{ duration: 0.32, ease: 'easeOut' }}
+            className="pointer-events-none absolute inset-0 mx-auto max-w-[1280px] grid grid-cols-4 px-6 sm:px-10"
+          >
+            <div className="border-x border-white/[0.04]" />
+            <div className="border-r border-white/[0.04]" />
+            <div className="border-r border-white/[0.04]" />
+            <div className="border-r border-white/[0.04]" />
+          </motion.div>
+
+          {/* Center typographic anchor */}
+          <div className="relative z-10 flex flex-col items-center">
             <motion.div
-              initial={{ scale: 1, opacity: 1 }}
+              aria-label="pulse intraday"
               animate={
-                zoomPhase
-                  ? {
-                      scale: 26,
-                      opacity: [1, 1, 0],
-                    }
-                  : {
-                      scale: 1,
-                      opacity: 1,
-                    }
+                portalOpen
+                  ? { scale: 2.05, opacity: 0, filter: 'blur(8px)' }
+                  : { scale: 1, opacity: 1, filter: 'blur(0px)' }
               }
-              transition={
-                zoomPhase
-                  ? {
-                      scale: { duration: 0.88, ease: [0.76, 0, 0.24, 1] },
-                      opacity: { duration: 0.84, times: [0, 0.45, 1], ease: 'easeOut' },
-                    }
-                  : { duration: 0.2 }
-              }
-              style={{ transformOrigin: '50% 50%' }}
-              className="w-full will-change-transform"
+              transition={{
+                duration: 0.78,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              className="flex items-baseline gap-[0.26em] font-brand text-[34px] sm:text-[54px] lg:text-[66px] font-semibold tracking-[-0.03em] text-white will-change-transform"
             >
-              <div
-                className="w-full grid grid-cols-[repeat(14,minmax(0,1fr))] gap-y-2.5 gap-x-1 sm:gap-y-4 sm:gap-x-2"
-                aria-label="pulse intraday"
+              <motion.span
+                animate={portalOpen ? { x: -34 } : { x: 0 }}
+                transition={{ duration: 0.76, ease: PORTAL_EASE }}
+                className="inline-flex items-baseline"
               >
-                {cells.map((cell) => {
-                  const isLocked = cell.isCenterRow && cell.col < lockedCount;
-                  const isSpace = cell.isCenterRow && cell.targetChar === ' ';
-                  const scrambledGlyph =
-                    GLYPH_POOL[(cell.row * 13 + cell.col * 7 + tick) % GLYPH_POOL.length];
+                {leftReels.map((reel) => (
+                  <LetterReel key={reel.key} reel={reel} locked={reelsActive} />
+                ))}
+              </motion.span>
 
-                  const displayChar = isLocked
-                    ? isSpace
-                      ? '\u00A0'
-                      : cell.targetChar
-                    : scrambledGlyph;
-
-                  const hideSurround = !cell.isCenterRow && soloPhase;
-
-                  return (
-                    <div
-                      key={cell.key}
-                      className={cn(
-                        'h-8 sm:h-11 lg:h-13 flex items-center justify-center transition-[opacity,transform,color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
-                        hideSurround && 'opacity-0 scale-90'
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'leading-none transition-[opacity,transform,color] duration-200',
-                          isLocked
-                            ? 'font-brand text-[20px] sm:text-[32px] lg:text-[42px] font-semibold tracking-[-0.025em] text-white opacity-100 translate-y-0'
-                            : cell.isCenterRow
-                              ? 'font-mono text-[14px] sm:text-[22px] lg:text-[26px] font-medium text-white/30 translate-y-0.5'
-                              : 'font-mono text-[12px] sm:text-[16px] lg:text-[18px] font-normal text-white/[0.14]'
-                        )}
-                      >
-                        {displayChar}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+              <motion.span
+                animate={portalOpen ? { x: 34 } : { x: 0 }}
+                transition={{ duration: 0.76, ease: PORTAL_EASE }}
+                className="inline-flex items-baseline"
+              >
+                {rightReels.map((reel) => (
+                  <LetterReel key={reel.key} reel={reel} locked={reelsActive} />
+                ))}
+              </motion.span>
             </motion.div>
 
-            {/* Settling hairline & caption fade cleanly BEFORE zoom-through so only crisp letters fly past */}
-            <div
-              className={cn(
-                'mt-5 sm:mt-7 w-full max-w-[260px] flex flex-col items-center gap-3 transition-opacity duration-200',
-                zoomPhase ? 'opacity-0' : 'opacity-100'
-              )}
+            {/* Center-outward architectural baseline + calm subtitle */}
+            <motion.div
+              animate={{ opacity: portalOpen ? 0 : 1, y: portalOpen ? 6 : 0 }}
+              transition={{ duration: 0.28, ease: 'easeOut' }}
+              className="mt-4 sm:mt-5 w-full max-w-[260px] flex flex-col items-center gap-3"
             >
-              <div className="w-full h-px bg-white/[0.12] overflow-hidden">
-                <div
-                  className={cn(
-                    'h-full w-full origin-left bg-white/80 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]',
-                    soloPhase ? 'scale-x-100' : 'scale-x-[0.35]'
-                  )}
+              <div className="w-full h-px bg-white/[0.1] overflow-hidden">
+                <motion.div
+                  initial={{ scaleX: 0 }}
+                  animate={reelsActive ? { scaleX: 1 } : { scaleX: 0 }}
+                  transition={{ duration: 0.65, delay: 0.32, ease: REEL_EASE }}
+                  className="h-full w-full origin-center bg-white/70"
                 />
               </div>
 
-              <p
-                className={cn(
-                  'text-[11px] sm:text-xs font-medium tracking-[0.02em] text-white/55 transition-opacity duration-300',
-                  soloPhase ? 'opacity-100' : 'opacity-40'
-                )}
+              <motion.p
+                initial={{ opacity: 0, y: 6 }}
+                animate={reelsActive ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
+                transition={{ duration: 0.45, delay: 0.45, ease: REEL_EASE }}
+                className="text-[11px] sm:text-xs font-medium tracking-[0.02em] text-white/55 text-center"
               >
                 Indian equities journal &amp; NSE workspace
-              </p>
-            </div>
+              </motion.p>
+            </motion.div>
           </div>
 
-          {!zoomPhase && (
+          {!portalOpen && (
             <button
               type="button"
               onClick={dismiss}
-              className="fixed bottom-6 right-6 min-h-[40px] px-4 py-2 text-xs font-medium text-white/55 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-lg"
+              className="fixed bottom-6 right-6 z-20 min-h-[40px] px-4 py-2 text-xs font-medium text-white/55 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-lg"
             >
               Skip
             </button>
