@@ -1,9 +1,9 @@
 const modelCooldowns = new Map();
 const COOLDOWN_TTL_MS = 5 * 60 * 1000;
 const OVERLOAD_COOLDOWN_TTL_MS = 45 * 1000;
-const LIVE_BACKUP_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+const LIVE_BACKUP_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-helium'];
 
-export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 18000 : 35000) {
+export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 16000 : 30000) {
   const raw = Number.parseInt(process.env.MODEL_TIMEOUT_MS || '', 10);
   if (Number.isFinite(raw) && raw >= 100 && raw <= 120000) {
     return raw;
@@ -13,7 +13,7 @@ export function getModelTimeoutMs(defaultMs = process.env.VERCEL ? 18000 : 35000
 
 export function isOverloadOrUnavailableError(err) {
   const msg = String(err?.message || err || '');
-  return /503|500|UNAVAILABLE|high demand|overloaded|ECONNRESET|ETIMEDOUT|fetch failed|Timeout after|Empty model response|blocked candidate/i.test(msg);
+  return /503|500|UNAVAILABLE|high demand|overloaded|ECONNRESET|ETIMEDOUT|fetch failed|Timeout after|Empty model response|blocked candidate|INVALID_ARGUMENT|thinking_level|thinkingConfig|response_format|unsupported.*parameter/i.test(msg);
 }
 
 export function isTransientModelError(err) {
@@ -30,7 +30,7 @@ export function isNonRetryableQuotaOrMissingError(err) {
     return true;
   }
   // Treat true daily exhaustion or tier limit=0 as non-retryable, NOT transient 429 RPM rate limits
-  if (/GenerateRequestsPerDay|PerDayPerProject|RequestsPerDay|per\s+day\s+limit|daily\s+limit|limit:\s*0\b/i.test(msg)) {
+  if (/GenerateRequestsPerDay|PerDayPerProject|RequestsPerDay|requests?\s+per\s+day|per\s+day\s+on\s+free\s+tier|per\s+day\s+limit|daily\s+limit|daily\s+quota|\bRPD\b|limit:\s*0\b/i.test(msg)) {
     return true;
   }
   return false;
@@ -130,15 +130,23 @@ export async function executeStructuredCallWithRetry({
   retryDelayBaseMs = 700,
   allowedEvidenceIds = null,
 }) {
-  const effectiveTimeout = (hasUntriedFallback = false) => {
-    if (!deadlineAt) return timeoutMs;
+  const effectiveTimeout = (hasUntriedFallback = false, modelName = '') => {
+    const isSlowProneBackup =
+      (String(modelName || '').includes('gemini-4') || String(modelName || '').includes('gemini-helium')) &&
+      hasUntriedFallback;
+    if (!deadlineAt) {
+      if (isSlowProneBackup) return Math.min(timeoutMs, 7500);
+      if (hasUntriedFallback) return Math.min(timeoutMs, useQuotaCooldown ? 10500 : 18000);
+      return timeoutMs;
+    }
     const remaining = deadlineAt - Date.now();
     if (remaining <= 1200) {
       throw new Error('Serverless execution time budget exhausted before model call completed.');
     }
-    if (hasUntriedFallback && remaining > 5000) {
-      // Reserve ~45% of remaining serverless budget so a backup model can always run if Candidate 0 hangs/fails
-      return Math.min(timeoutMs, Math.max(3500, Math.floor(remaining * 0.55)));
+    if (hasUntriedFallback && remaining > 4500) {
+      // Reserve enough serverless budget so healthy fast fallback models always run cleanly if Candidate 0 stalls
+      const cap = isSlowProneBackup ? 6500 : 9500;
+      return Math.min(timeoutMs, cap, Math.max(3000, Math.floor(remaining * 0.5)));
     }
     return Math.min(timeoutMs, remaining);
   };
@@ -153,7 +161,7 @@ export async function executeStructuredCallWithRetry({
           schema,
           thinkingLevel,
         }),
-      effectiveTimeout(hasUntriedFallback),
+      effectiveTimeout(hasUntriedFallback, modelName),
       `model ${modelName}`
     );
   };
@@ -176,16 +184,19 @@ export async function executeStructuredCallWithRetry({
         return res;
       } catch (err) {
         lastErr = err;
+        const errMsg = String(err?.message || err || '');
         if (useQuotaCooldown && isNonRetryableQuotaOrMissingError(err)) {
           markModelCooldown(modelName, COOLDOWN_TTL_MS, 'hard');
           throw err;
         }
 
         const overloaded = isOverloadOrUnavailableError(err);
+        const isTimeoutErr = /Timeout after/i.test(errMsg);
+        const isUnavailable503 = /503|UNAVAILABLE|high demand|overloaded/i.test(errMsg);
         if (overloaded && hasUntriedFallback) {
-          // On 503 UNAVAILABLE / high demand, fail over fast when another distinct healthy model awaits,
-          // after at most 1 brief retry if retries remain.
-          if (attempt >= 1 || retries === 0) {
+          // On live calls (or timeout/503), fail over immediately to a healthy sibling instead of stalling twice
+          const failFastNow = (useQuotaCooldown && (isTimeoutErr || isUnavailable503)) || attempt >= 1 || retries === 0;
+          if (failFastNow) {
             if (useQuotaCooldown) {
               const hasOtherHealthyModel = uniqueCandidates.some((m) => {
                 if (m === modelName) return false;
@@ -193,7 +204,7 @@ export async function executeStructuredCallWithRetry({
                 return !entry || entry.reason !== 'hard';
               });
               if (hasOtherHealthyModel) {
-                markModelCooldown(modelName, OVERLOAD_COOLDOWN_TTL_MS, 'overload');
+                markModelCooldown(modelName, isTimeoutErr ? 20000 : OVERLOAD_COOLDOWN_TTL_MS, 'overload');
               }
             }
             throw err;
@@ -290,7 +301,7 @@ export async function executeStructuredCallWithRetry({
   if (lastAttemptErr && recoverableCandidates.length > 0 && (!deadlineAt || deadlineAt - Date.now() > 3500)) {
     const survivor = recoverableCandidates[0];
     const isTestFast = retryDelayBaseMs < 200;
-    const extraRetries = isTestFast ? Math.max(1, maxTransientRetries) : 4;
+    const extraRetries = isTestFast ? Math.max(1, maxTransientRetries) : deadlineAt ? 1 : 2;
     for (let extra = 0; extra < extraRetries; extra++) {
       if (deadlineAt && deadlineAt - Date.now() <= 2000) break;
       const waitMs = isTestFast ? retryDelayBaseMs : Math.min(2500, retryDelayBaseMs * Math.pow(1.45, extra + 1));

@@ -573,8 +573,8 @@ export async function runStockComparison(
     invokeFn = buildDefaultInvokeModelFn(createAiClient());
   }
 
-  const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
-  const deadlineAt = process.env.VERCEL ? Date.now() + 50000 : null;
+  const { primaryModel, challengerModel, fallbackModel, fastFallbackModel } = getModelConfig();
+  const deadlineAt = process.env.VERCEL ? Date.now() + 48000 : Date.now() + 60000;
 
   const compactStocksForPrompt = stockSnapshots.map((s) => ({
     symbol: s.symbol,
@@ -636,14 +636,14 @@ Injection Guard Flagged: ${goalSanitized.injectionDetected}
 5. Consider pairwise correlations: if two stocks are in the same sector or have correlation >= 0.70, explicitly warn against double-counting them as independent bets.`;
 
   try {
-    // Round 1: Cross-Model Head-to-Head Debate (mildly staggered on live calls to prevent simultaneous 503 bursts)
+    // Round 1: Cross-Model Head-to-Head Debate (Gemini Helium vs Gemini 3.1 Flash-Lite, with Gemini 3.5 Flash-Lite backup)
     const isLiveGemini = !invokeModelFn;
-    const strategistPrimary = isLiveGemini ? fallbackModel || primaryModel : primaryModel;
-    const strategistFallback = isLiveGemini ? primaryModel : fallbackModel;
-    const contrarianPrimary = challengerModel || fallbackModel;
-    const contrarianFallback = primaryModel;
-    const judgePrimary = isLiveGemini ? challengerModel || fallbackModel || primaryModel : primaryModel;
-    const judgeFallback = isLiveGemini ? primaryModel : challengerModel;
+    const strategistPrimary = primaryModel;
+    const strategistFallback = fallbackModel;
+    const contrarianPrimary = isLiveGemini ? fastFallbackModel || challengerModel || fallbackModel : challengerModel || fallbackModel;
+    const contrarianFallback = fallbackModel;
+    const judgePrimary = primaryModel;
+    const judgeFallback = fallbackModel;
 
     const [strategistRes, contrarianRes] = await Promise.all([
       executeStructuredCallWithRetry({

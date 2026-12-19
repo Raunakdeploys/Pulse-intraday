@@ -2292,8 +2292,8 @@ export function createPulseRouter({
         invokeFn = buildDefaultInvokeModelFn(createAiClient());
       }
 
-      const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
-      const deadlineAt = process.env.VERCEL ? Date.now() + 45000 : null;
+      const { primaryModel, challengerModel, fallbackModel, fastFallbackModel } = getModelConfig();
+      const deadlineAt = process.env.VERCEL ? Date.now() + 48000 : Date.now() + 60000;
       const fundRow = db
         .prepare('SELECT * FROM company_fundamentals WHERE symbol = ? ORDER BY as_of_date DESC LIMIT 1')
         .get(cleanSymbol);
@@ -2387,30 +2387,53 @@ Injection Guard Flagged: ${injectionDetected}
       const nvidiaCfg = getNvidiaModelConfig();
       const nvidiaEnabled = Boolean(injectedNvidiaRunner || (!injectedInvokeModelFn && isNvidiaConfigured()));
 
-      const runNvidiaReasoningTask = async () => {
+      const nvidiaDeadlineAt = deadlineAt
+        ? Math.min(deadlineAt - 12000, Date.now() + 18000)
+        : Date.now() + 24000;
+
+      const withNvidiaBudget = async (promiseFactory, label) => {
         if (!nvidiaEnabled) return null;
-        if (injectedNvidiaRunner?.runQuickReasoning) {
-          return injectedNvidiaRunner.runQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt });
+        if (nvidiaDeadlineAt - Date.now() <= 1800) {
+          throw new Error(`NVIDIA NIM ${label} skipped to preserve response budget.`);
         }
-        return runNvidiaQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt });
+        const budgetMs = Math.max(1800, nvidiaDeadlineAt - Date.now() + 500);
+        let timer = null;
+        try {
+          return await Promise.race([
+            promiseFactory(),
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error(`NVIDIA NIM ${label} timed out after ${budgetMs}ms.`)), budgetMs);
+            }),
+          ]);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
       };
 
-      const runNvidiaDebateTask = async () => {
-        if (!nvidiaEnabled) return null;
-        if (injectedNvidiaRunner?.runQuickDebate) {
-          return injectedNvidiaRunner.runQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt });
-        }
-        return runNvidiaQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt });
-      };
+      const runNvidiaReasoningTask = async () =>
+        withNvidiaBudget(() => {
+          if (injectedNvidiaRunner?.runQuickReasoning) {
+            return injectedNvidiaRunner.runQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt: nvidiaDeadlineAt });
+          }
+          return runNvidiaQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt: nvidiaDeadlineAt });
+        }, 'reasoning');
 
-      // Step 1: Cross-Model Adversarial Debate (staggered slightly on live calls to prevent simultaneous 503 bursts)
+      const runNvidiaDebateTask = async () =>
+        withNvidiaBudget(() => {
+          if (injectedNvidiaRunner?.runQuickDebate) {
+            return injectedNvidiaRunner.runQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt: nvidiaDeadlineAt });
+          }
+          return runNvidiaQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt: nvidiaDeadlineAt });
+        }, 'debate');
+
+      // Step 1: Cross-Model Adversarial Debate (Gemini Helium vs Gemini 3.1 Flash-Lite, with Gemini 3.5 Flash-Lite & optional NVIDIA NIM)
       const isLiveGemini = !injectedInvokeModelFn;
-      const bullPrimary = isLiveGemini ? fallbackModel || primaryModel : primaryModel;
-      const bullFallback = isLiveGemini ? primaryModel : fallbackModel;
-      const bearPrimary = challengerModel || fallbackModel;
-      const bearFallback = primaryModel;
-      const judgePrimary = isLiveGemini ? challengerModel || fallbackModel || primaryModel : primaryModel;
-      const judgeFallback = isLiveGemini ? primaryModel : challengerModel;
+      const bullPrimary = primaryModel;
+      const bullFallback = fallbackModel;
+      const bearPrimary = isLiveGemini ? fastFallbackModel || challengerModel || fallbackModel : challengerModel || fallbackModel;
+      const bearFallback = fallbackModel;
+      const judgePrimary = primaryModel;
+      const judgeFallback = fallbackModel;
 
       const [bullDebateRes, bearDebateRes, nvidiaReasoningRes, nvidiaDebateRes] = await Promise.all([
         executeStructuredCallWithRetry({

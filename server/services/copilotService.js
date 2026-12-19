@@ -456,8 +456,8 @@ RULES:
 
   const aiRes = await executeStructuredCallWithRetry({
     invokeModelFn: invokeFn,
-    primaryModel: isLiveGemini ? challengerModel || fallbackModel || primaryModel : primaryModel,
-    fallbackModel: isLiveGemini ? primaryModel : fallbackModel,
+    primaryModel: primaryModel,
+    fallbackModel: fallbackModel || challengerModel,
     contents: promptContents,
     systemInstruction,
     schema: TIP_CHECK_SCHEMA,
@@ -614,8 +614,8 @@ RULES:
 
   const aiRes = await executeStructuredCallWithRetry({
     invokeModelFn: invokeFn,
-    primaryModel: !invokeModelFn ? challengerModel || fallbackModel || primaryModel : challengerModel || primaryModel,
-    fallbackModel: !invokeModelFn ? primaryModel : fallbackModel,
+    primaryModel: primaryModel,
+    fallbackModel: fallbackModel || challengerModel,
     contents: promptContents,
     systemInstruction,
     schema: DEVIL_ADVOCATE_SCHEMA,
