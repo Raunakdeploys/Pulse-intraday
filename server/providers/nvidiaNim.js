@@ -3,26 +3,17 @@ import { getModelTimeoutMs } from '../orchestration/retryPolicy.js';
 import { sanitizeFalseReasoningText } from '../services/qualityGate.js';
 
 const NVIDIA_ENDPOINT = 'https://integrate.api.nvidia.com/v1/chat/completions';
-const NVIDIA_MODELS_ENDPOINT = 'https://integrate.api.nvidia.com/v1/models';
 const nvidiaCooldowns = new Map();
 const COOLDOWN_TTL_MS = 5 * 60 * 1000;
-const CATALOG_TTL_MS = 10 * 60 * 1000;
 
-let cachedLiveModels = null;
-let cachedLiveModelsAt = 0;
-
-export const DEFAULT_NVIDIA_REASONING_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
-export const DEFAULT_NVIDIA_DEBATE_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+export const DEFAULT_NVIDIA_REASONING_MODEL = 'nvidia/llama-3.3-nemotron-super-49b-v1.5';
+export const DEFAULT_NVIDIA_DEBATE_MODEL = 'qwen/qwq-32b';
 const NVIDIA_BACKUP_MODELS = [
-  'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-  'mistralai/mistral-large-4-1t-a52b',
-  'z-ai/glm-5.3-flash',
-  'google/gemma-3-12b-it',
+  'nvidia/llama-3.3-nemotron-super-49b-v1.5',
+  'qwen/qwq-32b',
+  'deepseek-ai/deepseek-r1',
+  'meta/llama-3.3-70b-instruct',
 ];
-
-const NON_CHAT_MODEL_RE = /embed|nvclip|nemoguard|safety|guard|retriever|translate|pii|video-detector|starcoder|cosmos/i;
 
 export function isNvidiaConfigured() {
   const key = (process.env.NVIDIA_API_KEY || '').trim();
@@ -57,66 +48,19 @@ function markCooldown(modelName) {
 
 export function clearNvidiaCooldowns() {
   nvidiaCooldowns.clear();
-  cachedLiveModels = null;
-  cachedLiveModelsAt = 0;
-}
-
-async function discoverLiveChatModels(fetchImpl = globalThis.fetch) {
-  // Only query /v1/models when using real global fetch (skip inside mock fetch unit tests)
-  if (fetchImpl !== globalThis.fetch) return null;
-  if (cachedLiveModels && Date.now() - cachedLiveModelsAt < CATALOG_TTL_MS) {
-    return cachedLiveModels;
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
-  try {
-    const res = await fetchImpl(NVIDIA_MODELS_ENDPOINT, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const ids = (Array.isArray(json?.data) ? json.data : [])
-      .map((m) => String(m?.id || '').trim())
-      .filter((id) => id && !NON_CHAT_MODEL_RE.test(id));
-    if (ids.length > 0) {
-      cachedLiveModels = new Set(ids);
-      cachedLiveModelsAt = Date.now();
-      return cachedLiveModels;
-    }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 export function extractReasoningAndJson(rawMessage) {
   const rawReasoning = typeof rawMessage?.reasoning_content === 'string' ? rawMessage.reasoning_content.trim() : '';
-  const contentVal = Array.isArray(rawMessage?.content)
-    ? rawMessage.content.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('\n')
-    : rawMessage?.content;
-  const rawContent = typeof contentVal === 'string' ? contentVal : String(rawMessage || '');
+  const rawContent = typeof rawMessage?.content === 'string' ? rawMessage.content : String(rawMessage || '');
 
   const thinkMatches = [];
-  let cleanedContent = rawContent
+  const cleanedContent = rawContent
     .replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {
       if (inner && inner.trim()) thinkMatches.push(inner.trim());
       return '';
     })
     .trim();
-
-  // If a model opened <think> without closing </think>, separate reasoning from trailing JSON if present
-  if (/^<think>/i.test(cleanedContent) && !/<\/think>/i.test(cleanedContent)) {
-    const firstBrace = cleanedContent.indexOf('{');
-    if (firstBrace > 0) {
-      thinkMatches.push(cleanedContent.slice(7, firstBrace).trim());
-      cleanedContent = cleanedContent.slice(firstBrace).trim();
-    }
-  }
 
   const reasoningTrace = [rawReasoning, ...thinkMatches].filter(Boolean).join('\n\n').slice(0, 6000);
 
@@ -124,10 +68,6 @@ export function extractReasoningAndJson(rawMessage) {
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
-
-  if (!unfenced) {
-    throw new Error('NVIDIA NIM returned empty message content before JSON output.');
-  }
 
   try {
     return { reasoningTrace, data: JSON.parse(unfenced) };
@@ -144,8 +84,8 @@ export function extractReasoningAndJson(rawMessage) {
 
 function isNonRetryableNvidiaStatus(status, bodyText) {
   if (status === 401 || status === 403) return true;
-  if (status === 404 || status === 410 || status === 400 || status === 422) return true;
-  if (/invalid api key|unauthorized|model.*not found|does not exist|decommissioned/i.test(bodyText || '')) return true;
+  if (status === 404) return true;
+  if (/invalid api key|unauthorized|model.*not found|does not exist/i.test(bodyText || '')) return true;
   return false;
 }
 
@@ -155,41 +95,21 @@ export async function invokeNvidiaStructured({
   systemInstruction,
   userPrompt,
   deadlineAt = null,
-  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 14000 : 26000),
+  timeoutMs = getModelTimeoutMs(process.env.VERCEL ? 22000 : 35000),
   temperature = 0.25,
-  maxTokens = 3600,
+  maxTokens = 1800,
   fetchImpl = globalThis.fetch,
 }) {
   const apiKey = (process.env.NVIDIA_API_KEY || '').trim();
-  if (!apiKey || apiKey === 'MY_NVIDIA_API_KEY' || apiKey === 'nvapi-placeholder') {
+  if (!apiKey || apiKey === 'MY_NVIDIA_API_KEY') {
     const err = new Error('NVIDIA_API_KEY is not configured on the server.');
     err.code = 'NVIDIA_KEY_MISSING';
     throw err;
   }
 
-  const baseCandidates = Array.from(new Set([primaryModel, ...fallbackModels, ...NVIDIA_BACKUP_MODELS].filter(Boolean)));
-  const liveCatalog = await discoverLiveChatModels(fetchImpl);
-  let orderedCandidates = baseCandidates;
-  if (liveCatalog && liveCatalog.size > 0) {
-    const inCatalog = baseCandidates.filter((m) => liveCatalog.has(m));
-    const unconfirmed = baseCandidates.filter((m) => !liveCatalog.has(m));
-    const discoveredExtras = Array.from(liveCatalog).filter((m) => !baseCandidates.includes(m));
-    const customEnvModels = new Set([
-      (process.env.NVIDIA_REASONING_MODEL || '').trim(),
-      (process.env.NVIDIA_DEBATE_MODEL || '').trim(),
-    ]);
-    orderedCandidates = Array.from(
-      new Set([
-        ...(primaryModel && customEnvModels.has(primaryModel) ? [primaryModel] : []),
-        ...inCatalog,
-        ...discoveredExtras.slice(0, 3),
-        ...unconfirmed,
-      ])
-    );
-  }
-
-  const active = orderedCandidates.filter((m) => !isOnCooldown(m));
-  const candidates = active.length > 0 ? active : orderedCandidates;
+  const rawCandidates = Array.from(new Set([primaryModel, ...fallbackModels, ...NVIDIA_BACKUP_MODELS].filter(Boolean)));
+  const active = rawCandidates.filter((m) => !isOnCooldown(m));
+  const candidates = active.length > 0 ? active : rawCandidates;
 
   let lastErr = null;
 
@@ -198,53 +118,32 @@ export async function invokeNvidiaStructured({
     if (deadlineAt && remaining <= 1800) {
       throw new Error('Serverless time budget exhausted before NVIDIA NIM call could complete.');
     }
-    const callTimeout = Math.max(1500, Math.min(timeoutMs, deadlineAt ? remaining - 500 : remaining));
+    const callTimeout = Math.max(1500, Math.min(timeoutMs, remaining));
 
-    const sendChat = async (foldSystemIntoUser = false) => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(new Error(`NVIDIA NIM timeout after ${callTimeout}ms`)), callTimeout);
-      const messages = foldSystemIntoUser
-        ? [{ role: 'user', content: `${systemInstruction}\n\n---\n\n${userPrompt}` }]
-        : [
-            { role: 'system', content: systemInstruction },
-            { role: 'user', content: userPrompt },
-          ];
-      try {
-        return await fetchImpl(NVIDIA_ENDPOINT, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({
-            model: modelName,
-            messages,
-            temperature,
-            top_p: 0.85,
-            max_tokens: maxTokens,
-            stream: false,
-          }),
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-    };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error(`NVIDIA NIM timeout after ${callTimeout}ms`)), callTimeout);
 
     try {
-      let response = await sendChat(false);
-      if (response.status === 400 || response.status === 422) {
-        const firstErrBody = await response.text().catch(() => '');
-        if (/system|role|developer/i.test(firstErrBody)) {
-          response = await sendChat(true);
-        } else {
-          if (isNonRetryableNvidiaStatus(response.status, firstErrBody)) {
-            markCooldown(modelName);
-          }
-          throw new Error(`NVIDIA NIM HTTP ${response.status} (${modelName}): ${firstErrBody.slice(0, 180) || response.statusText}`);
-        }
-      }
+      const response = await fetchImpl(NVIDIA_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: modelName,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature,
+          top_p: 0.85,
+          max_tokens: maxTokens,
+          stream: false,
+        }),
+        signal: controller.signal,
+      });
 
       if (!response.ok) {
         const errBody = await response.text().catch(() => '');
@@ -260,8 +159,7 @@ export async function invokeNvidiaStructured({
       }
 
       const json = await response.json();
-      const choice = json?.choices?.[0];
-      const message = choice?.message;
+      const message = json?.choices?.[0]?.message;
       if (!message) {
         throw new Error(`NVIDIA NIM (${modelName}) returned no choices.`);
       }
@@ -282,6 +180,8 @@ export async function invokeNvidiaStructured({
       if (deadlineAt && deadlineAt - Date.now() <= 2000) {
         break;
       }
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -573,49 +473,6 @@ ${JSON.stringify(untrustedEvidence)}
     completedAt: new Date().toISOString(),
     tokenUsage: res.usage || null,
   };
-}
-
-export async function pingNvidiaNim({ fetchImpl = globalThis.fetch } = {}) {
-  const cfg = getNvidiaModelConfig();
-  if (!isNvidiaConfigured()) {
-    return {
-      ok: false,
-      configured: false,
-      status: 'not_configured',
-      error: 'NVIDIA_API_KEY is not configured on the server.',
-      models: cfg,
-    };
-  }
-  const t0 = Date.now();
-  try {
-    const res = await invokeNvidiaStructured({
-      primaryModel: cfg.reasoningModel,
-      fallbackModels: [cfg.debateModel, ...NVIDIA_BACKUP_MODELS],
-      systemInstruction: 'Return strictly valid JSON only.',
-      userPrompt: 'Respond with {"ok":true,"provider":"nvidia_nim"}',
-      timeoutMs: 12000,
-      maxTokens: 200,
-      fetchImpl,
-    });
-    return {
-      ok: true,
-      configured: true,
-      status: 'live',
-      latencyMs: Date.now() - t0,
-      modelUsed: res.modelUsed,
-      data: res.data,
-      models: cfg,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      configured: true,
-      status: 'error',
-      latencyMs: Date.now() - t0,
-      error: formatNvidiaSafeError(err),
-      models: cfg,
-    };
-  }
 }
 
 export function formatNvidiaSafeError(err) {

@@ -5,13 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { Drawer, Modal } from '@/components/ui/modal';
 import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
-import { pulseApi } from '@/lib/api';
-import {
-  SAMPLE_ZERODHA_CSV,
-  computeIndianIntradayChargesClient,
-  parseBrokerOrBackupImport,
-} from '@/lib/brokerTradebookParser';
-import { validateTradeFields } from '@/lib/journalBackup';
+import { parseJournalImportInput, validateTradeFields } from '@/lib/journalBackup';
 import { cn, formatInr, formatSavedDateTime, formatSignedPct } from '@/lib/utils';
 
 const SETUPS = ['ORB Breakout', 'VWAP Pullback', 'Gap & Go', 'Mean Reversion', 'Range Reclaim', 'Momentum Scalp'];
@@ -660,98 +654,14 @@ export function LogTradeModal({ open, onClose, onCreate }) {
 }
 
 export function ImportReviewModal({ open, onClose, onCreateBatch }) {
-  const [importMode, setImportMode] = useState('auto');
   const [rawText, setRawText] = useState(
     'WIPRO,LONG,ORB Breakout,100,295.40,291.80,301.00\nSBIN,SHORT,Mean Reversion,60,812.00,820.00,799.50'
   );
   const [fileName, setFileName] = useState('');
   const [importing, setImporting] = useState(false);
-  const [parsingBroker, setParsingBroker] = useState(false);
-  const [brokerPreview, setBrokerPreview] = useState(null);
   const fileInputRef = useRef(null);
 
-  const localParsed = useMemo(() => parseBrokerOrBackupImport(rawText), [rawText]);
-  const parsed = useMemo(() => {
-    if (brokerPreview && Array.isArray(brokerPreview.rows) && brokerPreview.rows.length > 0) {
-      return {
-        format: brokerPreview.brokerLabel || brokerPreview.brokerDetected || 'broker-csv',
-        rows: brokerPreview.rows,
-        invalidLines: brokerPreview.invalidLines || [],
-        rawFillCount: brokerPreview.rawFillCount,
-      };
-    }
-    return {
-      ...localParsed,
-      format: localParsed.brokerLabel || localParsed.format,
-    };
-  }, [brokerPreview, localParsed]);
-
-  const chargeSummary = useMemo(() => {
-    let grossPnl = 0;
-    let totalCharges = 0;
-    let netAfterCharges = 0;
-    let closedCount = 0;
-    for (const row of parsed.rows) {
-      const c = computeIndianIntradayChargesClient(row);
-      if (c.hasExit) {
-        closedCount += 1;
-        grossPnl += c.grossPnl;
-        totalCharges += c.totalCharges;
-        netAfterCharges += c.netAfterCharges;
-      }
-    }
-    return {
-      closedCount,
-      grossPnl: Number(grossPnl.toFixed(2)),
-      totalCharges: Number(totalCharges.toFixed(2)),
-      netAfterCharges: Number(netAfterCharges.toFixed(2)),
-    };
-  }, [parsed.rows]);
-
-  useEffect(() => {
-    const trimmed = rawText.trim();
-    if (!trimmed || trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      setBrokerPreview(null);
-      return;
-    }
-    // Trigger server multi-broker CSV auto-detection when header looks like Zerodha/Dhan/Upstox/Groww/Angel One or user picks a broker
-    const firstLine = trimmed.split('\n')[0]?.toLowerCase() || '';
-    const looksLikeBrokerCsv =
-      importMode !== 'auto' ||
-      firstLine.includes('trade_type') ||
-      firstLine.includes('tradingsymbol') ||
-      firstLine.includes('trading_symbol') ||
-      firstLine.includes('stock_name') ||
-      firstLine.includes('scrip_name') ||
-      firstLine.includes('transaction_type') ||
-      firstLine.includes('buy_sell');
-
-    if (!looksLikeBrokerCsv) {
-      setBrokerPreview(null);
-      return;
-    }
-
-    let cancelled = false;
-    setParsingBroker(true);
-    const timer = window.setTimeout(() => {
-      pulseApi
-        .parseBrokerTrades({ rawText: trimmed, broker: importMode })
-        .then((res) => {
-          if (!cancelled) setBrokerPreview(res);
-        })
-        .catch(() => {
-          if (!cancelled) setBrokerPreview(null);
-        })
-        .finally(() => {
-          if (!cancelled) setParsingBroker(false);
-        });
-    }, 220);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [rawText, importMode]);
+  const parsed = useMemo(() => parseJournalImportInput(rawText), [rawText]);
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
@@ -769,22 +679,19 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
 
   const handleImport = async () => {
     if (parsed.rows.length === 0) {
-      toast.error('No valid trade rows found. Upload a Zerodha, Dhan, Upstox, Groww, Angel One, or Pulse CSV/JSON file.');
+      toast.error('No valid trade rows found. Check formatting or upload an exported CSV/JSON backup.');
       return;
     }
     setImporting(true);
     try {
-      const cleanRows = parsed.rows.map((row) =>
-        Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith('_preview')))
-      );
-      const res = await onCreateBatch(cleanRows);
-      const imported = res?.importedCount ?? cleanRows.length;
+      const res = await onCreateBatch(parsed.rows);
+      const imported = res?.importedCount ?? parsed.rows.length;
       const dupes = res?.skippedDuplicates?.length || 0;
       const invalidServer = res?.invalidRows?.length || 0;
 
       if (imported > 0) {
         toast.success(
-          `Imported ${imported} trade${imported === 1 ? '' : 's'}${dupes ? ` (${dupes} duplicate${dupes === 1 ? '' : 's'} skipped)` : ''}.`
+          `Restored ${imported} trade${imported === 1 ? '' : 's'}${dupes ? ` (${dupes} duplicate${dupes === 1 ? '' : 's'} skipped)` : ''}.`
         );
         onClose();
       } else if (dupes > 0) {
@@ -803,63 +710,31 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
     <Modal
       open={open}
       onClose={onClose}
-      title="Import Broker Tradebook or Backup"
-      subtitle="Upload Zerodha Kite, DhanHQ, Upstox, Groww, Angel One CSVs or restore a pulse intraday backup."
+      title="Import or Restore Trade Backup"
+      subtitle="Upload an exported .json or .csv backup file, or paste CSV rows directly."
       maxWidth="max-w-xl"
     >
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs font-medium text-[#6e6e73]">Broker / CSV Format</label>
-          <Select
-            value={importMode}
-            onChange={(e) => setImportMode(e.target.value)}
-            className="h-9 text-xs w-full sm:w-56"
-          >
-            <option value="auto">Auto-Detect (Recommended)</option>
-            <option value="zerodha">Zerodha Kite Console CSV</option>
-            <option value="dhan">DhanHQ Tradebook CSV</option>
-            <option value="upstox">Upstox Trade Report CSV</option>
-            <option value="groww">Groww Order History CSV</option>
-            <option value="angelone">Angel One Tradebook CSV</option>
-            <option value="pulse">Pulse Intraday Backup</option>
-          </Select>
-        </div>
-
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#f5f5f7] p-3.5">
           <div className="text-xs text-[#6e6e73]">
             <p className="font-medium text-[#1d1d1f]">
-              {fileName ? `Loaded file: ${fileName}` : 'Choose a tradebook CSV or backup (.csv, .tsv, .json)'}
+              {fileName ? `Loaded file: ${fileName}` : 'Choose a backup file (.json or .csv)'}
             </p>
             <p className="mt-0.5 text-[11px] text-[#86868b]">
-              Intraday BUY/SELL legs on the same day auto-pair into closed trades with realized P&amp;L.
+              Supports full exported pulse intraday backups or simple rows (SYMBOL,SIDE,SETUP,QTY,ENTRY,STOP,EXIT).
             </p>
           </div>
           <input
             ref={fileInputRef}
             type="file"
-            accept=".json,.csv,.tsv,.txt,application/json,text/csv"
+            accept=".json,.csv,application/json,text/csv"
             onChange={handleFileChange}
             className="hidden"
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setImportMode('zerodha');
-                setRawText(SAMPLE_ZERODHA_CSV);
-                setFileName('sample-zerodha-tradebook.csv');
-                toast.info('Loaded sample Zerodha Kite tradebook CSV.');
-              }}
-            >
-              Sample Zerodha CSV
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-              <Upload className="w-3.5 h-3.5" />
-              Choose file
-            </Button>
-          </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+            <Upload className="w-3.5 h-3.5" />
+            Choose file
+          </Button>
         </div>
 
         <textarea
@@ -869,7 +744,7 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
             setRawText(e.target.value);
             setFileName('');
           }}
-          placeholder="Paste Zerodha/Dhan/Upstox/Groww CSV rows or JSON backup content here..."
+          placeholder="Paste CSV rows or JSON backup content here..."
           className="w-full rounded-xl border border-black/10 bg-[#f5f5f7]/70 p-3.5 text-xs font-mono text-[#1d1d1f] focus:bg-white focus:outline-none focus-visible:border-[#0071e3] focus-visible:ring-3 focus-visible:ring-[#0071e3]/15"
         />
 
@@ -877,37 +752,12 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-[#6e6e73]">
               <FileSpreadsheet className="w-4 h-4 text-[#0071e3]" />
-              Detected format:{' '}
-              <strong className="text-[#1d1d1f] uppercase">
-                {parsingBroker ? 'Scanning broker columns…' : parsed.format}
-              </strong>
+              Detected format: <strong className="text-[#1d1d1f] uppercase">{parsed.format}</strong>
             </span>
             <span className="font-semibold text-[#1d1d1f]">
-              {parsed.rows.length} trade{parsed.rows.length === 1 ? '' : 's'} ready · {parsed.invalidLines.length} skipped
+              {parsed.rows.length} valid · {parsed.invalidLines.length} invalid
             </span>
           </div>
-          {chargeSummary.closedCount > 0 && (
-            <div className="pt-2 border-t border-black/[0.06] grid grid-cols-3 gap-2 text-[11px]">
-              <div>
-                <span className="text-[#6e6e73]">Gross P&amp;L: </span>
-                <strong className={chargeSummary.grossPnl >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'}>
-                  {chargeSummary.grossPnl >= 0 ? '+' : ''}
-                  {formatInr(chargeSummary.grossPnl)}
-                </strong>
-              </div>
-              <div>
-                <span className="text-[#6e6e73]">Est. NSE Charges: </span>
-                <strong className="text-[#d97706]">-{formatInr(chargeSummary.totalCharges)}</strong>
-              </div>
-              <div>
-                <span className="text-[#6e6e73]">Net Take-Home: </span>
-                <strong className={chargeSummary.netAfterCharges >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'}>
-                  {chargeSummary.netAfterCharges >= 0 ? '+' : ''}
-                  {formatInr(chargeSummary.netAfterCharges)}
-                </strong>
-              </div>
-            </div>
-          )}
           {parsed.invalidLines.length > 0 && (
             <div className="pt-2 border-t border-black/[0.06] space-y-1 text-[11px] text-[#dc2626]">
               {parsed.invalidLines.slice(0, 3).map((item, idx) => (
@@ -924,8 +774,8 @@ export function ImportReviewModal({ open, onClose, onCreateBatch }) {
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="button" variant="primary" disabled={importing || parsingBroker || parsed.rows.length === 0} onClick={handleImport}>
-            {importing ? 'Importing…' : `Import ${parsed.rows.length} trade${parsed.rows.length === 1 ? '' : 's'}`}
+          <Button type="button" variant="primary" disabled={importing || parsed.rows.length === 0} onClick={handleImport}>
+            {importing ? 'Restoring…' : `Import ${parsed.rows.length} trade${parsed.rows.length === 1 ? '' : 's'}`}
           </Button>
         </div>
       </div>

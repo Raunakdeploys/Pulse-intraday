@@ -11,40 +11,6 @@ export const DEFAULT_USER_PREFERENCES = {
   theme: 'light-editorial',
 };
 
-export const PLAN_CATALOG = {
-  FREE: {
-    tier: 'FREE',
-    label: 'Starter Free',
-    monthlyPriceInr: 0,
-    annualPriceInr: 0,
-    annualSavingsInr: 0,
-    dailyAiLimit: 5,
-    features: [
-      '5 multi-model AI debates per day',
-      'Zerodha / Groww / Upstox / Dhan CSV FIFO tradebook import',
-      'Indian brokerage & STT charges + Mistake Autopsy + Scorecard',
-    ],
-  },
-  PRO: {
-    tier: 'PRO',
-    label: 'Active Trader Pro',
-    monthlyPriceInr: 499,
-    annualPriceInr: 3999,
-    annualSavingsInr: 1989,
-    dailyAiLimit: 100,
-    features: [
-      '100 multi-model AI debates per day',
-      'Priority multi-stock head-to-head comparisons',
-      'CA ITR-3 Speculative Turnover CSV + Mistake Autopsy & AI Coach',
-    ],
-  },
-};
-
-export function getTodayIstDate(now = new Date()) {
-  const istMs = now.getTime() + 5.5 * 60 * 60 * 1000;
-  return new Date(istMs).toISOString().slice(0, 10);
-}
-
 function ensureColumn(db, table, column, definition) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   if (!cols.includes(column)) {
@@ -138,53 +104,6 @@ export function ensurePulseSchema(customDb = null) {
       token_hash TEXT PRIMARY KEY,
       revoked_at TEXT NOT NULL
     );
-
-    CREATE TABLE IF NOT EXISTS user_tip_checks (
-      id TEXT PRIMARY KEY,
-      user_email TEXT NOT NULL,
-      symbol TEXT NOT NULL,
-      input_text TEXT NOT NULL,
-      source_url TEXT,
-      verdict_label TEXT NOT NULL,
-      risk_score INTEGER NOT NULL DEFAULT 50,
-      summary_plain TEXT NOT NULL,
-      summary_pro TEXT NOT NULL DEFAULT '',
-      hindi_summary TEXT NOT NULL DEFAULT '',
-      matched_evidence_json TEXT NOT NULL DEFAULT '[]',
-      red_flags_json TEXT NOT NULL DEFAULT '[]',
-      next_safe_check TEXT NOT NULL DEFAULT '',
-      model_used TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS user_challenge_decisions (
-      id TEXT PRIMARY KEY,
-      user_email TEXT NOT NULL,
-      symbol TEXT NOT NULL,
-      side TEXT NOT NULL,
-      planned_capital REAL NOT NULL,
-      entry_price REAL,
-      stop_loss REAL,
-      user_thesis TEXT NOT NULL DEFAULT '',
-      bull_points_json TEXT NOT NULL DEFAULT '[]',
-      bear_counterpoints_json TEXT NOT NULL DEFAULT '[]',
-      decision TEXT NOT NULL DEFAULT 'PENDING',
-      saved_amount_inr REAL NOT NULL DEFAULT 0,
-      risk_warning_level TEXT NOT NULL DEFAULT 'MODERATE',
-      ai_verdict_json TEXT NOT NULL DEFAULT '{}',
-      model_used TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL,
-      updated_at TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS symbol_research_cache (
-      cache_key TEXT PRIMARY KEY,
-      symbol TEXT NOT NULL,
-      evidence_hash TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      expires_at TEXT NOT NULL
-    );
   `);
 
   ensureColumn(db, 'journal_trades', 'updated_at', 'TEXT');
@@ -204,19 +123,11 @@ export function ensurePulseSchema(customDb = null) {
   ensureColumn(db, 'registered_accounts', 'last_login_at', 'TEXT');
   ensureColumn(db, 'registered_accounts', 'created_at', 'TEXT');
   ensureColumn(db, 'registered_accounts', 'updated_at', 'TEXT');
-  ensureColumn(db, 'registered_accounts', 'plan_tier', "TEXT NOT NULL DEFAULT 'FREE'");
-  ensureColumn(db, 'registered_accounts', 'usage_date', 'TEXT');
-  ensureColumn(db, 'registered_accounts', 'daily_ai_used', 'INTEGER NOT NULL DEFAULT 0');
-  ensureColumn(db, 'registered_accounts', 'total_ai_calls', 'INTEGER NOT NULL DEFAULT 0');
-  ensureColumn(db, 'registered_accounts', 'estimated_ai_cost_inr', 'REAL NOT NULL DEFAULT 0');
 
   db.exec('UPDATE journal_trades SET updated_at = created_at WHERE updated_at IS NULL;');
   db.exec('CREATE INDEX IF NOT EXISTS idx_journal_user_created ON journal_trades(user_email, created_at DESC);');
   db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_user_created ON price_alerts(user_email, created_at DESC);');
   db.exec('CREATE INDEX IF NOT EXISTS idx_accounts_sub ON registered_accounts(google_sub);');
-  db.exec('CREATE INDEX IF NOT EXISTS idx_tip_checks_user_created ON user_tip_checks(user_email, created_at DESC);');
-  db.exec('CREATE INDEX IF NOT EXISTS idx_challenges_user_created ON user_challenge_decisions(user_email, created_at DESC);');
-  db.exec('CREATE INDEX IF NOT EXISTS idx_research_cache_symbol ON symbol_research_cache(symbol, expires_at);');
 
   const countRow = db.prepare('SELECT COUNT(*) AS count FROM journal_trades').get();
   if (countRow.count === 0) {
@@ -365,10 +276,6 @@ export function getSessionSecret() {
     process.env.GEMINI_API_KEY ||
     'pulse_intraday_default_hmac_key_v1'
   );
-}
-
-export function getOtpSecret() {
-  return process.env.OTP_SECRET || getSessionSecret();
 }
 
 export function signHmacToken(payload, prefix = 'pulse_v1') {
@@ -689,91 +596,3 @@ export function revokeSessionToken(db, token) {
 export function hashOtp(email, code) {
   return sha256(`${String(email).trim().toLowerCase()}:${String(code).trim()}`);
 }
-
-export function getUserQuotaSnapshot(db, email, now = new Date()) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const todayIst = getTodayIstDate(now);
-  const account = cleanEmail ? getAccountByEmail(db, cleanEmail) : null;
-  const rawTier = String(account?.plan_tier || 'FREE').toUpperCase();
-  const planMeta = PLAN_CATALOG[rawTier] || PLAN_CATALOG.FREE;
-  const sameDay = account?.usage_date === todayIst;
-  const dailyAiUsed = sameDay ? Math.max(0, Number(account?.daily_ai_used || 0)) : 0;
-  const remainingToday = Math.max(0, planMeta.dailyAiLimit - dailyAiUsed);
-
-  return {
-    tier: planMeta.tier,
-    planLabel: planMeta.label,
-    monthlyPriceInr: planMeta.monthlyPriceInr,
-    annualPriceInr: planMeta.annualPriceInr,
-    annualSavingsInr: planMeta.annualSavingsInr,
-    dailyAiUsed,
-    dailyAiLimit: planMeta.dailyAiLimit,
-    remainingToday,
-    totalAiCalls: Math.max(0, Number(account?.total_ai_calls || 0)),
-    estimatedAiCostInr: Number(Number(account?.estimated_ai_cost_inr || 0).toFixed(2)),
-    usageDate: todayIst,
-    paymentGatewayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
-    catalog: Object.values(PLAN_CATALOG),
-  };
-}
-
-export function consumeAiQuota(db, email, { estimatedCostInr = 0.65, now = new Date() } = {}) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!cleanEmail) {
-    return { allowed: false, quota: getUserQuotaSnapshot(db, '', now) };
-  }
-
-  const todayIst = getTodayIstDate(now);
-  let account = getAccountByEmail(db, cleanEmail);
-  if (!account) {
-    upsertAccount(db, {
-      email: cleanEmail,
-      displayName: cleanEmail.split('@')[0],
-      authProvider: 'session',
-    });
-    account = getAccountByEmail(db, cleanEmail);
-  }
-
-  const currentSnapshot = getUserQuotaSnapshot(db, cleanEmail, now);
-  if (currentSnapshot.dailyAiUsed >= currentSnapshot.dailyAiLimit) {
-    return {
-      allowed: false,
-      quota: currentSnapshot,
-    };
-  }
-
-  const nextDaily = currentSnapshot.dailyAiUsed + 1;
-  const nextTotal = Math.max(0, Number(account?.total_ai_calls || 0)) + 1;
-  const nextCost = Number(
-    (Math.max(0, Number(account?.estimated_ai_cost_inr || 0)) + Math.max(0, Number(estimatedCostInr || 0))).toFixed(2)
-  );
-  const nowIso = now.toISOString();
-
-  db.prepare(`
-    UPDATE registered_accounts
-    SET usage_date = ?,
-        daily_ai_used = ?,
-        total_ai_calls = ?,
-        estimated_ai_cost_inr = ?,
-        updated_at = ?
-    WHERE email = ?
-  `).run(todayIst, nextDaily, nextTotal, nextCost, nowIso, cleanEmail);
-
-  return {
-    allowed: true,
-    quota: getUserQuotaSnapshot(db, cleanEmail, now),
-  };
-}
-
-export function setUserPlanTier(db, email, tier = 'PRO') {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const targetTier = PLAN_CATALOG[String(tier || '').toUpperCase()] ? String(tier).toUpperCase() : 'FREE';
-  const nowIso = new Date().toISOString();
-  db.prepare(`
-    UPDATE registered_accounts
-    SET plan_tier = ?, updated_at = ?
-    WHERE email = ?
-  `).run(targetTier, nowIso, cleanEmail);
-  return getUserQuotaSnapshot(db, cleanEmail);
-}
-

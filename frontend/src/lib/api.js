@@ -65,12 +65,6 @@ export const pulseApi = {
     request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(prefs) }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   getTrades: () => request('/api/trades'),
-  getTradeAutopsy: () => request('/api/trades/autopsy'),
-  getPlanStatus: () => request('/api/plan'),
-  createPlanCheckout: (billingCycle = 'annual') =>
-    request('/api/plan/checkout', { method: 'POST', body: JSON.stringify({ billingCycle }) }),
-  activateProPass: (code) =>
-    request('/api/plan/activate-pass', { method: 'POST', body: JSON.stringify({ code }) }),
   createTrade: (payload) =>
     request('/api/trades', { method: 'POST', body: JSON.stringify(payload) }),
   importTrades: (trades) =>
@@ -121,26 +115,4 @@ export const pulseApi = {
   runShock: (shockId, payload = {}) =>
     request(`/api/shocks/${encodeURIComponent(shockId)}/run`, { method: 'POST', body: JSON.stringify(payload) }),
   getAudit: (runId) => request(`/api/audit/${encodeURIComponent(runId)}`),
-
-  // Zero-Friction Broker Parser & Anti-Loss Co-Pilot APIs
-  parseBrokerTrades: (payload) =>
-    request('/api/trades/parse-broker', { method: 'POST', body: JSON.stringify(payload) }),
-  checkTip: (payload) =>
-    request('/api/copilot/tip-check', { method: 'POST', body: JSON.stringify(payload) }),
-  getTipChecks: () => request('/api/copilot/tip-checks'),
-  runChallenge: (payload) =>
-    request('/api/copilot/challenge', { method: 'POST', body: JSON.stringify(payload) }),
-  recordChallengeDecision: (id, decision) =>
-    request(`/api/copilot/challenge/${encodeURIComponent(id)}/decision`, {
-      method: 'POST',
-      body: JSON.stringify({ decision }),
-    }),
-  getCopilotDiagnostics: (capital = 500000) =>
-    request(`/api/copilot/diagnostics?capital=${encodeURIComponent(capital)}`),
-  generateMorningBrief: (lang = 'en') =>
-    request('/api/copilot/brief', { method: 'POST', body: JSON.stringify({ lang }) }),
-  syncCopilotState: (payload) =>
-    request('/api/copilot/sync-state', { method: 'POST', body: JSON.stringify(payload) }),
-  checkLiveAlerts: () =>
-    request('/api/alerts/check-live', { method: 'POST' }),
 };

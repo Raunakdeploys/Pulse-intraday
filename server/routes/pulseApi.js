@@ -4,16 +4,13 @@ import { ThinkingLevel, Type } from '@google/genai';
 import { buildDefaultInvokeModelFn, createAiClient, getModelConfig } from '../agents/researchDesk.js';
 import { createId, ensureInstrument } from '../db/database.js';
 import {
-  consumeAiQuota,
   createSession,
   ensurePulseSchema,
   getAccountByEmail,
   getSessionByToken,
-  getUserQuotaSnapshot,
   hashOtp,
   hashPassword,
   revokeSessionToken,
-  setUserPlanTier,
   updateAccountPreferences,
   upsertAccount,
   verifyPassword,
@@ -33,7 +30,6 @@ import {
   formatNvidiaSafeError,
   getNvidiaModelConfig,
   isNvidiaConfigured,
-  pingNvidiaNim,
   runNvidiaQuickDebate,
   runNvidiaQuickReasoning,
 } from '../providers/nvidiaNim.js';
@@ -53,18 +49,6 @@ import {
 } from '../services/qualityGate.js';
 import { runPythonScript } from '../services/pythonBridge.js';
 import { runStockComparison } from '../services/stockCompare.js';
-import { parseBrokerTradebook } from '../services/brokerParser.js';
-import {
-  computeBehavioralDiagnostics,
-  formatCopilotError,
-  formatTipCheckRow,
-  generateMorningChaiBrief,
-  recordChallengeDecision,
-  runDevilsAdvocateChallenge,
-  runTipRealityCheck,
-  syncCopilotState,
-} from '../services/copilotService.js';
-import { analyzeTradeAutopsy, buildTaxAuditRows, computeIndianIntradayCharges } from '../services/tradeAutopsy.js';
 
 async function resolveSymbolSafe(marketAdapter, db, rawInput) {
   if (typeof marketAdapter?.resolveSymbol === 'function') {
@@ -317,15 +301,6 @@ export function createPulseRouter({
       nvidiaModels: getNvidiaModelConfig(),
       tradesCount: tradesRow.count,
       providers,
-      timestamp: new Date().toISOString(),
-    });
-  });
-
-  router.get('/health/nvidia', async (req, res) => {
-    const result = await pingNvidiaNim();
-    const statusCode = result.ok ? 200 : result.configured ? 502 : 503;
-    return res.status(statusCode).json({
-      ...result,
       timestamp: new Date().toISOString(),
     });
   });
@@ -756,96 +731,13 @@ export function createPulseRouter({
 
   router.get('/auth/me', requireSession, (req, res) => {
     const account = getAccountByEmail(db, req.session.email);
-    const plan = getUserQuotaSnapshot(db, req.session.email);
     res.json({
       user: {
         ...req.session,
         loginCount: account?.login_count || 1,
         lastLoginAt: account?.last_login_at || null,
-        plan,
       },
     });
-  });
-
-  router.get('/plan', requireSession, (req, res) => {
-    res.json({ plan: getUserQuotaSnapshot(db, req.session.email) });
-  });
-
-  router.post('/plan/checkout', requireSession, async (req, res) => {
-    const keyId = process.env.RAZORPAY_KEY_ID || '';
-    const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
-    const billingCycle = String(req.body?.billingCycle || 'annual').toLowerCase() === 'monthly' ? 'monthly' : 'annual';
-    const amountPaise = billingCycle === 'monthly' ? 49900 : 399900;
-
-    if (!keyId || !keySecret) {
-      return res.status(501).json({
-        error:
-          'Live Razorpay checkout requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in server environment variables.',
-        code: 'PAYMENT_GATEWAY_NOT_CONFIGURED',
-      });
-    }
-
-    try {
-      const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`, 'utf8').toString('base64')}`;
-      const orderRes = await fetchFn('https://api.razorpay.com/v1/orders', {
-        method: 'POST',
-        headers: {
-          Authorization: authHeader,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          amount: amountPaise,
-          currency: 'INR',
-          receipt: `pulse_${Date.now()}`,
-          notes: {
-            email: req.session.email,
-            tier: 'PRO',
-            billingCycle,
-          },
-        }),
-      });
-      const orderJson = await orderRes.json().catch(() => ({}));
-      if (!orderRes.ok || !orderJson?.id) {
-        return res.status(502).json({
-          error: orderJson?.error?.description || 'Failed to create Razorpay checkout order.',
-          code: 'RAZORPAY_ORDER_FAILED',
-        });
-      }
-      return res.status(201).json({
-        orderId: orderJson.id,
-        amount: orderJson.amount,
-        currency: orderJson.currency,
-        billingCycle,
-        keyId,
-        planTier: 'PRO',
-      });
-    } catch (err) {
-      return res.status(502).json({
-        error: err?.message || 'Razorpay checkout initialization failed.',
-        code: 'RAZORPAY_ORDER_FAILED',
-      });
-    }
-  });
-
-  router.post('/plan/activate-pass', requireSession, (req, res) => {
-    const configuredCode = String(process.env.PRO_INVITE_CODE || '').trim();
-    const submittedCode = String(req.body?.code || '').trim();
-    if (!configuredCode) {
-      return res.status(501).json({
-        error: 'Founder invite pass redemption is not enabled on this server.',
-        code: 'INVITE_PASS_NOT_CONFIGURED',
-      });
-    }
-    const a = Buffer.from(configuredCode, 'utf8');
-    const b = Buffer.from(submittedCode, 'utf8');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      return res.status(400).json({
-        error: 'Invalid Pro invite code.',
-        code: 'INVALID_INVITE_CODE',
-      });
-    }
-    const plan = setUserPlanTier(db, req.session.email, 'PRO');
-    return res.json({ ok: true, plan });
   });
 
   router.patch('/auth/preferences', requireSession, (req, res) => {
@@ -1100,85 +992,6 @@ export function createPulseRouter({
       .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
       .all(req.session.email);
     res.json({ trades });
-  });
-
-  router.get('/trades/autopsy', requireSession, (req, res) => {
-    const trades = db
-      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
-      .all(req.session.email);
-    const autopsy = analyzeTradeAutopsy(trades);
-    const chargesByTradeId = {};
-    for (const t of trades) {
-      chargesByTradeId[t.id] = computeIndianIntradayCharges(t);
-    }
-    res.json({ autopsy, chargesByTradeId });
-  });
-
-  router.get('/trades/tax-report', requireSession, (req, res) => {
-    const trades = db
-      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY session_date ASC, created_at ASC')
-      .all(req.session.email);
-    const autopsy = analyzeTradeAutopsy(trades);
-    const rows = buildTaxAuditRows(trades);
-    if (req.query.format === 'json') {
-      return res.json({
-        exportedAt: new Date().toISOString(),
-        accountEmail: req.session.email,
-        methodology: 'ICAI Speculative Intraday Business Turnover (sum of absolute profit and loss per closed trade)',
-        summary: {
-          settledTrades: autopsy.settledTrades,
-          speculativeTurnoverInr: autopsy.speculativeTurnoverInr,
-          grossPnlInr: autopsy.grossPnlInr,
-          totalChargesInr: autopsy.totalChargesInr,
-          netAfterChargesInr: autopsy.netAfterChargesInr,
-          chargesBreakdown: autopsy.chargesBreakdown,
-        },
-        rows,
-      });
-    }
-
-    const headers = [
-      'session_date',
-      'symbol',
-      'side',
-      'setup',
-      'status',
-      'quantity',
-      'entry_price',
-      'exit_price',
-      'gross_pnl_inr',
-      'abs_speculative_turnover_inr',
-      'brokerage_inr',
-      'stt_inr',
-      'exchange_txn_inr',
-      'sebi_fee_inr',
-      'stamp_duty_inr',
-      'gst_inr',
-      'total_charges_inr',
-      'net_after_charges_inr',
-    ];
-    const numericCols = new Set([
-      'quantity',
-      'entry_price',
-      'exit_price',
-      'gross_pnl_inr',
-      'abs_speculative_turnover_inr',
-      'brokerage_inr',
-      'stt_inr',
-      'exchange_txn_inr',
-      'sebi_fee_inr',
-      'stamp_duty_inr',
-      'gst_inr',
-      'total_charges_inr',
-      'net_after_charges_inr',
-    ]);
-    const csv = [
-      headers.join(','),
-      ...rows.map((r) => headers.map((h) => escapeCsvCell(r[h], numericCols.has(h))).join(',')),
-    ].join('\n');
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="pulse-intraday-ca-tax-report.csv"');
-    return res.send(csv);
   });
 
   router.post('/trades', requireSession, async (req, res) => {
@@ -1745,15 +1558,6 @@ export function createPulseRouter({
   // 5. Server-Side Multi-Model Gemini AI Debate Analyzer (No fake heuristics; honest errors when unconfigured)
   router.post('/analyze', requireSession, async (req, res) => {
     try {
-      const preQuota = getUserQuotaSnapshot(db, req.session.email);
-      if (preQuota.remainingToday <= 0) {
-        return res.status(429).json({
-          error: `Daily AI debate quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
-          code: 'QUOTA_EXCEEDED',
-          quota: preQuota,
-        });
-      }
-
       const { mode = 'equity_deep_dive', symbol = 'RELIANCE', side = 'LONG', entryPrice, stopLoss, targetPrice, setup = '', notes = '' } = req.body || {};
       const resolution = await resolveSymbolSafe(marketAdapter, db, symbol || 'RELIANCE');
       const cleanSymbol = resolution.resolvedSymbol || String(symbol || 'RELIANCE').trim().toUpperCase();
@@ -1867,17 +1671,6 @@ export function createPulseRouter({
           error:
             'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets or Vercel Environment Variables to run the multi-model AI debate.',
           code: 'GEMINI_KEY_MISSING',
-        });
-      }
-
-      const quotaUsage = consumeAiQuota(db, req.session.email, {
-        estimatedCostInr: mode === 'multi_agent_desk' ? 0.85 : 0.45,
-      });
-      if (!quotaUsage.allowed) {
-        return res.status(429).json({
-          error: `Daily AI debate quota reached (${quotaUsage.quota.dailyAiUsed}/${quotaUsage.quota.dailyAiLimit}).`,
-          code: 'QUOTA_EXCEEDED',
-          quota: quotaUsage.quota,
         });
       }
 
@@ -2387,7 +2180,6 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         marketRegime,
         analyticsSummary: analytics.plainLanguageSummary,
         analysis,
-        quota: quotaUsage.quota,
       });
     } catch (err) {
       const safeMsg = sanitizeErrorMessage(err);
@@ -2402,15 +2194,6 @@ Decide which model had stronger verified evidence, explain their exact clash in 
   // 6. Live Multi-Stock Comparison & Cross-Model Debate Endpoint
   router.post('/compare', requireSession, async (req, res) => {
     try {
-      const preQuota = getUserQuotaSnapshot(db, req.session.email);
-      if (preQuota.remainingToday <= 0) {
-        return res.status(429).json({
-          error: `Daily AI debate quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
-          code: 'QUOTA_EXCEEDED',
-          quota: preQuota,
-        });
-      }
-
       const { symbols, capital, riskPct, horizonDays, userGoal } = req.body || {};
       const result = await runStockComparison(db, marketAdapter, {
         symbols,
@@ -2420,250 +2203,12 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         userGoal,
         invokeModelFn: injectedInvokeModelFn,
       });
-      if (result && !result.insufficientData) {
-        const quotaUsage = consumeAiQuota(db, req.session.email, { estimatedCostInr: 0.95 });
-        return res.json({ ...result, quota: quotaUsage.quota });
-      }
       return res.json(result);
     } catch (err) {
       return res.status(err.status || 500).json({
         error: err.message,
         code: err.code || undefined,
       });
-    }
-  });
-
-  // 7. Zero-Friction Multi-Broker CSV / Tradebook Auto-Parser (Zerodha, Dhan, Upstox, Groww, Angel One)
-  router.post('/trades/parse-broker', requireSession, (req, res) => {
-    try {
-      const { rawText = '', broker = 'auto' } = req.body || {};
-      const result = parseBrokerTradebook(rawText, { broker });
-      return res.json(result);
-    } catch (err) {
-      return res.status(400).json({ error: err.message || 'Could not parse broker tradebook CSV.' });
-    }
-  });
-
-  // 8. Anti-Loss Co-Pilot Endpoints (Real live Gemini + NSE evidence + Deterministic Diagnostics)
-  router.post('/copilot/tip-check', requireSession, async (req, res) => {
-    try {
-      const { rawText, symbol, sourceUrl } = req.body || {};
-      const result = await runTipRealityCheck({
-        db,
-        marketAdapter,
-        userEmail: req.session.email,
-        rawText,
-        explicitSymbol: symbol,
-        sourceUrl,
-        invokeModelFn: injectedInvokeModelFn,
-      });
-      return res.status(201).json(result);
-    } catch (err) {
-      const e = formatCopilotError(err);
-      return res.status(e.status).json({ error: e.message, code: e.code });
-    }
-  });
-
-  router.get('/copilot/tip-checks', requireSession, (req, res) => {
-    const rows = db
-      .prepare('SELECT * FROM user_tip_checks WHERE user_email = ? ORDER BY created_at DESC LIMIT 30')
-      .all(req.session.email)
-      .map(formatTipCheckRow);
-    return res.json({ tipChecks: rows });
-  });
-
-  router.post('/copilot/challenge', requireSession, async (req, res) => {
-    try {
-      const { symbol, side, plannedCapital, entryPrice, stopLoss, userThesis } = req.body || {};
-      const result = await runDevilsAdvocateChallenge({
-        db,
-        marketAdapter,
-        userEmail: req.session.email,
-        symbol,
-        side,
-        plannedCapital,
-        entryPrice,
-        stopLoss,
-        userThesis,
-        invokeModelFn: injectedInvokeModelFn,
-      });
-      return res.status(201).json(result);
-    } catch (err) {
-      const e = formatCopilotError(err);
-      return res.status(e.status).json({ error: e.message, code: e.code });
-    }
-  });
-
-  router.post('/copilot/challenge/:id/decision', requireSession, (req, res) => {
-    try {
-      const { decision } = req.body || {};
-      const updated = recordChallengeDecision({
-        db,
-        userEmail: req.session.email,
-        challengeId: req.params.id,
-        decision,
-      });
-      const trades = db
-        .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
-        .all(req.session.email);
-      const diagnostics = computeBehavioralDiagnostics({
-        db,
-        userEmail: req.session.email,
-        trades,
-      });
-      return res.json({ challenge: updated, diagnostics });
-    } catch (err) {
-      return res.status(err.status || 400).json({ error: err.message });
-    }
-  });
-
-  router.get('/copilot/diagnostics', requireSession, (req, res) => {
-    const capital = Number(req.query.capital) || 500000;
-    const trades = db
-      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
-      .all(req.session.email);
-    const diagnostics = computeBehavioralDiagnostics({
-      db,
-      userEmail: req.session.email,
-      trades,
-      accountCapital: capital,
-    });
-    return res.json(diagnostics);
-  });
-
-  router.post('/copilot/brief', requireSession, async (req, res) => {
-    try {
-      const { lang = 'en' } = req.body || {};
-      const trades = db
-        .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
-        .all(req.session.email);
-      const alerts = db
-        .prepare('SELECT * FROM price_alerts WHERE user_email = ? ORDER BY created_at DESC')
-        .all(req.session.email);
-      const brief = await generateMorningChaiBrief({
-        db,
-        marketAdapter,
-        userEmail: req.session.email,
-        trades,
-        alerts,
-        lang: lang === 'hi' ? 'hi' : 'en',
-        invokeModelFn: injectedInvokeModelFn,
-      });
-      return res.json(brief);
-    } catch (err) {
-      const e = formatCopilotError(err);
-      return res.status(e.status).json({ error: e.message, code: e.code });
-    }
-  });
-
-  router.post('/copilot/sync-state', requireSession, (req, res) => {
-    const { tipChecks = [], challenges = [] } = req.body || {};
-    syncCopilotState({ db, userEmail: req.session.email, tipChecks, challenges });
-    const trades = db
-      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
-      .all(req.session.email);
-    return res.json(
-      computeBehavioralDiagnostics({
-        db,
-        userEmail: req.session.email,
-        trades,
-      })
-    );
-  });
-
-  // 9. Live Thesis-Drift & Price Alert Checker
-  router.post('/alerts/check-live', requireSession, async (req, res) => {
-    try {
-      const alerts = db
-        .prepare('SELECT * FROM price_alerts WHERE user_email = ? AND active = 1 ORDER BY created_at DESC LIMIT 20')
-        .all(req.session.email);
-      const trades = db
-        .prepare("SELECT * FROM journal_trades WHERE user_email = ? AND status = 'OPEN' ORDER BY created_at DESC LIMIT 10")
-        .all(req.session.email);
-
-      const symbols = Array.from(
-        new Set([...alerts.map((a) => a.symbol), ...trades.map((t) => t.symbol)].filter(Boolean))
-      ).slice(0, 8);
-
-      const quoteMap = new Map();
-      const riskHeadlinesMap = new Map();
-
-      await Promise.all(
-        symbols.map(async (sym) => {
-          const q = await (
-            sym === 'NIFTY 50' || sym === 'NIFTY50'
-              ? marketAdapter.getBenchmarkQuote()
-              : marketAdapter.getQuote(sym, { allowFixture: false })
-          ).catch(() => ({ normalized: null }));
-          if (q?.normalized) quoteMap.set(sym, q.normalized);
-
-          if (sym !== 'NIFTY 50') {
-            const ev = await gatherSymbolEvidence(db, { symbol: sym, marketAdapter }).catch(() => ({ items: [] }));
-            const negItems = (ev.items || []).filter(
-              (item) =>
-                item.trust_status !== 'quarantined_injection' &&
-                /(miss|downgrade|loss|lawsuit|sebi|penalty|investigation|default|resign|pledge|decline|weak|cut)/i.test(
-                  `${item.title || ''} ${item.excerpt || ''}`
-                )
-            );
-            if (negItems.length > 0) {
-              riskHeadlinesMap.set(
-                sym,
-                negItems.slice(0, 2).map((n) => ({ publisher: n.publisher, title: n.title, publishedAt: n.published_at }))
-              );
-            }
-          }
-        })
-      );
-
-      const alertUpdates = alerts.map((al) => {
-        const q = quoteMap.get(al.symbol);
-        const ltp = q?.lastPrice ?? null;
-        let hit = Boolean(al.triggered);
-        if (ltp !== null) {
-          if (al.condition === 'ABOVE' && ltp >= Number(al.target_value)) hit = true;
-          if (al.condition === 'BELOW' && ltp <= Number(al.target_value)) hit = true;
-          if (hit && !al.triggered) {
-            db.prepare('UPDATE price_alerts SET triggered = 1 WHERE id = ? AND user_email = ?').run(al.id, req.session.email);
-          }
-        }
-        return {
-          ...al,
-          triggered: hit ? 1 : 0,
-          livePrice: ltp,
-          changePct: q?.changePct ?? null,
-          riskHeadlines: riskHeadlinesMap.get(al.symbol) || [],
-        };
-      });
-
-      const openTradeDrift = trades.map((t) => {
-        const q = quoteMap.get(t.symbol);
-        const ltp = q?.lastPrice ?? null;
-        const stopBreached =
-          ltp !== null &&
-          Number(t.stop_loss) > 0 &&
-          (t.side === 'SHORT' ? ltp >= Number(t.stop_loss) : ltp <= Number(t.stop_loss));
-        const riskHeadlines = riskHeadlinesMap.get(t.symbol) || [];
-        return {
-          tradeId: t.id,
-          symbol: t.symbol,
-          side: t.side,
-          entryPrice: t.entry_price,
-          stopLoss: t.stop_loss,
-          livePrice: ltp,
-          stopBreached,
-          riskHeadlines,
-          thesisStatus: stopBreached ? 'STOP BREACHED' : riskHeadlines.length > 0 ? 'WEAKENED BY NEWS' : 'INTACT',
-        };
-      });
-
-      return res.json({
-        checkedAt: new Date().toISOString(),
-        alerts: alertUpdates,
-        openTradeDrift,
-      });
-    } catch (err) {
-      return res.status(500).json({ error: err.message || 'Could not evaluate live alert thresholds.' });
     }
   });
 

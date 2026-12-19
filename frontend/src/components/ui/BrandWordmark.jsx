@@ -5,7 +5,7 @@ export function BrandWordmark({ size = 'md', className }) {
     <span
       className={cn(
         'brand-wordmark inline-flex items-center whitespace-nowrap shrink-0 select-none text-[#1d1d1f] dark:text-white',
-        size === 'sm' ? 'text-[15.5px]' : 'text-[18.5px] sm:text-[19.5px]',
+        size === 'sm' ? 'text-[15px]' : 'text-[18px] sm:text-[19px]',
         className
       )}
     >

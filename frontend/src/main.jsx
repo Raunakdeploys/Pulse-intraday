@@ -1,5 +1,6 @@
-import '@fontsource-variable/hanken-grotesk';
+import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/syne';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '@/App';

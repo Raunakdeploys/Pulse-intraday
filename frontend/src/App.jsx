@@ -22,7 +22,6 @@ import {
   saveAlertsBackup,
   saveJournalBackup,
 } from '@/lib/journalBackup';
-import { computeCopilotSyncIfNeeded, saveCopilotBackup } from '@/lib/copilotBackup';
 import { cn } from '@/lib/utils';
 
 const queryClient = new QueryClient({
@@ -83,7 +82,6 @@ function PulseAppShell() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [inspectedTrade, setInspectedTrade] = useState(null);
   const [analyzerSeedTrade, setAnalyzerSeedTrade] = useState(null);
-  const [analyzerModeIntent, setAnalyzerModeIntent] = useState(null);
   const [postAuthRedirect, setPostAuthRedirect] = useState('/workspace/overview');
   const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
   const [completingOAuth, setCompletingOAuth] = useState(false);
@@ -163,15 +161,8 @@ function PulseAppShell() {
     enabled: isAuthenticated,
   });
 
-  const { data: diagnosticsData } = useQuery({
-    queryKey: ['pulse-copilot-diagnostics'],
-    queryFn: () => pulseApi.getCopilotDiagnostics(),
-    enabled: isAuthenticated,
-  });
-
   const trades = tradesData?.trades || [];
   const alerts = alertsData?.alerts || [];
-  const diagnostics = diagnosticsData || null;
 
   // Reconcile server journal with browser localStorage backup across page refreshes / ephemeral serverless containers
   useEffect(() => {
@@ -217,31 +208,6 @@ function PulseAppShell() {
     };
   }, [isAuthenticated, user?.email, alertsData?.alerts, qc]);
 
-  // Reconcile server Anti-Loss Co-Pilot state with browser localStorage backup across serverless restarts
-  useEffect(() => {
-    if (!isAuthenticated || !user?.email || !diagnosticsData) return;
-    let cancelled = false;
-    const syncPayload = computeCopilotSyncIfNeeded(user.email, diagnosticsData);
-    if (!syncPayload) return;
-
-    pulseApi
-      .syncCopilotState(syncPayload)
-      .then((res) => {
-        if (cancelled || !res) return;
-        saveCopilotBackup(user.email, {
-          tipChecks: res.recentTipChecks || [],
-          challenges: res.recentChallenges || [],
-        });
-        qc.setQueryData(['pulse-copilot-diagnostics'], res);
-      })
-      .catch(() => {
-        // Ignore offline errors cleanly
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated, user?.email, diagnosticsData, qc]);
-
   const createTradeMut = useMutation({
     mutationFn: (payload) => pulseApi.createTrade(payload),
     onSuccess: (res) => {
@@ -249,7 +215,6 @@ function PulseAppShell() {
         recordBackupUpsert(user.email, res.trade);
       }
       qc.invalidateQueries({ queryKey: ['pulse-trades'] });
-      qc.invalidateQueries({ queryKey: ['pulse-copilot-diagnostics'] });
     },
   });
 
@@ -261,7 +226,6 @@ function PulseAppShell() {
       }
       setInspectedTrade((cur) => (cur && res?.trade && cur.id === res.trade.id ? res.trade : cur));
       qc.invalidateQueries({ queryKey: ['pulse-trades'] });
-      qc.invalidateQueries({ queryKey: ['pulse-copilot-diagnostics'] });
     },
   });
 
@@ -273,7 +237,6 @@ function PulseAppShell() {
       }
       setInspectedTrade((cur) => (cur && cur.id === id ? null : cur));
       qc.invalidateQueries({ queryKey: ['pulse-trades'] });
-      qc.invalidateQueries({ queryKey: ['pulse-copilot-diagnostics'] });
     },
   });
 
@@ -696,30 +659,15 @@ function PulseAppShell() {
                   trades={trades}
                   alerts={alerts}
                   user={user}
-                  diagnostics={diagnostics}
                   analyzerSeedTrade={analyzerSeedTrade}
-                  analyzerModeIntent={analyzerModeIntent}
                   onSelectTrade={setInspectedTrade}
                   onCreateTrade={(payload) => createTradeMut.mutateAsync(payload)}
                   onDeleteTrade={(id) => deleteTradeMut.mutateAsync(id)}
-                  onCreateBatch={async (rows) => {
-                    const out = await handleCreateBatch(rows);
-                    qc.invalidateQueries({ queryKey: ['pulse-copilot-diagnostics'] });
-                    return out;
-                  }}
+                  onCreateBatch={handleCreateBatch}
                   onRunAiAudit={(t) => {
                     setAnalyzerSeedTrade(t);
-                    setAnalyzerModeIntent(null);
                     navigate('/workspace/analyzer');
                   }}
-                  onNavigateAnalyzer={(modeTarget) => {
-                    setAnalyzerSeedTrade(null);
-                    setAnalyzerModeIntent(modeTarget || 'multi_agent_desk');
-                    navigate('/workspace/analyzer');
-                  }}
-                  onDiagnosticsUpdated={() =>
-                    qc.invalidateQueries({ queryKey: ['pulse-copilot-diagnostics'] })
-                  }
                   onOpenLogModal={() => setLogModalOpen(true)}
                   onOpenImportModal={() => setImportModalOpen(true)}
                   onCreateAlert={(p) => createAlertMut.mutateAsync(p)}
@@ -841,16 +789,12 @@ function WorkspaceRouteRouter({
   trades,
   alerts,
   user,
-  diagnostics,
   analyzerSeedTrade,
-  analyzerModeIntent,
   onSelectTrade,
   onCreateTrade,
   onDeleteTrade,
   onCreateBatch,
   onRunAiAudit,
-  onNavigateAnalyzer,
-  onDiagnosticsUpdated,
   onOpenLogModal,
   onOpenImportModal,
   onCreateAlert,
@@ -885,16 +829,7 @@ function WorkspaceRouteRouter({
           onDeleteAlert={onDeleteAlert}
         />
       ) : tab === 'analyzer' ? (
-        <AiAnalyzerView
-          key={`${analyzerSeedTrade?.id || 'default'}_${analyzerModeIntent || 'none'}`}
-          seedTrade={analyzerSeedTrade}
-          initialMode={analyzerModeIntent}
-          userEmail={user?.email}
-          diagnostics={diagnostics}
-          onDiagnosticsUpdated={onDiagnosticsUpdated}
-          user={user}
-          onNavigate={(nextTab) => navigate(`/workspace/${nextTab}`)}
-        />
+        <AiAnalyzerView key={analyzerSeedTrade?.id || 'default'} seedTrade={analyzerSeedTrade} />
       ) : tab === 'settings' ? (
         <SettingsView
           user={user}
@@ -906,14 +841,12 @@ function WorkspaceRouteRouter({
           trades={trades}
           alerts={alerts}
           compactRows={compactRows}
-          diagnostics={diagnostics}
           onSelectTrade={onSelectTrade}
           onDeleteTrade={onDeleteTrade}
           onCreateBatch={onCreateBatch}
           onOpenLogModal={onOpenLogModal}
           onOpenImportModal={onOpenImportModal}
           onNavigate={(nextTab) => navigate(`/workspace/${nextTab}`)}
-          onNavigateAnalyzer={onNavigateAnalyzer}
         />
       )}
     </div>

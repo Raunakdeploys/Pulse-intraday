@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   AlertTriangle,
@@ -13,7 +12,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Share2,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -30,13 +28,7 @@ import { SymbolSearchInput } from '@/components/ui/SymbolSearchInput';
 import ResearchDeskHub from '@/components/ResearchDeskHub';
 import { ActionAndScenariosInfographic, EpistemicBadge } from '@/components/ResearchInfographics';
 import StockCompareView from '@/components/StockCompareView';
-import OverviewShowcaseView from '@/components/OverviewShowcaseView';
-import {
-  DevilsAdvocateChallenge,
-  TipRealityChecker,
-} from '@/components/AntiLossCopilot';
 import { pulseApi, getStoredToken } from '@/lib/api';
-import { buildScorecardShareText, downloadDisciplineScorecardPng } from '@/lib/disciplineScorecard';
 import { validateTradeFields } from '@/lib/journalBackup';
 import { validateQuoteIntegrity } from '@/lib/marketRange';
 import { cn, formatIndex, formatInr, formatSavedDateTime, formatSignedPct } from '@/lib/utils';
@@ -149,23 +141,753 @@ async function triggerJournalDownload(format) {
   URL.revokeObjectURL(url);
 }
 
-async function triggerTaxReportDownload() {
-  const token = getStoredToken();
-  const res = await fetch('/api/trades/tax-report', {
-    headers: { Authorization: `Bearer ${token}` },
+const OVERVIEW_STATUS_BADGE = {
+  OPEN: { label: 'Open', cls: 'bg-[#EFF6FF] text-[#1D4ED8]' },
+  CLOSED: { label: 'Closed', cls: 'bg-[#ECFDF5] text-[#15803D]' },
+  REVIEW: { label: 'Review', cls: 'bg-[#FFFBEB] text-[#B45309]' },
+};
+
+function CumulativePnlSparkline({ points, isPositive }) {
+  if (!points || points.length < 2) return null;
+
+  const width = 220;
+  const height = 64;
+  const padX = 6;
+  const padY = 8;
+  const minVal = Math.min(0, ...points);
+  const maxVal = Math.max(0, ...points);
+  const range = maxVal - minVal || 1;
+
+  const coords = points.map((val, idx) => {
+    const x = padX + (idx / (points.length - 1)) * (width - padX * 2);
+    const y = padY + ((maxVal - val) / range) * (height - padY * 2);
+    return { x, y };
   });
-  if (!res.ok) throw new Error('CA Tax report export failed.');
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'pulse-intraday-ca-tax-report.csv';
-  a.click();
-  URL.revokeObjectURL(url);
+
+  const linePath = coords
+    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+    .join(' ');
+  const zeroY = padY + ((maxVal - 0) / range) * (height - padY * 2);
+  const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${zeroY.toFixed(1)} L ${coords[0].x.toFixed(1)} ${zeroY.toFixed(1)} Z`;
+
+  const strokeColor = isPositive ? '#16a34a' : '#dc2626';
+  const fillColor = isPositive ? 'rgba(22, 163, 74, 0.12)' : 'rgba(220, 38, 38, 0.12)';
+  const lastPt = coords[coords.length - 1];
+
+  return (
+    <div className="flex flex-col items-start sm:items-end gap-1 shrink-0">
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        aria-label="Cumulative paper P&L sparkline"
+        className="w-full max-w-[220px] h-16 overflow-visible"
+      >
+        <line
+          x1={padX}
+          y1={zeroY}
+          x2={width - padX}
+          y2={zeroY}
+          stroke="#E5E7EB"
+          strokeWidth="1"
+          strokeDasharray="3 3"
+        />
+        <path d={areaPath} fill={fillColor} />
+        <path
+          d={linePath}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx={lastPt.x} cy={lastPt.y} r="3" fill={strokeColor} />
+      </svg>
+      <span className="text-xs text-[#6B7280] tabular-nums">
+        Cumulative curve ({points.length} trades)
+      </span>
+    </div>
+  );
 }
 
-export function OverviewView(props) {
-  return <OverviewShowcaseView {...props} />;
+function OverviewTradeRow({ trade, compact, onClick, onDelete }) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const pnlVal = Number(trade.pnl || 0);
+  const isPos = pnlVal >= 0;
+  const hasExit = trade.exit_price !== null && trade.exit_price !== undefined;
+  const isOpenPending = !hasExit && pnlVal === 0;
+  const savedStamp = formatSavedDateTime(trade.created_at, trade.session_date);
+  const statusMeta = OVERVIEW_STATUS_BADGE[trade.status] || {
+    label: trade.status,
+    cls: 'bg-[#F3F4F6] text-[#4B5563]',
+  };
+  const isLong = trade.side === 'LONG';
+
+  const handleConfirmDelete = async (e) => {
+    e.stopPropagation();
+    if (!onDelete) return;
+    setDeleting(true);
+    try {
+      await onDelete(trade.id);
+      toast.success(`${trade.symbol} deleted from journal.`);
+    } catch (err) {
+      toast.error(err.message || 'Could not delete trade.');
+    } finally {
+      setDeleting(false);
+      setConfirmingDelete(false);
+    }
+  };
+
+  return (
+    <div
+      onClick={() => onClick(trade)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onClick(trade);
+        }
+      }}
+      className={cn(
+        'group w-full flex items-center justify-between gap-3 sm:gap-4 text-left px-5 sm:px-6 hover:bg-[#F9FAFB] transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071e3]/35',
+        compact ? 'py-3' : 'py-4'
+      )}
+    >
+      {/* Left: Company Emblem + Symbol, Metadata & Setup */}
+      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+        <CompanyLogoBadge symbol={trade.symbol} side={trade.side} />
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="text-sm font-semibold text-[#111827] truncate">{trade.symbol}</span>
+            <span
+              className={cn(
+                'text-[11px] font-semibold uppercase',
+                isLong ? 'text-[#00b386]' : 'text-[#dc2626]'
+              )}
+            >
+              {isLong ? 'Buy' : 'Sell'}
+            </span>
+            <span className="text-[#d1d5db]" aria-hidden="true">·</span>
+            <span
+              className={cn(
+                'text-[11px] font-medium',
+                trade.status === 'CLOSED'
+                  ? 'text-[#15803d]'
+                  : trade.status === 'REVIEW'
+                    ? 'text-[#b45309]'
+                    : 'text-[#0071e3]'
+              )}
+            >
+              {statusMeta.label}
+            </span>
+          </div>
+
+          <p className="text-xs text-[#6B7280] tabular-nums mt-1 flex flex-wrap items-center gap-x-1.5">
+            <span>{savedStamp}</span>
+            <span aria-hidden="true">·</span>
+            <span>{trade.setup}</span>
+            <span className="sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity duration-150">
+              · {trade.quantity} qty @ {formatInr(trade.entry_price)}
+              {hasExit ? ` → ${formatInr(trade.exit_price)}` : ` · Stop ${formatInr(trade.stop_loss)}`}
+            </span>
+          </p>
+        </div>
+      </div>
+
+      {/* Right: Outcome P&L + Hover/Mobile Icon Actions */}
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="text-right tabular-nums">
+          {isOpenPending ? (
+            <>
+              <p className="text-sm font-semibold text-[#0071e3]">Active</p>
+              <p className="text-xs text-[#6B7280]">No exit yet</p>
+            </>
+          ) : (
+            <>
+              <p className={cn('text-sm font-semibold', isPos ? 'text-[#16a34a]' : 'text-[#dc2626]')}>
+                {pnlVal >= 0 ? '+' : ''}
+                {formatInr(pnlVal)}
+              </p>
+              <p className="text-xs text-[#6B7280]">{formatSignedPct(trade.pnl_pct)}</p>
+            </>
+          )}
+        </div>
+
+        <div
+          className={cn(
+            'flex items-center gap-1 shrink-0 transition-opacity duration-150',
+            confirmingDelete
+              ? 'opacity-100'
+              : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
+          )}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {confirmingDelete ? (
+            <div className="inline-flex items-center gap-2 text-xs pl-1">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                aria-label={`Confirm delete ${trade.symbol}`}
+                className="font-semibold text-[#dc2626] hover:text-[#b91c1c] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]/35 rounded px-1 py-0.5"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Delete
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmingDelete(false)}
+                className="text-[#6B7280] hover:text-[#111827] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/35 rounded px-1 py-0.5"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => onClick(trade)}
+                aria-label={`Edit ${trade.symbol}`}
+                title="Edit trade"
+                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#6B7280] hover:text-[#0071e3] hover:bg-[#EFF6FF] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+
+              {onDelete && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(true)}
+                  aria-label={`Delete ${trade.symbol}`}
+                  title="Delete trade"
+                  className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#6B7280] hover:text-[#dc2626] hover:bg-[#FEF2F2] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc2626]/40"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function OverviewView({
+  trades,
+  alerts,
+  compactRows,
+  onSelectTrade,
+  onDeleteTrade,
+  onCreateBatch,
+  onOpenLogModal,
+  onOpenImportModal,
+  onNavigate,
+}) {
+  const [seedingSample, setSeedingSample] = useState(false);
+  const [guideDismissed, setGuideDismissed] = useState(false);
+  const [launchingAnalyzer, setLaunchingAnalyzer] = useState(false);
+
+  const stats = useMemo(() => {
+    const netPnl = trades.reduce((acc, t) => acc + Number(t.pnl || 0), 0);
+    const closed = trades.filter((t) => t.status === 'CLOSED');
+    const wins = closed.filter((t) => Number(t.pnl || 0) > 0);
+    const winRate = closed.length > 0 ? Math.round((wins.length / closed.length) * 100) : 0;
+    const openCount = trades.filter((t) => t.status === 'OPEN').length;
+    const reviewCount = trades.filter((t) => t.status === 'REVIEW').length;
+    const activeAlerts = alerts.filter((a) => Number(a.active) === 1).length;
+
+    const setupMap = new Map();
+    for (const t of trades) {
+      const key = t.setup || 'Other';
+      const cur = setupMap.get(key) || { setup: key, count: 0, wins: 0, closedCount: 0, pnl: 0 };
+      cur.count += 1;
+      cur.pnl += Number(t.pnl || 0);
+      if (t.status === 'CLOSED' || t.exit_price !== null) {
+        cur.closedCount += 1;
+        if (Number(t.pnl || 0) > 0) cur.wins += 1;
+      }
+      setupMap.set(key, cur);
+    }
+    const setups = Array.from(setupMap.values()).sort((a, b) => b.pnl - a.pnl || b.count - a.count);
+
+    return {
+      netPnl,
+      winRate,
+      winCount: wins.length,
+      openCount,
+      closedCount: closed.length,
+      reviewCount,
+      activeAlerts,
+      setups,
+    };
+  }, [trades, alerts]);
+
+  const cumulativeSeries = useMemo(() => {
+    if (!Array.isArray(trades) || trades.length < 2) return [];
+    const chronological = [...trades].sort((a, b) => {
+      const aTime = String(a.created_at || a.session_date || '');
+      const bTime = String(b.created_at || b.session_date || '');
+      return aTime.localeCompare(bTime);
+    });
+    let running = 0;
+    return chronological.map((t) => {
+      running += Number(t.pnl || 0);
+      return running;
+    });
+  }, [trades]);
+
+  const maxAbsStrategyPnl = useMemo(() => {
+    if (!stats.setups.length) return 1;
+    const maxVal = Math.max(...stats.setups.map((s) => Math.abs(Number(s.pnl || 0))));
+    return maxVal > 0 ? maxVal : 1;
+  }, [stats.setups]);
+
+  const handleLoadSample = async () => {
+    if (!onCreateBatch) return;
+    setSeedingSample(true);
+    try {
+      await onCreateBatch(STARTER_SAMPLE_TRADES);
+      toast.success('Loaded 3 sample NSE paper trades.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSeedingSample(false);
+    }
+  };
+
+  const handleOpenAnalyzer = () => {
+    if (launchingAnalyzer) return;
+    setLaunchingAnalyzer(true);
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.setTimeout(() => {
+      setLaunchingAnalyzer(false);
+      onNavigate('analyzer');
+    }, reduced ? 80 : 300);
+  };
+
+  return (
+    <div className="-mx-4 -my-5 px-6 py-6 sm:-mx-6 sm:-my-8 sm:px-8 sm:py-8 lg:-mx-10 lg:-my-10 lg:px-8 lg:py-8 bg-[#F7F8FA]">
+      <div className="mx-auto max-w-[1120px] space-y-6">
+        {/* 1. Top Header */}
+        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium text-[#6B7280]">
+              Educational NSE Paper Journal · Track entries, stop limits, and strategy habits
+            </p>
+            <h1 className="text-[28px] sm:text-[32px] font-semibold tracking-[-0.025em] leading-[1.15] text-[#111827] mt-1">
+              Intraday Overview
+            </h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenImportModal}
+              className="h-10 px-3.5 rounded-[10px] text-sm font-medium text-[#4B5563] hover:text-[#111827] hover:bg-[#EEF0F3]/80 inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
+            >
+              <FileUp className="w-4 h-4" />
+              Import backup
+            </button>
+            <button
+              type="button"
+              onClick={onOpenLogModal}
+              className="h-10 px-4 rounded-[10px] bg-[#0071e3] hover:bg-[#0062c4] text-white text-sm font-semibold inline-flex items-center gap-1.5 shadow-[0_1px_2px_rgba(16,24,40,0.08)] transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/45 focus-visible:ring-offset-2"
+            >
+              <Plus className="w-4 h-4" />
+              Log trade
+            </button>
+          </div>
+        </header>
+
+        {/* 2. Hero P&L Card (Focal Point) */}
+        <section
+          aria-labelledby="overview-hero-pnl"
+          className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-6 sm:p-7"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+            <div>
+              <p id="overview-hero-pnl" className="text-xs font-medium text-[#6B7280]">
+                Net Paper / Trade P&amp;L
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-3">
+                <p
+                  className={cn(
+                    'text-[40px] sm:text-[48px] font-bold tracking-[-0.03em] leading-none tabular-nums',
+                    stats.netPnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
+                  )}
+                >
+                  {stats.netPnl >= 0 ? '+' : ''}
+                  {formatInr(stats.netPnl)}
+                </p>
+                <span className="inline-flex items-center rounded-full bg-[#F3F4F6] border border-[#E5E7EB] px-3 py-1 text-xs font-medium text-[#4B5563] tabular-nums">
+                  {stats.closedCount} closed · {stats.openCount} open · {stats.reviewCount} review
+                </span>
+              </div>
+              {trades.length === 0 && (
+                <p className="mt-2 text-xs text-[#6B7280]">
+                  Log your first paper or live NSE trade to see net return and curve updates.
+                </p>
+              )}
+            </div>
+
+            {cumulativeSeries.length >= 2 && (
+              <CumulativePnlSparkline
+                points={cumulativeSeries}
+                isPositive={stats.netPnl >= 0}
+              />
+            )}
+          </div>
+        </section>
+
+        {/* 3. KPI Row: 3 Separate Compact Stat Cards */}
+        <section aria-label="Key trading metrics" className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+          {/* Win Rate */}
+          <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
+            <p className="text-xs font-medium text-[#6B7280]">Win Rate</p>
+            <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] leading-tight text-[#111827] tabular-nums">
+              {stats.winRate}%
+            </p>
+            <div className="mt-3 h-1.5 w-full rounded-full bg-[#EEF0F3] overflow-hidden" aria-hidden="true">
+              <div
+                className={cn(
+                  'h-full rounded-full transition-all duration-150',
+                  stats.closedCount > 0 ? 'bg-[#16a34a]' : 'bg-[#D1D5DB]'
+                )}
+                style={{ width: `${Math.min(100, Math.max(0, stats.winRate))}%` }}
+              />
+            </div>
+            <p className="mt-2 text-xs text-[#6B7280] tabular-nums">
+              {stats.winCount} winning of {stats.closedCount} closed
+            </p>
+          </div>
+
+          {/* Open & Needs Review */}
+          <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
+            <p className="text-xs font-medium text-[#6B7280]">Open &amp; Needs Review</p>
+            <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] leading-tight text-[#111827] tabular-nums">
+              {stats.openCount + stats.reviewCount}
+            </p>
+            <p className="mt-3 flex flex-wrap items-center gap-x-2 text-xs text-[#4B5563] tabular-nums">
+              <span className="font-medium text-[#0071e3]">{stats.openCount} active</span>
+              <span className="text-[#D1D5DB]" aria-hidden="true">·</span>
+              <span className="font-medium text-[#B45309]">{stats.reviewCount} needs review</span>
+            </p>
+          </div>
+
+          {/* Active Price Alerts */}
+          <div className="rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5">
+            <p className="text-xs font-medium text-[#6B7280]">Active Price Alerts</p>
+            <p className="mt-2 text-[28px] font-bold tracking-[-0.02em] leading-tight text-[#0071e3] tabular-nums">
+              {stats.activeAlerts}
+            </p>
+            <p className="mt-2 text-xs text-[#6B7280]">
+              Threshold watchers tracking NSE levels
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('alerts')}
+              className="mt-2 text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] hover:underline inline-flex items-center gap-1 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
+            >
+              Manage NSE watchers
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </section>
+
+        {/* 4. Slim Dismissible-Style "How to use" Stepper */}
+        {!guideDismissed ? (
+          <section
+            aria-label="How to use this workspace"
+            className="rounded-2xl bg-[#F2F7FF] border border-[#DCE8FA] px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3"
+          >
+            <div className="flex flex-col md:flex-row md:items-center gap-2.5 md:gap-4 flex-1 min-w-0">
+              <span className="text-xs font-semibold text-[#374151] whitespace-nowrap shrink-0">
+                How to use
+              </span>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={onOpenLogModal}
+                  className="inline-flex items-center gap-2 text-xs font-medium text-[#374151] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
+                >
+                  <span className="w-5 h-5 rounded-full bg-[#0071e3]/12 text-[#0071e3] text-[11px] font-semibold inline-flex items-center justify-center shrink-0 tabular-nums">
+                    1
+                  </span>
+                  <span>Log a trade &amp; safety stop</span>
+                </button>
+
+                <div className="hidden md:block flex-1 h-px bg-[#D5E4FA] min-w-4" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate('journal')}
+                  className="inline-flex items-center gap-2 text-xs font-medium text-[#374151] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
+                >
+                  <span className="w-5 h-5 rounded-full bg-[#0071e3]/12 text-[#0071e3] text-[11px] font-semibold inline-flex items-center justify-center shrink-0 tabular-nums">
+                    2
+                  </span>
+                  <span>Close &amp; track P&amp;L</span>
+                </button>
+
+                <div className="hidden md:block flex-1 h-px bg-[#D5E4FA] min-w-4" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate('analyzer')}
+                  className="inline-flex items-center gap-2 text-xs font-medium text-[#374151] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
+                >
+                  <span className="w-5 h-5 rounded-full bg-[#0071e3]/12 text-[#0071e3] text-[11px] font-semibold inline-flex items-center justify-center shrink-0 tabular-nums">
+                    3
+                  </span>
+                  <span>Check any stock with AI</span>
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setGuideDismissed(true)}
+              aria-label="Dismiss quick guide"
+              className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#6B7280] hover:text-[#111827] hover:bg-white/70 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </section>
+        ) : (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setGuideDismissed(false)}
+              className="text-xs font-medium text-[#6B7280] hover:text-[#0071e3] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
+            >
+              Show 3-step guide
+            </button>
+          </div>
+        )}
+
+        {/* 5. Two-Column Section (2/3 Recent Trades + 1/3 By Strategy) */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left 2/3: Recent Trades */}
+          <div className="lg:col-span-8 rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+            <div className="px-5 sm:px-6 py-4 sm:py-5 border-b border-[#EEF0F3] flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-[20px] font-semibold tracking-[-0.015em] text-[#111827]">
+                  Recent Trades
+                </h2>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  Tap any entry to edit, close, or review details.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('journal')}
+                className="text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
+              >
+                View all ({trades.length})
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {seedingSample && trades.length === 0 ? (
+              <div className="divide-y divide-[#EEF0F3]" aria-busy="true" aria-label="Loading trades">
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="px-5 sm:px-6 py-4 flex items-center justify-between gap-4 animate-pulse motion-reduce:animate-none">
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-9 h-9 rounded-full bg-[#EEF0F3]" />
+                      <div className="space-y-2">
+                        <div className="h-3.5 w-28 rounded bg-[#EEF0F3]" />
+                        <div className="h-3 w-44 rounded bg-[#F3F4F6]" />
+                      </div>
+                    </div>
+                    <div className="space-y-2 text-right">
+                      <div className="h-3.5 w-16 rounded bg-[#EEF0F3] ml-auto" />
+                      <div className="h-3 w-10 rounded bg-[#F3F4F6] ml-auto" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EEF0F3]">
+                {trades.slice(0, 5).map((t) => (
+                  <OverviewTradeRow
+                    key={t.id}
+                    trade={t}
+                    compact={compactRows}
+                    onClick={onSelectTrade}
+                    onDelete={onDeleteTrade}
+                  />
+                ))}
+                {trades.length === 0 && (
+                  <div className="py-12 px-6 text-center space-y-3">
+                    <p className="text-sm font-semibold text-[#111827]">
+                      Your trade journal is empty yet.
+                    </p>
+                    <p className="text-xs text-[#6B7280] max-w-md mx-auto leading-relaxed">
+                      Start by logging an NSE paper trade, restoring a backup, or loading 3 sample trades to explore.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={onOpenLogModal}
+                        className="h-9 px-4 rounded-[10px] bg-[#0071e3] hover:bg-[#0062c4] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Log first trade
+                      </button>
+                      {onCreateBatch && (
+                        <button
+                          type="button"
+                          disabled={seedingSample}
+                          onClick={handleLoadSample}
+                          className="h-9 px-4 rounded-[10px] border border-[#E5E7EB] bg-white hover:bg-[#F9FAFB] text-xs font-medium text-[#374151] transition-colors duration-150 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40"
+                        >
+                          {seedingSample ? 'Loading…' : 'Load 3 sample trades'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Right 1/3: By Strategy */}
+          <div className="lg:col-span-4 rounded-2xl bg-white border border-[#EEF0F3] shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+            <div className="px-5 sm:px-6 py-4 sm:py-5 border-b border-[#EEF0F3] flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[20px] font-semibold tracking-[-0.015em] text-[#111827]">
+                  By Strategy
+                </h2>
+                <p className="text-xs text-[#6B7280] mt-0.5">Ranked by net profit</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('analyzer')}
+                className="text-xs font-semibold text-[#0071e3] hover:text-[#005bb5] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/40 rounded"
+              >
+                AI Audit
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {seedingSample && stats.setups.length === 0 ? (
+              <div className="divide-y divide-[#EEF0F3]" aria-busy="true" aria-label="Loading strategy totals">
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="px-5 sm:px-6 py-4 space-y-2 animate-pulse motion-reduce:animate-none">
+                    <div className="flex items-center justify-between">
+                      <div className="h-3.5 w-24 rounded bg-[#EEF0F3]" />
+                      <div className="h-3.5 w-14 rounded bg-[#EEF0F3]" />
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-[#F3F4F6]" />
+                  </div>
+                ))}
+              </div>
+            ) : stats.setups.length === 0 ? (
+              <div className="px-5 sm:px-6 py-10 text-center space-y-1.5">
+                <p className="text-sm font-medium text-[#111827]">No strategy totals yet</p>
+                <p className="text-xs text-[#6B7280]">
+                  Strategy rankings appear once you log your first setup.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EEF0F3]">
+                {stats.setups.map((item) => {
+                  const hasRealized = item.closedCount > 0 || item.pnl !== 0;
+                  const sharePct = hasRealized
+                    ? Math.max(8, Math.round((Math.abs(Number(item.pnl || 0)) / maxAbsStrategyPnl) * 100))
+                    : 0;
+                  return (
+                    <div
+                      key={item.setup}
+                      className="px-5 sm:px-6 py-3.5 hover:bg-[#F9FAFB] transition-colors duration-150 tabular-nums"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-[#111827] truncate">{item.setup}</p>
+                          <p className="text-xs text-[#6B7280] mt-0.5">
+                            {item.count} trade{item.count === 1 ? '' : 's'}
+                            {item.closedCount > 0 ? ` · ${item.wins} win${item.wins === 1 ? '' : 's'}` : ''}
+                          </p>
+                        </div>
+                        {hasRealized ? (
+                          <span
+                            className={cn(
+                              'text-sm font-semibold shrink-0',
+                              item.pnl >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
+                            )}
+                          >
+                            {item.pnl >= 0 ? '+' : ''}
+                            {formatInr(item.pnl)}
+                          </span>
+                        ) : (
+                          <span className="text-xs font-medium text-[#0071e3] shrink-0">Open</span>
+                        )}
+                      </div>
+                      <div className="mt-2 h-1.5 w-full rounded-full bg-[#EEF0F3] overflow-hidden" aria-hidden="true">
+                        <div
+                          className={cn(
+                            'h-full rounded-full transition-all duration-150',
+                            !hasRealized
+                              ? 'bg-[#0071e3]/35'
+                              : item.pnl >= 0
+                                ? 'bg-[#16a34a]'
+                                : 'bg-[#dc2626]'
+                          )}
+                          style={{ width: `${hasRealized ? sharePct : 24}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* 6. Full-Width AI Research & Debate Banner (Single Elevation) */}
+        <section
+          aria-labelledby="overview-ai-debate-title"
+          className="rounded-2xl border border-[#DCE8FA] bg-gradient-to-r from-[#EFF6FF] via-[#F7FAFF] to-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-6 sm:p-7"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+            <div className="max-w-xl">
+              <p className="text-xs font-semibold tracking-wider text-[#0071e3] uppercase">
+                AI Research &amp; Debate
+              </p>
+              <h2
+                id="overview-ai-debate-title"
+                className="text-[20px] font-semibold tracking-[-0.015em] text-[#111827] mt-1"
+              >
+                Check any stock before risking capital
+              </h2>
+              <p className="text-sm text-[#6B7280] mt-1 leading-relaxed">
+                Pick any NSE symbol to run our live Gemini &amp; NVIDIA Bull vs Bear debate with cited filings and stop limits.
+              </p>
+            </div>
+
+            <div className="shrink-0">
+              <button
+                type="button"
+                disabled={launchingAnalyzer}
+                onClick={handleOpenAnalyzer}
+                className="h-11 px-5 rounded-xl bg-[#0071e3] hover:bg-[#0062c4] text-sm font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/45"
+              >
+                <Sparkles className="w-4 h-4" />
+                {launchingAnalyzer ? 'Opening analyzer…' : 'Open AI Analyzer'}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
 }
 
 const RISK_CALC_STORAGE_KEY = 'pulse_risk_calc_defaults_v1';
@@ -1182,14 +1904,6 @@ export function JournalView({
   const [calcSeedReq, setCalcSeedReq] = useState(null);
 
   const paperCapital = Math.max(1000, Number(capitalInput) || 1000000);
-  const autopsySignature = `${trades.length}_${trades[0]?.id || ''}_${trades[0]?.status || ''}_${trades[0]?.pnl ?? ''}`;
-  const { data: autopsyData } = useQuery({
-    queryKey: ['pulse-autopsy', autopsySignature],
-    queryFn: () => pulseApi.getTradeAutopsy(),
-    staleTime: 20_000,
-    retry: false,
-  });
-  const autopsy = autopsyData?.autopsy || null;
 
   const journalMetrics = useMemo(() => {
     const netPnl = trades.reduce((acc, t) => acc + Number(t.pnl || 0), 0);
@@ -1536,174 +2250,6 @@ export function JournalView({
         </div>
       </section>
 
-      {/* 3.5 Post-Market Mistake Autopsy & Indian Statutory Charges */}
-      {autopsy && (
-        <section
-          aria-label="Post-market mistake autopsy"
-          className="rounded-2xl bg-white border border-black/[0.07] p-6 sm:p-7 space-y-5 tabular-nums"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#6e6e73]">
-                Post-Market Mistake Autopsy · Indian Statutory Net P&amp;L
-              </p>
-              <h2 className="text-lg font-bold tracking-[-0.02em] text-[#1d1d1f] mt-1">
-                Discipline Score: {autopsy.disciplineScore}/100
-                {autopsy.settledTrades > 0
-                  ? autopsy.leaks?.length > 0
-                    ? ` · ${autopsy.leaks.length} habit leak${autopsy.leaks.length === 1 ? '' : 's'} detected`
-                    : ' · Clean discipline across closed trades'
-                  : ' · Close or import trades to unlock behavioral audit'}
-              </h2>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await triggerTaxReportDownload();
-                    toast.success('Downloaded CA-ready ITR-3 Speculative Turnover & Charges CSV.');
-                  } catch (err) {
-                    toast.error(err.message);
-                  }
-                }}
-                className="h-9 px-3 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" />
-                CA Tax CSV
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await downloadDisciplineScorecardPng(autopsy);
-                    const text = buildScorecardShareText(autopsy);
-                    if (navigator.clipboard?.writeText && text) {
-                      navigator.clipboard.writeText(text).catch(() => {});
-                    }
-                    toast.success('Downloaded Verified Discipline Scorecard PNG (summary copied).');
-                  } catch (err) {
-                    toast.error(err.message);
-                  }
-                }}
-                className="h-9 px-3 rounded-xl border border-black/[0.08] bg-white hover:bg-[#f8f9fa] text-xs font-medium text-[#1d1d1f] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                Scorecard PNG
-              </button>
-              {onRunAiAudit && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const leakTarget =
-                      trades.find((t) => t.status === 'CLOSED' && Number(t.pnl || 0) < 0) ||
-                      trades.find((t) => t.status === 'CLOSED') ||
-                      trades[0];
-                    onRunAiAudit({
-                      symbol: leakTarget?.symbol || 'RELIANCE',
-                      side: leakTarget?.side || 'LONG',
-                      setup: leakTarget?.setup || 'Mean Reversion',
-                      entry_price: leakTarget?.entry_price || 1312,
-                      stop_loss: leakTarget?.stop_loss || 1300,
-                      target_price: leakTarget?.target_price || 1332,
-                      notes: autopsy.coachPromptNotes,
-                    });
-                  }}
-                  className="h-9 px-4 rounded-xl bg-[#1d1d1f] hover:bg-[#323236] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#00b386]" />
-                  Audit Leak with AI Coach
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
-              <span className="text-[11px] font-medium text-[#6e6e73]">Gross P&amp;L</span>
-              <p
-                className={cn(
-                  'mt-1 text-lg font-bold',
-                  autopsy.grossPnlInr >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'
-                )}
-              >
-                {autopsy.grossPnlInr >= 0 ? '+' : ''}
-                {formatInr(autopsy.grossPnlInr)}
-              </p>
-            </div>
-            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
-              <span className="text-[11px] font-medium text-[#6e6e73]">Est. NSE Charges &amp; STT</span>
-              <p className="mt-1 text-lg font-bold text-[#d97706]">-{formatInr(autopsy.totalChargesInr)}</p>
-            </div>
-            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
-              <span className="text-[11px] font-medium text-[#6e6e73]">Net Take-Home P&amp;L</span>
-              <p
-                className={cn(
-                  'mt-1 text-lg font-bold',
-                  autopsy.netAfterChargesInr >= 0 ? 'text-[#00b386]' : 'text-[#dc2626]'
-                )}
-              >
-                {autopsy.netAfterChargesInr >= 0 ? '+' : ''}
-                {formatInr(autopsy.netAfterChargesInr)}
-              </p>
-            </div>
-            <div className="rounded-xl bg-[#f5f5f7] p-3.5">
-              <span className="text-[11px] font-medium text-[#6e6e73]">₹ Leaked to Bad Habits</span>
-              <p
-                className={cn(
-                  'mt-1 text-lg font-bold',
-                  autopsy.totalLeakInr > 0 ? 'text-[#dc2626]' : 'text-[#00b386]'
-                )}
-              >
-                {autopsy.totalLeakInr > 0 ? `-${formatInr(autopsy.totalLeakInr)}` : '₹0.00'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6e6e73] border-t border-black/[0.06] pt-3">
-            <span>
-              ICAI Speculative Turnover (sum |P&amp;L|):{' '}
-              <strong className="text-[#1d1d1f]">{formatInr(autopsy.speculativeTurnoverInr || 0)}</strong>
-              {' · '}
-              Brokerage split: <strong className="text-[#1d1d1f]">{autopsy.brokerageSharePct || 0}%</strong>
-              {' · '}
-              Govt STT/GST/Stamp: <strong className="text-[#1d1d1f]">{formatInr(autopsy.govTaxesInr || 0)}</strong>
-            </span>
-            <span>Educational risk &amp; tax ledger analytics · Verify with your CA before ITR-3 filing</span>
-          </div>
-
-          {autopsy.leaks?.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {autopsy.leaks.map((leak) => (
-                <div
-                  key={leak.id}
-                  className="rounded-xl border border-black/[0.07] bg-[#fafafa] p-4 flex flex-col justify-between gap-2"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#1d1d1f] flex items-center gap-1.5">
-                        <AlertTriangle
-                          className={cn(
-                            'w-3.5 h-3.5 shrink-0',
-                            leak.severity === 'HIGH' ? 'text-[#dc2626]' : 'text-[#d97706]'
-                          )}
-                        />
-                        {leak.title}
-                      </span>
-                      <span className="text-xs font-bold text-[#dc2626]">-{formatInr(leak.leakInr)}</span>
-                    </div>
-                    <p className="text-xs text-[#6e6e73] mt-1.5 leading-relaxed">{leak.detail}</p>
-                  </div>
-                  <p className="text-[11px] font-medium text-[#1d1d1f] pt-2 border-t border-black/[0.05]">
-                    Fix: {leak.prescription}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
       {/* 4. Groww-Screener Style Interactive Trade Ledger */}
       <section className="rounded-2xl bg-white border border-black/[0.07] overflow-hidden">
         {/* Clean Toolbar */}
@@ -1845,21 +2391,6 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [checkingLive, setCheckingLive] = useState(false);
-  const [liveAudit, setLiveAudit] = useState(null);
-
-  const handleCheckLive = async () => {
-    setCheckingLive(true);
-    try {
-      const res = await pulseApi.checkLiveAlerts();
-      setLiveAudit(res);
-      toast.success('Evaluated live NSE prices & thesis drift across your active watchers.');
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setCheckingLive(false);
-    }
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -1895,71 +2426,16 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
     }
   };
 
-  const liveMap = useMemo(() => {
-    const m = new Map();
-    if (Array.isArray(liveAudit?.alerts)) {
-      liveAudit.alerts.forEach((a) => m.set(a.id, a));
-    }
-    return m;
-  }, [liveAudit]);
-
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium text-[#6e6e73]">
-            Threshold &amp; Thesis Drift Watchlist · Track NSE trigger levels and sudden red-flag news
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
-            NSE Price &amp; Thesis Alerts
-          </h1>
-        </div>
-        <Button type="button" variant="outline" size="sm" disabled={checkingLive} onClick={handleCheckLive}>
-          <ShieldCheck className="w-4 h-4 text-[#0071e3]" />
-          {checkingLive ? 'Scanning NSE quotes & news…' : 'Check Live Prices & Thesis Drift'}
-        </Button>
+      <div>
+        <p className="text-xs font-medium text-[#6e6e73]">
+          Threshold Watchlist · Get notified when an NSE stock reaches your planned entry or stop price
+        </p>
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#1d1d1f] mt-1">
+          NSE Price Alerts
+        </h1>
       </div>
-
-      {Array.isArray(liveAudit?.openTradeDrift) && liveAudit.openTradeDrift.length > 0 && (
-        <div className="rounded-2xl bg-white border border-black/[0.07] p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#1d1d1f]">Open Position Thesis Drift Scanner</h2>
-            <span className="text-[11px] text-[#6e6e73] tabular-nums">
-              Scanned {liveAudit.checkedAt ? formatSavedDateTime(liveAudit.checkedAt) : 'now'}
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {liveAudit.openTradeDrift.map((tr) => (
-              <div key={tr.tradeId} className="rounded-xl bg-[#F9FAFB] border border-[#EEF0F3] p-3.5 text-xs space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[#111827]">
-                    {tr.symbol} ({tr.side}) · LTP {tr.livePrice ? formatIndex(tr.livePrice) : '—'}
-                  </span>
-                  <span
-                    className={cn(
-                      'font-semibold',
-                      tr.thesisStatus === 'STOP BREACHED'
-                        ? 'text-[#dc2626]'
-                        : tr.thesisStatus === 'WEAKENED BY NEWS'
-                          ? 'text-[#b45309]'
-                          : 'text-[#16a34a]'
-                    )}
-                  >
-                    {tr.thesisStatus}
-                  </span>
-                </div>
-                {tr.riskHeadlines?.length > 0 ? (
-                  <p className="text-[#b45309]">Risk news: {tr.riskHeadlines[0].title}</p>
-                ) : (
-                  <p className="text-[#6B7280] tabular-nums">
-                    Stop level: {formatIndex(tr.stopLoss)} · No negative corporate catalyst detected
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <form
@@ -2032,8 +2508,6 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
           <div className="divide-y divide-black/[0.06]">
             {alerts.map((al) => {
               const active = Number(al.active) === 1;
-              const live = liveMap.get(al.id);
-              const isTriggered = Number(live?.triggered ?? al.triggered) === 1;
               return (
                 <div key={al.id} className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#f9fafb] transition-colors">
                   <div className="flex items-center gap-3 min-w-0">
@@ -2044,10 +2518,7 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
                         <span className="font-medium text-[#0071e3] tabular-nums">
                           {al.condition} {formatIndex(al.target_value)}
                         </span>
-                        {live?.livePrice && (
-                          <span className="text-[#374151] tabular-nums">· Live {formatIndex(live.livePrice)}</span>
-                        )}
-                        {isTriggered && (
+                        {Number(al.triggered) === 1 && (
                           <span className="text-[#16a34a] font-semibold">· TRIGGERED</span>
                         )}
                         {al.created_at && (
@@ -2057,11 +2528,6 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
                         )}
                       </div>
                       {al.note && <p className="text-xs text-[#6e6e73] mt-0.5 truncate">{al.note}</p>}
-                      {live?.riskHeadlines?.length > 0 && (
-                        <p className="text-[11px] text-[#b45309] mt-0.5 truncate">
-                          Risk headline: {live.riskHeadlines[0].title}
-                        </p>
-                      )}
                     </div>
                   </div>
 
@@ -2100,16 +2566,8 @@ export function AlertsView({ alerts, onCreateAlert, onToggleAlert, onDeleteAlert
   );
 }
 
-export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics, onDiagnosticsUpdated, user, onNavigate }) {
-  const queryClient = useQueryClient();
-  const [mode, setMode] = useState(
-    seedTrade ? 'trade_review' : initialMode || 'multi_agent_desk'
-  );
-  useEffect(() => {
-    if (initialMode && !seedTrade) {
-      setMode(initialMode);
-    }
-  }, [initialMode, seedTrade]);
+export function AiAnalyzerView({ seedTrade }) {
+  const [mode, setMode] = useState(seedTrade ? 'trade_review' : 'multi_agent_desk');
   const [symbol, setSymbol] = useState(seedTrade?.symbol || 'RELIANCE');
   const [side, setSide] = useState(seedTrade?.side || 'LONG');
   const [setup, setSetup] = useState(seedTrade?.setup || 'VWAP Pullback');
@@ -2121,15 +2579,6 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
   const [report, setReport] = useState(null);
   const [lang, setLang] = useState('en');
   const [speaking, setSpeaking] = useState(false);
-
-  const { data: planData } = useQuery({
-    queryKey: ['pulse-plan'],
-    queryFn: () => pulseApi.getPlanStatus(),
-    staleTime: 30_000,
-    retry: false,
-    enabled: Boolean(user?.email || userEmail),
-  });
-  const liveQuota = report?.quota || planData?.plan || user?.plan || null;
 
   const handleSpeak = (text, locale = 'en-IN') => {
     if (!window.speechSynthesis || !text) return;
@@ -2162,18 +2611,12 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
         notes,
       });
       setReport(res);
-      queryClient.invalidateQueries({ queryKey: ['pulse-me'] });
-      queryClient.invalidateQueries({ queryKey: ['pulse-plan'] });
       if (res.insufficientData) {
         toast.warning(`Insufficient verified exchange data for ${res.symbol}. Directional advice withheld.`);
       } else {
         toast.success(`Gemini audit ready for ${res.symbol}.`);
       }
     } catch (err) {
-      if (err?.code === 'QUOTA_EXCEEDED') {
-        queryClient.invalidateQueries({ queryKey: ['pulse-me'] });
-        queryClient.invalidateQueries({ queryKey: ['pulse-plan'] });
-      }
       toast.error(err.message);
     } finally {
       setLoading(false);
@@ -2184,26 +2627,7 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
     <div className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-medium text-[#6e6e73] flex flex-wrap items-center gap-2">
-            <span>Signal Desk · NSE Live Research &amp; Paper Simulation</span>
-            {liveQuota && (
-              <span className="inline-flex items-center gap-1.5 text-[#1d1d1f] tabular-nums">
-                ·{' '}
-                <strong>
-                  {liveQuota.planLabel}: {liveQuota.remainingToday}/{liveQuota.dailyAiLimit} AI audits left today
-                </strong>
-                {liveQuota.remainingToday === 0 && liveQuota.tier === 'FREE' && onNavigate && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('settings')}
-                    className="underline text-[#0071e3] cursor-pointer"
-                  >
-                    Upgrade in Settings
-                  </button>
-                )}
-              </span>
-            )}
-          </p>
+          <p className="text-[11px] font-medium text-[#6e6e73]">Signal Desk · NSE Live Research & Paper Simulation</p>
           <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.03em] text-[#1d1d1f]">
             AI Stock Analyzer
           </h1>
@@ -2237,30 +2661,6 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
           </button>
           <button
             type="button"
-            onClick={() => setMode('tip_check')}
-            className={cn(
-              'glass-btn h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
-              mode === 'tip_check'
-                ? 'glass-pill-active bg-white/90 text-[#1d1d1f] border-white/95 font-semibold'
-                : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
-            )}
-          >
-            Tip BS Check
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('challenge')}
-            className={cn(
-              'glass-btn h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
-              mode === 'challenge'
-                ? 'glass-pill-active bg-white/90 text-[#1d1d1f] border-white/95 font-semibold'
-                : 'bg-transparent border-transparent text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-white/55'
-            )}
-          >
-            Devil&apos;s Advocate
-          </button>
-          <button
-            type="button"
             onClick={() => setMode('equity_deep_dive')}
             className={cn(
               'glass-btn h-8 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border',
@@ -2290,17 +2690,6 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
         <ResearchDeskHub initialSymbol={symbol} />
       ) : mode === 'compare' ? (
         <StockCompareView />
-      ) : mode === 'tip_check' ? (
-        <TipRealityChecker
-          userEmail={userEmail}
-          recentChecks={diagnostics?.recentTipChecks || []}
-          onCheckComplete={() => onDiagnosticsUpdated?.()}
-        />
-      ) : mode === 'challenge' ? (
-        <DevilsAdvocateChallenge
-          userEmail={userEmail}
-          onDecisionRecorded={() => onDiagnosticsUpdated?.()}
-        />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
@@ -2883,22 +3272,8 @@ export function AiAnalyzerView({ seedTrade, initialMode, userEmail, diagnostics,
 }
 
 export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
-  const queryClient = useQueryClient();
   const prefs = user?.preferences || {};
   const [busyKey, setBusyKey] = useState('');
-  const [billingCycle, setBillingCycle] = useState('annual');
-  const [upgrading, setUpgrading] = useState(false);
-  const [inviteCode, setInviteCode] = useState('');
-  const [redeeming, setRedeeming] = useState(false);
-  const [checkoutNote, setCheckoutNote] = useState('');
-
-  const { data: planRes } = useQuery({
-    queryKey: ['pulse-plan'],
-    queryFn: () => pulseApi.getPlanStatus(),
-    staleTime: 30_000,
-    retry: false,
-  });
-  const plan = planRes?.plan || user?.plan || null;
 
   const handleToggle = async (key) => {
     setBusyKey(key);
@@ -2921,39 +3296,6 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
     }
   };
 
-  const handleStartUpgrade = async () => {
-    setUpgrading(true);
-    setCheckoutNote('');
-    try {
-      const order = await pulseApi.createPlanCheckout(billingCycle);
-      setCheckoutNote(`Razorpay ${order.billingCycle} order ${order.orderId} ready (₹${(order.amount / 100).toFixed(0)} ${order.currency}).`);
-      toast.success('Razorpay Pro checkout order created.');
-    } catch (err) {
-      setCheckoutNote(err.message);
-      toast.info(err.message);
-    } finally {
-      setUpgrading(false);
-    }
-  };
-
-  const handleRedeemInvite = async (e) => {
-    e.preventDefault();
-    if (!inviteCode.trim()) return;
-    setRedeeming(true);
-    try {
-      await pulseApi.activateProPass(inviteCode.trim());
-      setInviteCode('');
-      setCheckoutNote('');
-      queryClient.invalidateQueries({ queryKey: ['pulse-plan'] });
-      queryClient.invalidateQueries({ queryKey: ['pulse-me'] });
-      toast.success('Active Trader Pro unlocked (100 AI debates/day).');
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setRedeeming(false);
-    }
-  };
-
   const rows = [
     {
       key: 'compactRows',
@@ -2971,8 +3313,6 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
       desc: 'Flag EOD or delayed market quotes cleanly before running AI audits.',
     },
   ];
-
-  const usagePct = plan && plan.dailyAiLimit > 0 ? Math.min(100, (plan.dailyAiUsed / plan.dailyAiLimit) * 100) : 0;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -3007,124 +3347,6 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
           {user?.authMode === 'google' ? 'Google Account' : `${user?.authMode || 'account'} session`}
         </span>
       </div>
-
-      {/* Plan, Daily AI Quota & Unit Economics */}
-      {plan && (
-        <div className="rounded-2xl bg-white border border-black/[0.07] p-6 space-y-5 tabular-nums">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#6e6e73]">
-                Plan, Daily AI Quota &amp; Unit Economics
-              </p>
-              <h2 className="text-lg font-bold text-[#1d1d1f] mt-1">
-                {plan.planLabel} ·{' '}
-                {plan.monthlyPriceInr > 0 ? `₹${plan.monthlyPriceInr}/month` : '₹0/month'}
-              </h2>
-            </div>
-            <span className="text-xs font-semibold text-[#1d1d1f]">
-              {plan.remainingToday} / {plan.dailyAiLimit} AI debates remaining today
-            </span>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-[#6e6e73]">
-              <span>Today&apos;s AI usage ({plan.usageDate} IST)</span>
-              <span className="font-semibold text-[#1d1d1f]">
-                {plan.dailyAiUsed} / {plan.dailyAiLimit} used · {plan.totalAiCalls} lifetime calls (~
-                {formatInr(plan.estimatedAiCostInr)} est. compute)
-              </span>
-            </div>
-            <div className="h-2 w-full rounded-full bg-[#e5e7eb] overflow-hidden">
-              <div
-                className={cn(
-                  'h-full rounded-full transition-all',
-                  plan.remainingToday === 0 ? 'bg-[#dc2626]' : 'bg-[#00b386]'
-                )}
-                style={{ width: `${usagePct}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {(plan.catalog || []).map((item) => {
-              const isCurrent = item.tier === plan.tier;
-              const priceText =
-                item.monthlyPriceInr > 0
-                  ? billingCycle === 'annual' && item.annualPriceInr
-                    ? `₹${item.annualPriceInr}/yr (save ₹${item.annualSavingsInr || 1989})`
-                    : `₹${item.monthlyPriceInr}/mo`
-                  : 'Free';
-              return (
-                <div
-                  key={item.tier}
-                  className={cn(
-                    'rounded-xl border p-4 space-y-2',
-                    isCurrent ? 'border-[#00b386] bg-[#00b386]/[0.04]' : 'border-black/[0.08] bg-[#fafafa]'
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-[#1d1d1f]">{item.label}</span>
-                    <span className="text-xs font-bold text-[#1d1d1f] whitespace-nowrap">{priceText}</span>
-                  </div>
-                  <ul className="space-y-1 text-xs text-[#6e6e73]">
-                    {(item.features || []).map((feat) => (
-                      <li key={feat} className="flex items-start gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-[#00b386] shrink-0 mt-0.5" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-
-          {plan.tier !== 'PRO' && (
-            <div className="pt-3 border-t border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="inline-flex rounded-lg bg-[#f4f5f7] p-0.5 gap-0.5">
-                  {[
-                    { id: 'annual', label: 'Annual ₹3,999/yr' },
-                    { id: 'monthly', label: 'Monthly ₹499/mo' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setBillingCycle(opt.id)}
-                      className={cn(
-                        'h-7 px-2.5 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors',
-                        billingCycle === opt.id ? 'bg-white text-[#1d1d1f] shadow-2xs' : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-                <Button variant="primary" size="sm" disabled={upgrading} onClick={handleStartUpgrade}>
-                  {upgrading
-                    ? 'Initializing Razorpay…'
-                    : billingCycle === 'annual'
-                      ? 'Upgrade Annual (₹3,999)'
-                      : 'Upgrade Monthly (₹499)'}
-                </Button>
-                {checkoutNote && <span className="text-xs text-[#6e6e73]">{checkoutNote}</span>}
-              </div>
-              <form onSubmit={handleRedeemInvite} className="flex items-center gap-2">
-                <Input
-                  type="text"
-                  placeholder="Founder pass code"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                  className="h-9 w-40 text-xs"
-                />
-                <Button type="submit" variant="outline" size="sm" disabled={redeeming || !inviteCode.trim()}>
-                  {redeeming ? 'Checking…' : 'Apply Pass'}
-                </Button>
-              </form>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Preference Toggles */}
       <div className="rounded-2xl bg-white border border-black/[0.07] p-6 divide-y divide-black/[0.06]">
@@ -3174,21 +3396,6 @@ export function SettingsView({ user, onUpdatePreferences, onOpenImportModal }) {
               Import / Restore
             </Button>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={async () => {
-              try {
-                await triggerTaxReportDownload();
-                toast.success('Exported CA ITR-3 Tax & Charges CSV.');
-              } catch (err) {
-                toast.error(err.message);
-              }
-            }}
-          >
-            <Download className="w-3.5 h-3.5" />
-            CA Tax CSV
-          </Button>
           <Button variant="outline" size="sm" onClick={() => handleDownload('csv')}>
             <Download className="w-3.5 h-3.5" />
             Export CSV
