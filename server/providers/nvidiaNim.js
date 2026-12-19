@@ -16,9 +16,8 @@ export const DEFAULT_NVIDIA_DEBATE_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a1
 const NVIDIA_BACKUP_MODELS = [
   'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'nvidia/nemotron-3-ultra-550b-a55b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-  'qwen/qwen4-35b-a3b',
+  'mistralai/mistral-large-4-1t-a52b',
   'z-ai/glm-5.3-flash',
   'google/gemma-3-12b-it',
 ];
@@ -137,15 +136,7 @@ export function extractReasoningAndJson(rawMessage) {
     const lastBrace = unfenced.lastIndexOf('}');
     if (firstBrace !== -1 && lastBrace > firstBrace) {
       const slice = unfenced.slice(firstBrace, lastBrace + 1);
-      try {
-        return { reasoningTrace, data: JSON.parse(slice) };
-      } catch {
-        // Syntax-only cleanup: strip trailing commas before } or ] and stray ASCII control chars
-        const repaired = slice
-          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ')
-          .replace(/,\s*([}\]])/g, '$1');
-        return { reasoningTrace, data: JSON.parse(repaired) };
-      }
+      return { reasoningTrace, data: JSON.parse(slice) };
     }
     throw new Error('NVIDIA NIM response did not contain valid JSON.');
   }
@@ -198,19 +189,16 @@ export async function invokeNvidiaStructured({
   }
 
   const active = orderedCandidates.filter((m) => !isOnCooldown(m));
-  const pool = active.length > 0 ? active : orderedCandidates;
-  const maxAttempts = deadlineAt || process.env.VERCEL ? 3 : 5;
-  const candidates = pool.slice(0, maxAttempts);
-  const perCallCap = deadlineAt || process.env.VERCEL ? 9500 : timeoutMs;
+  const candidates = active.length > 0 ? active : orderedCandidates;
 
   let lastErr = null;
 
   for (const modelName of candidates) {
-    const remaining = deadlineAt ? deadlineAt - Date.now() : perCallCap;
+    const remaining = deadlineAt ? deadlineAt - Date.now() : timeoutMs;
     if (deadlineAt && remaining <= 1800) {
       throw new Error('Serverless time budget exhausted before NVIDIA NIM call could complete.');
     }
-    const callTimeout = Math.max(1500, Math.min(timeoutMs, perCallCap, deadlineAt ? remaining - 500 : remaining));
+    const callTimeout = Math.max(1500, Math.min(timeoutMs, deadlineAt ? remaining - 500 : remaining));
 
     const sendChat = async (foldSystemIntoUser = false) => {
       const controller = new AbortController();

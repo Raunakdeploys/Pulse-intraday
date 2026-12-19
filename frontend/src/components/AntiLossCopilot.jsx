@@ -47,13 +47,12 @@ function getVerdictTone(verdict = '', riskScore = 50) {
 /**
  * 1. Forward-a-Tip / Claim BS Detector
  */
-export function TipRealityChecker({ userEmail, recentChecks = [], onCheckComplete, onUpgradeClick }) {
+export function TipRealityChecker({ userEmail, recentChecks = [], onCheckComplete }) {
   const [rawText, setRawText] = useState('');
   const [symbol, setSymbol] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
-  const [quotaErrorMsg, setQuotaErrorMsg] = useState('');
   const [layer, setLayer] = useState('plain');
   const [speaking, setSpeaking] = useState(false);
 
@@ -80,7 +79,6 @@ export function TipRealityChecker({ userEmail, recentChecks = [], onCheckComplet
       return;
     }
     setLoading(true);
-    setQuotaErrorMsg('');
     try {
       const res = await pulseApi.checkTip({
         rawText: rawText.trim(),
@@ -92,10 +90,6 @@ export function TipRealityChecker({ userEmail, recentChecks = [], onCheckComplet
       onCheckComplete?.(res);
       toast.success(`Verified ${res.symbol} against live NSE filings.`);
     } catch (err) {
-      if (err?.code === 'QUOTA_EXCEEDED') {
-        setQuotaErrorMsg(err.message);
-        onCheckComplete?.(null);
-      }
       toast.error(err.message);
     } finally {
       setLoading(false);
@@ -162,22 +156,6 @@ export function TipRealityChecker({ userEmail, recentChecks = [], onCheckComplet
           <ShieldAlert className="w-4 h-4" />
           {loading ? 'Auditing live NSE filings…' : 'Run BS & Filing Reality Check'}
         </Button>
-
-        {quotaErrorMsg && (
-          <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs space-y-2">
-            <p className="font-medium text-[#92400e]">{quotaErrorMsg}</p>
-            {onUpgradeClick && (
-              <button
-                type="button"
-                onClick={onUpgradeClick}
-                className="font-semibold text-[#0071e3] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-              >
-                Upgrade to Active Trader Pro (100/day)
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        )}
 
         {recentChecks.length > 0 && !result && (
           <div className="pt-3 border-t border-[#EEF0F3] space-y-2">
@@ -348,7 +326,7 @@ export function TipRealityChecker({ userEmail, recentChecks = [], onCheckComplet
 /**
  * 2. Pre-Trade Devil's Advocate Challenge ("Convince Me Not To Buy") + Money Saved Tracker
  */
-export function DevilsAdvocateChallenge({ userEmail, onDecisionRecorded, onChallengeComplete, onUpgradeClick }) {
+export function DevilsAdvocateChallenge({ userEmail, onDecisionRecorded }) {
   const [symbol, setSymbol] = useState('RELIANCE');
   const [side, setSide] = useState('LONG');
   const [plannedCapital, setPlannedCapital] = useState('50000');
@@ -358,12 +336,10 @@ export function DevilsAdvocateChallenge({ userEmail, onDecisionRecorded, onChall
   const [loading, setLoading] = useState(false);
   const [savingDecision, setSavingDecision] = useState(false);
   const [challenge, setChallenge] = useState(null);
-  const [quotaErrorMsg, setQuotaErrorMsg] = useState('');
 
   const handleRunChallenge = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setQuotaErrorMsg('');
     try {
       const res = await pulseApi.runChallenge({
         symbol: symbol.trim().toUpperCase(),
@@ -375,13 +351,8 @@ export function DevilsAdvocateChallenge({ userEmail, onDecisionRecorded, onChall
       });
       setChallenge(res);
       if (userEmail) recordChallengeBackup(userEmail, res);
-      onChallengeComplete?.(res);
       toast.success(`Devil's Advocate stress-test ready for ${res.symbol}.`);
     } catch (err) {
-      if (err?.code === 'QUOTA_EXCEEDED') {
-        setQuotaErrorMsg(err.message);
-        onChallengeComplete?.(null);
-      }
       toast.error(err.message);
     } finally {
       setLoading(false);
@@ -392,13 +363,8 @@ export function DevilsAdvocateChallenge({ userEmail, onDecisionRecorded, onChall
     if (!challenge?.id) return;
     setSavingDecision(true);
     try {
-      const res = await pulseApi.recordChallengeDecision(challenge.id, {
-        decision,
-        plannedCapital: challenge.plannedCapital,
-        entryPrice: challenge.entryPrice,
-        stopLoss: challenge.stopLoss,
-      });
-      setChallenge((prev) => (prev ? { ...prev, ...res.challenge } : res.challenge));
+      const res = await pulseApi.recordChallengeDecision(challenge.id, decision);
+      setChallenge(res.challenge);
       if (userEmail && res.challenge) recordChallengeBackup(userEmail, res.challenge);
       onDecisionRecorded?.(res);
       if (decision === 'SKIP') {
@@ -494,22 +460,6 @@ export function DevilsAdvocateChallenge({ userEmail, onDecisionRecorded, onChall
           <Flame className="w-4 h-4" />
           {loading ? 'Challenging thesis on live NSE data…' : 'Challenge My Trade Idea'}
         </Button>
-
-        {quotaErrorMsg && (
-          <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs space-y-2">
-            <p className="font-medium text-[#92400e]">{quotaErrorMsg}</p>
-            {onUpgradeClick && (
-              <button
-                type="button"
-                onClick={onUpgradeClick}
-                className="font-semibold text-[#0071e3] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-              >
-                Upgrade to Active Trader Pro (100/day)
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        )}
       </form>
 
       <div className="lg:col-span-7">

@@ -356,7 +356,6 @@ export async function runTipRealityCheck({
   explicitSymbol = '',
   sourceUrl = '',
   invokeModelFn = null,
-  persistResult = true,
 }) {
   const cleanInput = String(rawText || '').trim();
   if (cleanInput.length < 8) {
@@ -399,8 +398,7 @@ export async function runTipRealityCheck({
 
   // Require real Gemini API key — never fabricate fake AI text
   const invokeFn = ensureGeminiConfigured(invokeModelFn);
-  const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
-  const isLiveGemini = !invokeModelFn;
+  const { primaryModel, fallbackModel } = getModelConfig();
   const deadlineAt = process.env.VERCEL ? Date.now() + 42000 : null;
 
   const verifiedEvidence = ctx.evidenceItems.filter(
@@ -456,13 +454,13 @@ RULES:
 
   const aiRes = await executeStructuredCallWithRetry({
     invokeModelFn: invokeFn,
-    primaryModel: primaryModel,
-    fallbackModel: fallbackModel || challengerModel,
+    primaryModel,
+    fallbackModel,
     contents: promptContents,
     systemInstruction,
     schema: TIP_CHECK_SCHEMA,
     thinkingLevel: ThinkingLevel.LOW,
-    useQuotaCooldown: isLiveGemini,
+    useQuotaCooldown: !invokeModelFn,
     deadlineAt,
   });
 
@@ -489,31 +487,29 @@ RULES:
   }));
   const nextSafeCheck = String(data.nextSafeCheck || 'Verify official NSE Corporate Announcements before acting.');
 
-  if (persistResult) {
-    db.prepare(`
-      INSERT INTO user_tip_checks (
-        id, user_email, symbol, input_text, source_url, verdict_label, risk_score,
-        summary_plain, summary_pro, hindi_summary, matched_evidence_json, red_flags_json,
-        next_safe_check, model_used, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      id,
-      userEmail,
-      detectedSymbol,
-      sanitizedTip.safeText.slice(0, 1200),
-      claimAudit.source_url || null,
-      verdictLabel,
-      riskScore,
-      summaryPlain,
-      summaryPro,
-      hindiSummary,
-      JSON.stringify(matchedEvidence),
-      JSON.stringify(redFlags),
-      nextSafeCheck,
-      aiRes.modelUsed,
-      now
-    );
-  }
+  db.prepare(`
+    INSERT INTO user_tip_checks (
+      id, user_email, symbol, input_text, source_url, verdict_label, risk_score,
+      summary_plain, summary_pro, hindi_summary, matched_evidence_json, red_flags_json,
+      next_safe_check, model_used, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    userEmail,
+    detectedSymbol,
+    sanitizedTip.safeText.slice(0, 1200),
+    claimAudit.source_url || null,
+    verdictLabel,
+    riskScore,
+    summaryPlain,
+    summaryPro,
+    hindiSummary,
+    JSON.stringify(matchedEvidence),
+    JSON.stringify(redFlags),
+    nextSafeCheck,
+    aiRes.modelUsed,
+    now
+  );
 
   return {
     id,
@@ -550,7 +546,6 @@ export async function runDevilsAdvocateChallenge({
   stopLoss = null,
   userThesis = '',
   invokeModelFn = null,
-  persistResult = true,
 }) {
   const resolution = await resolveSymbolSafe(marketAdapter, db, symbol || 'RELIANCE');
   const cleanSymbol = resolution.resolvedSymbol || String(symbol || '').trim().toUpperCase();
@@ -614,8 +609,8 @@ RULES:
 
   const aiRes = await executeStructuredCallWithRetry({
     invokeModelFn: invokeFn,
-    primaryModel: primaryModel,
-    fallbackModel: fallbackModel || challengerModel,
+    primaryModel: challengerModel || primaryModel,
+    fallbackModel,
     contents: promptContents,
     systemInstruction,
     schema: DEVIL_ADVOCATE_SCHEMA,
@@ -635,31 +630,29 @@ RULES:
   const summaryPro = sanitizeFalseReasoningText(String(data.summaryPro || '')).text;
   const hindiSummary = String(data.hindiSummary || '');
 
-  if (persistResult) {
-    db.prepare(`
-      INSERT INTO user_challenge_decisions (
-        id, user_email, symbol, side, planned_capital, entry_price, stop_loss,
-        user_thesis, bull_points_json, bear_counterpoints_json, decision, saved_amount_inr,
-        risk_warning_level, ai_verdict_json, model_used, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?)
-    `).run(
-      id,
-      userEmail,
-      cleanSymbol,
-      cleanSide,
-      capitalNum,
-      refEntry,
-      refStop,
-      cleanThesis.safeText.slice(0, 600),
-      JSON.stringify(bullPoints),
-      JSON.stringify(bearCounterpoints),
-      riskWarningLevel,
-      JSON.stringify({ positionRealityCheck, summaryPlain, summaryPro, hindiSummary }),
-      aiRes.modelUsed,
-      now,
-      now
-    );
-  }
+  db.prepare(`
+    INSERT INTO user_challenge_decisions (
+      id, user_email, symbol, side, planned_capital, entry_price, stop_loss,
+      user_thesis, bull_points_json, bear_counterpoints_json, decision, saved_amount_inr,
+      risk_warning_level, ai_verdict_json, model_used, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    userEmail,
+    cleanSymbol,
+    cleanSide,
+    capitalNum,
+    refEntry,
+    refStop,
+    cleanThesis.safeText.slice(0, 600),
+    JSON.stringify(bullPoints),
+    JSON.stringify(bearCounterpoints),
+    riskWarningLevel,
+    JSON.stringify({ positionRealityCheck, summaryPlain, summaryPro, hindiSummary }),
+    aiRes.modelUsed,
+    now,
+    now
+  );
 
   return {
     id,
@@ -1032,8 +1025,7 @@ export async function generateMorningChaiBrief({
   invokeModelFn = null,
 }) {
   const invokeFn = ensureGeminiConfigured(invokeModelFn);
-  const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
-  const isLiveGemini = !invokeModelFn;
+  const { primaryModel, fallbackModel } = getModelConfig();
   const deadlineAt = process.env.VERCEL ? Date.now() + 40000 : null;
 
   // Gather unique watchlist symbols from user's open/recent trades & alerts (fallback to top 4 bellwethers)
@@ -1087,13 +1079,13 @@ RULES:
 
   const aiRes = await executeStructuredCallWithRetry({
     invokeModelFn: invokeFn,
-    primaryModel: isLiveGemini ? challengerModel || fallbackModel || primaryModel : primaryModel,
-    fallbackModel: isLiveGemini ? primaryModel : fallbackModel,
+    primaryModel,
+    fallbackModel,
     contents: promptContents,
     systemInstruction,
     schema: MORNING_BRIEF_SCHEMA,
     thinkingLevel: ThinkingLevel.LOW,
-    useQuotaCooldown: isLiveGemini,
+    useQuotaCooldown: !invokeModelFn,
     deadlineAt,
   });
 
@@ -1202,13 +1194,10 @@ export function syncCopilotState({ db, userEmail, tipChecks = [], challenges = [
 
 export function formatCopilotError(err) {
   const safeMsg = sanitizeErrorMessage(err);
-  const isKeyMissing = /GEMINI_KEY_MISSING|not configured/i.test(safeMsg);
-  const isUnavailable = /503|UNAVAILABLE|high demand|overloaded|timeout|budget exhausted/i.test(safeMsg);
-  const status = err?.status || (isKeyMissing || isUnavailable ? 503 : 502);
-  const code = err?.code || (isKeyMissing ? 'GEMINI_KEY_MISSING' : isUnavailable ? 'AI_MODEL_UNAVAILABLE' : 'COPILOT_ERROR');
+  const status = err?.status || (/GEMINI_KEY_MISSING|not configured/i.test(safeMsg) ? 503 : 502);
   return {
     status,
-    code,
-    message: isUnavailable && !isKeyMissing ? `AI model temporarily overloaded — please retry shortly. (${safeMsg})` : safeMsg,
+    code: err?.code || (status === 503 ? 'GEMINI_KEY_MISSING' : 'COPILOT_ERROR'),
+    message: safeMsg,
   };
 }

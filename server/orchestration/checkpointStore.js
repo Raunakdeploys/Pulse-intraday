@@ -15,22 +15,7 @@ export const PIPELINE_STAGES = [
 ];
 
 export function sanitizeErrorMessage(err) {
-  let raw = String(err?.message || err || 'Unknown error').trim();
-  const jsonStart = raw.indexOf('{');
-  if (jsonStart >= 0) {
-    const jsonCandidate = raw.slice(jsonStart);
-    try {
-      const parsed = JSON.parse(jsonCandidate);
-      const innerMsg = parsed?.error?.message || parsed?.message;
-      if (typeof innerMsg === 'string' && innerMsg.trim()) {
-        const prefix = raw.slice(0, jsonStart).trim().replace(/[:\-]+$/, '').trim();
-        const codeTag = parsed?.error?.code ? ` (${parsed.error.code}${parsed?.error?.status ? ` ${parsed.error.status}` : ''})` : '';
-        raw = prefix ? `${prefix}: ${innerMsg.trim()}${codeTag}` : `${innerMsg.trim()}${codeTag}`;
-      }
-    } catch {
-      // Keep original string if not valid trailing JSON
-    }
-  }
+  const raw = String(err?.message || err || 'Unknown error');
   // Redact any accidental API key/token patterns before persisting or emitting
   return raw
     .replace(/AIza[0-9A-Za-z\-_]{20,}/g, '[REDACTED_KEY]')

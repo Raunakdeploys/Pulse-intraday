@@ -5,19 +5,13 @@ import { buildDefaultInvokeModelFn, createAiClient, getModelConfig } from '../ag
 import { createId, ensureInstrument } from '../db/database.js';
 import {
   consumeAiQuota,
-  createGuestSession,
   createSession,
   ensurePulseSchema,
   getAccountByEmail,
-  getBillingOrderByOrderId,
-  getFounderEmailSet,
   getSessionByToken,
-  getUserBillingOrders,
   getUserQuotaSnapshot,
   hashOtp,
   hashPassword,
-  markBillingOrderPaidAndUpgrade,
-  recordBillingOrder,
   revokeSessionToken,
   setUserPlanTier,
   updateAccountPreferences,
@@ -328,20 +322,12 @@ export function createPulseRouter({
   });
 
   router.get('/health/nvidia', async (req, res) => {
-    try {
-      const result = await pingNvidiaNim();
-      const statusCode = result.ok ? 200 : result.configured ? 502 : 503;
-      return res.status(statusCode).json({
-        ...result,
-        timestamp: new Date().toISOString(),
-      });
-    } catch (err) {
-      return res.status(502).json({
-        ok: false,
-        error: sanitizeErrorMessage(err),
-        timestamp: new Date().toISOString(),
-      });
-    }
+    const result = await pingNvidiaNim();
+    const statusCode = result.ok ? 200 : result.configured ? 502 : 503;
+    return res.status(statusCode).json({
+      ...result,
+      timestamp: new Date().toISOString(),
+    });
   });
 
   // 1. Hero & Intraday Live Quote + Anchored 3D Bars (resolves names/aliases; never invents fake equity prices)
@@ -599,12 +585,6 @@ export function createPulseRouter({
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ error: 'Enter a valid email address.' });
     }
-    if (getFounderEmailSet().has(email)) {
-      return res.status(403).json({
-        error: 'Founder accounts must sign in using verified Google Sign-In.',
-        code: 'FOUNDER_GOOGLE_AUTH_REQUIRED',
-      });
-    }
     if (password.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     }
@@ -669,21 +649,6 @@ export function createPulseRouter({
       emailVerified: account.emailVerified,
     });
     res.json(sess);
-  });
-
-  router.post('/auth/guest', (req, res) => {
-    const submittedCode = String(req.body?.code || '').trim();
-    const expectedCode = String(process.env.GUEST_ACCESS_CODE || 'quant').trim();
-    const a = Buffer.from(submittedCode, 'utf8');
-    const b = Buffer.from(expectedCode, 'utf8');
-    if (!submittedCode || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      return res.status(401).json({
-        error: 'Invalid guest access code.',
-        code: 'INVALID_GUEST_CODE',
-      });
-    }
-    const sess = createGuestSession('Guest Trader');
-    return res.json(sess);
   });
 
   // Legacy automated test routes only — blocked in production & Vercel
@@ -790,20 +755,8 @@ export function createPulseRouter({
   });
 
   router.get('/auth/me', requireSession, (req, res) => {
-    if (req.session.isGuest) {
-      const plan = getUserQuotaSnapshot(db, req.session);
-      return res.json({
-        user: {
-          ...req.session,
-          isGuest: true,
-          loginCount: 1,
-          lastLoginAt: null,
-          plan,
-        },
-      });
-    }
     const account = getAccountByEmail(db, req.session.email);
-    const plan = getUserQuotaSnapshot(db, req.session);
+    const plan = getUserQuotaSnapshot(db, req.session.email);
     res.json({
       user: {
         ...req.session,
@@ -815,19 +768,10 @@ export function createPulseRouter({
   });
 
   router.get('/plan', requireSession, (req, res) => {
-    res.json({
-      plan: getUserQuotaSnapshot(db, req.session),
-      orders: req.session.isGuest ? [] : getUserBillingOrders(db, req.session.email, 5),
-    });
+    res.json({ plan: getUserQuotaSnapshot(db, req.session.email) });
   });
 
   router.post('/plan/checkout', requireSession, async (req, res) => {
-    if (req.session.isGuest) {
-      return res.status(403).json({
-        error: 'Guest sessions already include full unlimited preview access. Sign in with Google or email to subscribe.',
-        code: 'GUEST_NO_BILLING',
-      });
-    }
     const keyId = process.env.RAZORPAY_KEY_ID || '';
     const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
     const billingCycle = String(req.body?.billingCycle || 'annual').toLowerCase() === 'monthly' ? 'monthly' : 'annual';
@@ -867,17 +811,10 @@ export function createPulseRouter({
           code: 'RAZORPAY_ORDER_FAILED',
         });
       }
-      recordBillingOrder(db, {
-        userEmail: req.session.email,
-        orderId: orderJson.id,
-        billingCycle,
-        amountPaise: orderJson.amount || amountPaise,
-        currency: orderJson.currency || 'INR',
-      });
       return res.status(201).json({
         orderId: orderJson.id,
-        amount: orderJson.amount || amountPaise,
-        currency: orderJson.currency || 'INR',
+        amount: orderJson.amount,
+        currency: orderJson.currency,
         billingCycle,
         keyId,
         planTier: 'PRO',
@@ -890,153 +827,7 @@ export function createPulseRouter({
     }
   });
 
-  router.post('/plan/verify-payment', requireSession, async (req, res) => {
-    if (req.session.isGuest) {
-      return res.status(403).json({ error: 'Sign in with Google or email to verify payments.', code: 'GUEST_NO_BILLING' });
-    }
-    const keyId = process.env.RAZORPAY_KEY_ID || '';
-    const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
-    if (!keyId || !keySecret) {
-      return res.status(501).json({
-        error: 'Payment verification requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.',
-        code: 'PAYMENT_GATEWAY_NOT_CONFIGURED',
-      });
-    }
-
-    const orderId = String(req.body?.razorpay_order_id || '').trim();
-    const paymentId = String(req.body?.razorpay_payment_id || '').trim();
-    const signature = String(req.body?.razorpay_signature || '').trim();
-
-    if (!orderId || !paymentId || !signature) {
-      return res.status(400).json({
-        error: 'Missing Razorpay order ID, payment ID, or signature.',
-        code: 'MISSING_PAYMENT_PROOF',
-      });
-    }
-
-    const expectedSig = crypto
-      .createHmac('sha256', keySecret)
-      .update(`${orderId}|${paymentId}`)
-      .digest('hex');
-
-    const sigBuf = Buffer.from(signature, 'utf8');
-    const expBuf = Buffer.from(expectedSig, 'utf8');
-    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-      return res.status(400).json({
-        error: 'Payment signature verification failed.',
-        code: 'INVALID_PAYMENT_SIGNATURE',
-      });
-    }
-
-    let localOrder = getBillingOrderByOrderId(db, orderId);
-    let billingCycle = localOrder?.billing_cycle || 'annual';
-    let amountPaise = localOrder?.amount_paise || 399900;
-    let currency = localOrder?.currency || 'INR';
-
-    if (localOrder) {
-      if (String(localOrder.user_email || '').toLowerCase() !== String(req.session.email || '').toLowerCase()) {
-        return res.status(403).json({
-          error: 'Order does not belong to the signed-in account.',
-          code: 'ORDER_OWNERSHIP_MISMATCH',
-        });
-      }
-    } else {
-      // Ephemeral serverless cold start fallback: confirm order ownership from Razorpay API notes
-      try {
-        const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`, 'utf8').toString('base64')}`;
-        const orderLookupRes = await fetchFn(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}`, {
-          headers: { Authorization: authHeader },
-        });
-        const orderLookupJson = await orderLookupRes.json().catch(() => ({}));
-        const noteEmail = String(orderLookupJson?.notes?.email || '').trim().toLowerCase();
-        if (!orderLookupRes.ok || noteEmail !== String(req.session.email || '').toLowerCase()) {
-          return res.status(403).json({
-            error: 'Could not confirm Razorpay order ownership for this account.',
-            code: 'ORDER_OWNERSHIP_MISMATCH',
-          });
-        }
-        billingCycle = String(orderLookupJson?.notes?.billingCycle || '').toLowerCase() === 'monthly' ? 'monthly' : 'annual';
-        amountPaise = Number(orderLookupJson?.amount) || (billingCycle === 'monthly' ? 49900 : 399900);
-        currency = orderLookupJson?.currency || 'INR';
-      } catch (err) {
-        return res.status(502).json({
-          error: err?.message || 'Unable to verify Razorpay order ownership.',
-          code: 'RAZORPAY_VERIFY_FAILED',
-        });
-      }
-    }
-
-    const upgraded = markBillingOrderPaidAndUpgrade(db, {
-      orderId,
-      paymentId,
-      userEmail: req.session.email,
-      billingCycle,
-      amountPaise,
-      currency,
-    });
-
-    return res.json({
-      ok: true,
-      alreadyProcessed: upgraded.alreadyProcessed,
-      orderId,
-      paymentId,
-      plan: upgraded.plan,
-    });
-  });
-
-  router.post('/plan/webhook', (req, res) => {
-    const webhookSecret = String(process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
-    if (!webhookSecret) {
-      return res.status(501).json({
-        error: 'Razorpay webhook secret is not configured.',
-        code: 'WEBHOOK_NOT_CONFIGURED',
-      });
-    }
-
-    const headerSig = String(req.headers['x-razorpay-signature'] || '').trim();
-    const rawPayload = req.rawBody ? req.rawBody : Buffer.from(JSON.stringify(req.body || {}), 'utf8');
-    const expectedSig = crypto.createHmac('sha256', webhookSecret).update(rawPayload).digest('hex');
-
-    const sigBuf = Buffer.from(headerSig, 'utf8');
-    const expBuf = Buffer.from(expectedSig, 'utf8');
-    if (!headerSig || sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-      return res.status(400).json({ error: 'Invalid Razorpay webhook signature.' });
-    }
-
-    const event = String(req.body?.event || '');
-    const paymentEntity = req.body?.payload?.payment?.entity || null;
-    const orderEntity = req.body?.payload?.order?.entity || null;
-    const orderId = paymentEntity?.order_id || orderEntity?.id || '';
-    const paymentId = paymentEntity?.id || '';
-    const emailFromNotes = String(
-      paymentEntity?.notes?.email || orderEntity?.notes?.email || paymentEntity?.email || ''
-    )
-      .trim()
-      .toLowerCase();
-
-    if ((event === 'payment.captured' || event === 'order.paid') && orderId && emailFromNotes) {
-      const cycle =
-        String(paymentEntity?.notes?.billingCycle || orderEntity?.notes?.billingCycle || '').toLowerCase() === 'monthly'
-          ? 'monthly'
-          : 'annual';
-      const amount = Number(paymentEntity?.amount || orderEntity?.amount) || (cycle === 'monthly' ? 49900 : 399900);
-      markBillingOrderPaidAndUpgrade(db, {
-        orderId,
-        paymentId,
-        userEmail: emailFromNotes,
-        billingCycle: cycle,
-        amountPaise: amount,
-        currency: paymentEntity?.currency || orderEntity?.currency || 'INR',
-      });
-    }
-
-    return res.json({ received: true });
-  });
-
   router.post('/plan/activate-pass', requireSession, (req, res) => {
-    if (req.session.isGuest) {
-      return res.status(403).json({ error: 'Sign in with Google or email to save a Pro pass.', code: 'GUEST_NO_BILLING' });
-    }
     const configuredCode = String(process.env.PRO_INVITE_CODE || '').trim();
     const submittedCode = String(req.body?.code || '').trim();
     if (!configuredCode) {
@@ -1059,9 +850,6 @@ export function createPulseRouter({
 
   router.patch('/auth/preferences', requireSession, (req, res) => {
     const merged = { ...req.session.preferences, ...(req.body || {}) };
-    if (req.session.isGuest) {
-      return res.json({ preferences: merged, guestNoSave: true });
-    }
     db.prepare('UPDATE user_sessions SET preferences_json = ? WHERE token = ?').run(
       JSON.stringify(merged),
       req.session.token
@@ -1308,9 +1096,6 @@ export function createPulseRouter({
   }
 
   router.get('/trades', requireSession, (req, res) => {
-    if (req.session.isGuest) {
-      return res.json({ trades: [], guestNoSave: true });
-    }
     const trades = db
       .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
       .all(req.session.email);
@@ -1318,29 +1103,13 @@ export function createPulseRouter({
   });
 
   router.get('/trades/autopsy', requireSession, (req, res) => {
-    const trades = req.session.isGuest
-      ? []
-      : db.prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC').all(req.session.email);
+    const trades = db
+      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
+      .all(req.session.email);
     const autopsy = analyzeTradeAutopsy(trades);
     const chargesByTradeId = {};
     for (const t of trades) {
       chargesByTradeId[t.id] = computeIndianIntradayCharges(t);
-    }
-    res.json({ autopsy, chargesByTradeId });
-  });
-
-  router.post('/trades/autopsy', requireSession, (req, res) => {
-    const clientTrades = Array.isArray(req.body?.trades) ? req.body.trades.slice(0, 250) : null;
-    const trades =
-      clientTrades !== null
-        ? clientTrades
-        : req.session.isGuest
-          ? []
-          : db.prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC').all(req.session.email);
-    const autopsy = analyzeTradeAutopsy(trades);
-    const chargesByTradeId = {};
-    for (const t of trades) {
-      if (t?.id) chargesByTradeId[t.id] = computeIndianIntradayCharges(t);
     }
     res.json({ autopsy, chargesByTradeId });
   });
@@ -1413,11 +1182,10 @@ export function createPulseRouter({
   });
 
   router.post('/trades', requireSession, async (req, res) => {
-    try {
-      const validated = await validateTradePayload(req.body || {}, null);
-      if (!validated.ok) {
-        return res.status(400).json({ error: validated.error, errors: validated.errors });
-      }
+    const validated = await validateTradePayload(req.body || {}, null);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error, errors: validated.errors });
+    }
 
     const v = validated.data;
     const inst = ensureInstrument(db, {
@@ -1453,33 +1221,6 @@ export function createPulseRouter({
     const id = createId('trd');
     const now = new Date().toISOString();
 
-    if (req.session.isGuest) {
-      return res.status(201).json({
-        trade: {
-          id,
-          user_email: req.session.email,
-          symbol: v.symbol,
-          company_name: v.companyName || `${v.symbol} (NSE Equity)`,
-          side: v.side,
-          setup: v.setup,
-          quantity: v.quantity,
-          entry_price: v.entryPrice,
-          exit_price: v.exitPrice,
-          stop_loss: v.stopLoss,
-          target_price: v.targetPrice,
-          status: v.status,
-          pnl,
-          pnl_pct,
-          session_date: v.sessionDate,
-          notes: v.notes,
-          created_at: now,
-          updated_at: now,
-        },
-        resolutionNote: validated.resolutionNote,
-        guestNoSave: true,
-      });
-    }
-
     db.prepare(`
       INSERT INTO journal_trades (
         id, user_email, symbol, company_name, side, setup, quantity,
@@ -1507,78 +1248,17 @@ export function createPulseRouter({
       now
     );
 
-      const created = db.prepare('SELECT * FROM journal_trades WHERE id = ?').get(id);
-      return res.status(201).json({ trade: created, resolutionNote: validated.resolutionNote });
-    } catch (err) {
-      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to log trade entry.' });
-    }
+    const created = db.prepare('SELECT * FROM journal_trades WHERE id = ?').get(id);
+    res.status(201).json({ trade: created, resolutionNote: validated.resolutionNote });
   });
 
   router.post('/trades/import', requireSession, async (req, res) => {
-    try {
-      const incoming = Array.isArray(req.body?.trades) ? req.body.trades : null;
-      if (!incoming || incoming.length === 0) {
-        return res.status(400).json({ error: 'Provide at least one trade entry to import.' });
-      }
-      if (incoming.length > 250) {
-        return res.status(400).json({ error: 'Maximum 250 trade rows can be imported in a single batch.' });
-      }
-
-    if (req.session.isGuest) {
-      const created = [];
-      const invalidRows = [];
-      for (let i = 0; i < incoming.length; i += 1) {
-        const row = incoming[i];
-        const validated = await validateTradePayload(row, null);
-        if (!validated.ok) {
-          invalidRows.push({
-            rowNumber: i + 1,
-            symbol: String(row?.symbol || '—').toUpperCase(),
-            error: validated.error,
-          });
-          continue;
-        }
-        const v = validated.data;
-        const { pnl, pnl_pct } = computeTradePnl({
-          side: v.side,
-          quantity: v.quantity,
-          entryPrice: v.entryPrice,
-          exitPrice: v.exitPrice,
-        });
-        const now = new Date().toISOString();
-        const createdAt =
-          typeof row?.created_at === 'string' && !Number.isNaN(Date.parse(row.created_at))
-            ? new Date(row.created_at).toISOString()
-            : now;
-        created.push({
-          id: createId('trd'),
-          user_email: req.session.email,
-          symbol: v.symbol,
-          company_name: v.companyName || `${v.symbol} (NSE Equity)`,
-          side: v.side,
-          setup: v.setup,
-          quantity: v.quantity,
-          entry_price: v.entryPrice,
-          exit_price: v.exitPrice,
-          stop_loss: v.stopLoss,
-          target_price: v.targetPrice,
-          status: v.status,
-          pnl,
-          pnl_pct,
-          session_date: v.sessionDate,
-          notes: v.notes,
-          created_at: createdAt,
-          updated_at: createdAt,
-        });
-      }
-      return res.status(created.length > 0 ? 201 : 200).json({
-        importedCount: created.length,
-        skippedDuplicates: [],
-        invalidRows,
-        created,
-        trades: created,
-        guestNoSave: true,
-      });
+    const incoming = Array.isArray(req.body?.trades) ? req.body.trades : null;
+    if (!incoming || incoming.length === 0) {
+      return res.status(400).json({ error: 'Provide at least one trade entry to import.' });
+    }
+    if (incoming.length > 250) {
+      return res.status(400).json({ error: 'Maximum 250 trade rows can be imported in a single batch.' });
     }
 
     const created = [];
@@ -1675,23 +1355,16 @@ export function createPulseRouter({
       .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
       .all(req.session.email);
 
-      return res.status(created.length > 0 ? 201 : 200).json({
-        importedCount: created.length,
-        skippedDuplicates,
-        invalidRows,
-        created,
-        trades,
-      });
-    } catch (err) {
-      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to import trades.' });
-    }
+    res.status(created.length > 0 ? 201 : 200).json({
+      importedCount: created.length,
+      skippedDuplicates,
+      invalidRows,
+      created,
+      trades,
+    });
   });
 
   router.post('/trades/sync', requireSession, async (req, res) => {
-    try {
-      if (req.session.isGuest) {
-        return res.json({ trades: [], guestNoSave: true });
-      }
     const clientTrades = Array.isArray(req.body?.trades) ? req.body.trades.slice(0, 250) : [];
     const deletedIds = Array.isArray(req.body?.deletedIds)
       ? req.body.deletedIds.filter((id) => typeof id === 'string' && id.length <= 64).slice(0, 250)
@@ -1805,52 +1478,13 @@ export function createPulseRouter({
       }
     }
 
-      const trades = db
-        .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
-        .all(req.session.email);
-      return res.json({ trades });
-    } catch (err) {
-      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to sync journal trades.' });
-    }
+    const trades = db
+      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
+      .all(req.session.email);
+    res.json({ trades });
   });
 
   router.patch('/trades/:id', requireSession, async (req, res) => {
-    try {
-      if (req.session.isGuest) {
-        const validated = await validateTradePayload(req.body || {}, null);
-        if (!validated.ok) {
-          return res.status(400).json({ error: validated.error, errors: validated.errors });
-        }
-      const v = validated.data;
-      const { pnl, pnl_pct } = computeTradePnl({
-        side: v.side,
-        quantity: v.quantity,
-        entryPrice: v.entryPrice,
-        exitPrice: v.exitPrice,
-      });
-      return res.json({
-        trade: {
-          id: req.params.id,
-          user_email: req.session.email,
-          symbol: v.symbol,
-          company_name: v.companyName || `${v.symbol} (NSE Equity)`,
-          side: v.side,
-          setup: v.setup,
-          quantity: v.quantity,
-          entry_price: v.entryPrice,
-          exit_price: v.exitPrice,
-          stop_loss: v.stopLoss,
-          target_price: v.targetPrice,
-          status: v.status,
-          pnl,
-          pnl_pct,
-          session_date: v.sessionDate,
-          notes: v.notes,
-          updated_at: new Date().toISOString(),
-        },
-        guestNoSave: true,
-      });
-    }
     const existing = db
       .prepare('SELECT * FROM journal_trades WHERE id = ? AND user_email = ?')
       .get(req.params.id, req.session.email);
@@ -1920,18 +1554,12 @@ export function createPulseRouter({
       req.session.email
     );
 
-      return res.json({
-        trade: db.prepare('SELECT * FROM journal_trades WHERE id = ? AND user_email = ?').get(existing.id, req.session.email),
-      });
-    } catch (err) {
-      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to update trade.' });
-    }
+    res.json({
+      trade: db.prepare('SELECT * FROM journal_trades WHERE id = ? AND user_email = ?').get(existing.id, req.session.email),
+    });
   });
 
   router.delete('/trades/:id', requireSession, (req, res) => {
-    if (req.session.isGuest) {
-      return res.json({ deleted: true, id: req.params.id, guestNoSave: true });
-    }
     const info = db
       .prepare('DELETE FROM journal_trades WHERE id = ? AND user_email = ?')
       .run(req.params.id, req.session.email);
@@ -1986,9 +1614,6 @@ export function createPulseRouter({
 
   // 4. Alerts Routes (User-scoped & validated)
   router.get('/alerts', requireSession, (req, res) => {
-    if (req.session.isGuest) {
-      return res.json({ alerts: [], guestNoSave: true });
-    }
     const alerts = db
       .prepare('SELECT * FROM price_alerts WHERE user_email = ? ORDER BY created_at DESC')
       .all(req.session.email);
@@ -1996,12 +1621,11 @@ export function createPulseRouter({
   });
 
   router.post('/alerts', requireSession, async (req, res) => {
-    try {
-      const { symbol, condition = 'ABOVE', target_value, note = '' } = req.body || {};
-      const rawSym = String(symbol || '').trim();
-      if (!rawSym) {
-        return res.status(400).json({ error: 'NSE stock symbol is required.' });
-      }
+    const { symbol, condition = 'ABOVE', target_value, note = '' } = req.body || {};
+    const rawSym = String(symbol || '').trim();
+    if (!rawSym) {
+      return res.status(400).json({ error: 'NSE stock symbol is required.' });
+    }
     const resolution = await resolveSymbolSafe(marketAdapter, db, rawSym);
     const cleanSymbol = resolution.resolvedSymbol || rawSym.toUpperCase();
     const target = parseStrictNumber(target_value);
@@ -2011,25 +1635,6 @@ export function createPulseRouter({
     const cleanCondition = String(condition || 'ABOVE').trim().toUpperCase();
     if (!['ABOVE', 'BELOW', 'PCT_MOVE'].includes(cleanCondition)) {
       return res.status(400).json({ error: 'Alert condition must be ABOVE or BELOW.' });
-    }
-    const id = createId('alr');
-    const now = new Date().toISOString();
-    if (req.session.isGuest) {
-      return res.status(201).json({
-        alert: {
-          id,
-          user_email: req.session.email,
-          symbol: cleanSymbol,
-          condition: cleanCondition,
-          target_value: Number(target.toFixed(2)),
-          note: String(note || '').trim().slice(0, 240),
-          active: 1,
-          triggered: 0,
-          created_at: now,
-        },
-        resolutionNote: resolution.resolutionNote,
-        guestNoSave: true,
-      });
     }
     const dupAlert = db
       .prepare(
@@ -2042,29 +1647,19 @@ export function createPulseRouter({
       });
     }
 
+    const id = createId('alr');
+    const now = new Date().toISOString();
     db.prepare(`
       INSERT INTO price_alerts (id, user_email, symbol, condition, target_value, note, active, triggered, created_at)
       VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)
     `).run(id, req.session.email, cleanSymbol, cleanCondition, Number(target.toFixed(2)), String(note || '').trim().slice(0, 240), now);
-      return res.status(201).json({
-        alert: db.prepare('SELECT * FROM price_alerts WHERE id = ?').get(id),
-        resolutionNote: resolution.resolutionNote,
-      });
-    } catch (err) {
-      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to create alert.' });
-    }
+    res.status(201).json({
+      alert: db.prepare('SELECT * FROM price_alerts WHERE id = ?').get(id),
+      resolutionNote: resolution.resolutionNote,
+    });
   });
 
   router.patch('/alerts/:id', requireSession, (req, res) => {
-    if (req.session.isGuest) {
-      return res.json({
-        alert: {
-          id: req.params.id,
-          active: req.body?.active ? 1 : 0,
-        },
-        guestNoSave: true,
-      });
-    }
     const row = db
       .prepare('SELECT * FROM price_alerts WHERE id = ? AND user_email = ?')
       .get(req.params.id, req.session.email);
@@ -2079,9 +1674,6 @@ export function createPulseRouter({
   });
 
   router.delete('/alerts/:id', requireSession, (req, res) => {
-    if (req.session.isGuest) {
-      return res.json({ deleted: true, id: req.params.id, guestNoSave: true });
-    }
     const info = db
       .prepare('DELETE FROM price_alerts WHERE id = ? AND user_email = ?')
       .run(req.params.id, req.session.email);
@@ -2092,10 +1684,6 @@ export function createPulseRouter({
   });
 
   router.post('/alerts/sync', requireSession, async (req, res) => {
-    try {
-      if (req.session.isGuest) {
-        return res.json({ alerts: [], guestNoSave: true });
-      }
     const clientAlerts = Array.isArray(req.body?.alerts) ? req.body.alerts.slice(0, 150) : [];
     const deletedIds = Array.isArray(req.body?.deletedIds)
       ? req.body.deletedIds.filter((id) => typeof id === 'string' && id.length <= 64).slice(0, 150)
@@ -2148,20 +1736,17 @@ export function createPulseRouter({
       }
     }
 
-      const alerts = db
-        .prepare('SELECT * FROM price_alerts WHERE user_email = ? ORDER BY created_at DESC')
-        .all(req.session.email);
-      return res.json({ alerts });
-    } catch (err) {
-      return res.status(err?.status || 500).json({ error: err?.message || 'Unable to sync alerts.' });
-    }
+    const alerts = db
+      .prepare('SELECT * FROM price_alerts WHERE user_email = ? ORDER BY created_at DESC')
+      .all(req.session.email);
+    res.json({ alerts });
   });
 
   // 5. Server-Side Multi-Model Gemini AI Debate Analyzer (No fake heuristics; honest errors when unconfigured)
   router.post('/analyze', requireSession, async (req, res) => {
     try {
-      const preQuota = getUserQuotaSnapshot(db, req.session);
-      if (!preQuota.unlimited && preQuota.remainingToday <= 0) {
+      const preQuota = getUserQuotaSnapshot(db, req.session.email);
+      if (preQuota.remainingToday <= 0) {
         return res.status(429).json({
           error: `Daily AI debate quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
           code: 'QUOTA_EXCEEDED',
@@ -2285,15 +1870,24 @@ export function createPulseRouter({
         });
       }
 
-      // Verified preQuota at top of route; consume quota only after Gemini synthesis succeeds below.
+      const quotaUsage = consumeAiQuota(db, req.session.email, {
+        estimatedCostInr: mode === 'multi_agent_desk' ? 0.85 : 0.45,
+      });
+      if (!quotaUsage.allowed) {
+        return res.status(429).json({
+          error: `Daily AI debate quota reached (${quotaUsage.quota.dailyAiUsed}/${quotaUsage.quota.dailyAiLimit}).`,
+          code: 'QUOTA_EXCEEDED',
+          quota: quotaUsage.quota,
+        });
+      }
 
       let invokeFn = injectedInvokeModelFn;
       if (!invokeFn) {
         invokeFn = buildDefaultInvokeModelFn(createAiClient());
       }
 
-      const { primaryModel, challengerModel, fallbackModel, fastFallbackModel } = getModelConfig();
-      const deadlineAt = process.env.VERCEL ? Date.now() + 48000 : Date.now() + 60000;
+      const { primaryModel, challengerModel, fallbackModel } = getModelConfig();
+      const deadlineAt = process.env.VERCEL ? Date.now() + 45000 : null;
       const fundRow = db
         .prepare('SELECT * FROM company_fundamentals WHERE symbol = ? ORDER BY as_of_date DESC LIMIT 1')
         .get(cleanSymbol);
@@ -2387,84 +1981,50 @@ Injection Guard Flagged: ${injectionDetected}
       const nvidiaCfg = getNvidiaModelConfig();
       const nvidiaEnabled = Boolean(injectedNvidiaRunner || (!injectedInvokeModelFn && isNvidiaConfigured()));
 
-      const nvidiaDeadlineAt = deadlineAt
-        ? Math.min(deadlineAt - 12000, Date.now() + 18000)
-        : Date.now() + 24000;
-
-      const withNvidiaBudget = async (promiseFactory, label) => {
+      const runNvidiaReasoningTask = async () => {
         if (!nvidiaEnabled) return null;
-        if (nvidiaDeadlineAt - Date.now() <= 1800) {
-          throw new Error(`NVIDIA NIM ${label} skipped to preserve response budget.`);
+        if (injectedNvidiaRunner?.runQuickReasoning) {
+          return injectedNvidiaRunner.runQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt });
         }
-        const budgetMs = Math.max(1800, nvidiaDeadlineAt - Date.now() + 500);
-        let timer = null;
-        try {
-          return await Promise.race([
-            promiseFactory(),
-            new Promise((_, reject) => {
-              timer = setTimeout(() => reject(new Error(`NVIDIA NIM ${label} timed out after ${budgetMs}ms.`)), budgetMs);
-            }),
-          ]);
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
+        return runNvidiaQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt });
       };
 
-      const runNvidiaReasoningTask = async () =>
-        withNvidiaBudget(() => {
-          if (injectedNvidiaRunner?.runQuickReasoning) {
-            return injectedNvidiaRunner.runQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt: nvidiaDeadlineAt });
-          }
-          return runNvidiaQuickReasoning({ sharedContext, securityRules, symbol: cleanSymbol, mode, deadlineAt: nvidiaDeadlineAt });
-        }, 'reasoning');
+      const runNvidiaDebateTask = async () => {
+        if (!nvidiaEnabled) return null;
+        if (injectedNvidiaRunner?.runQuickDebate) {
+          return injectedNvidiaRunner.runQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt });
+        }
+        return runNvidiaQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt });
+      };
 
-      const runNvidiaDebateTask = async () =>
-        withNvidiaBudget(() => {
-          if (injectedNvidiaRunner?.runQuickDebate) {
-            return injectedNvidiaRunner.runQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt: nvidiaDeadlineAt });
-          }
-          return runNvidiaQuickDebate({ sharedContext, securityRules, symbol: cleanSymbol, deadlineAt: nvidiaDeadlineAt });
-        }, 'debate');
-
-      // Step 1: Cross-Model Adversarial Debate (Gemini Helium vs Gemini 3.1 Flash-Lite, with Gemini 3.5 Flash-Lite & optional NVIDIA NIM)
-      const isLiveGemini = !injectedInvokeModelFn;
-      const bullPrimary = primaryModel;
-      const bullFallback = fallbackModel;
-      const bearPrimary = isLiveGemini ? fastFallbackModel || challengerModel || fallbackModel : challengerModel || fallbackModel;
-      const bearFallback = fallbackModel;
-      const judgePrimary = primaryModel;
-      const judgeFallback = fallbackModel;
-
+      // Step 1: Parallel Cross-Model Adversarial Debate (Gemini Bull vs Gemini Bear + live NVIDIA Reasoning & 3rd Debate Challenger)
       const [bullDebateRes, bearDebateRes, nvidiaReasoningRes, nvidiaDebateRes] = await Promise.all([
         executeStructuredCallWithRetry({
           invokeModelFn: invokeFn,
-          primaryModel: bullPrimary,
-          fallbackModel: bullFallback,
+          primaryModel,
+          fallbackModel,
           contents: sharedContext,
-          systemInstruction: `You are the Bull / Setup Catalyst Advocate (${bullPrimary}) in a 2-model debate.
+          systemInstruction: `You are the Bull / Setup Catalyst Advocate (${primaryModel}) in a 2-model debate.
 ${securityRules}
 Argue the strongest DEFENSIBLE upside/execution opportunity case and pinpoint what could falsify bearish doubts.`,
           schema: DEBATE_ADVOCATE_SCHEMA,
           thinkingLevel: ThinkingLevel.LOW,
-          useQuotaCooldown: isLiveGemini,
+          useQuotaCooldown: !injectedInvokeModelFn,
           deadlineAt,
         }),
-        (async () => {
-          if (isLiveGemini) await new Promise((r) => setTimeout(r, 250));
-          return executeStructuredCallWithRetry({
-            invokeModelFn: invokeFn,
-            primaryModel: bearPrimary,
-            fallbackModel: bearFallback,
-            contents: sharedContext,
-            systemInstruction: `You are the Bear / Risk & Valuation Challenger (${bearPrimary}) in a 2-model debate.
+        executeStructuredCallWithRetry({
+          invokeModelFn: invokeFn,
+          primaryModel: challengerModel,
+          fallbackModel: primaryModel,
+          contents: sharedContext,
+          systemInstruction: `You are the Bear / Risk & Valuation Challenger (${challengerModel}) in a 2-model debate.
 ${securityRules}
 Actively try to break the trade or thesis: expose valuation/data gaps, volatility risk, poor R:R, drawdown risk, or sector/market weakness.`,
-            schema: DEBATE_ADVOCATE_SCHEMA,
-            thinkingLevel: ThinkingLevel.LOW,
-            useQuotaCooldown: isLiveGemini,
-            deadlineAt,
-          });
-        })(),
+          schema: DEBATE_ADVOCATE_SCHEMA,
+          thinkingLevel: ThinkingLevel.LOW,
+          useQuotaCooldown: !injectedInvokeModelFn,
+          deadlineAt,
+        }),
         runNvidiaReasoningTask().catch((err) => ({ __error: formatNvidiaSafeError(err) })),
         runNvidiaDebateTask().catch((err) => ({ __error: formatNvidiaSafeError(err) })),
       ]);
@@ -2475,8 +2035,8 @@ Actively try to break the trade or thesis: expose valuation/data gaps, volatilit
       // Step 2: Judge Synthesis across Gemini Bull & Bear (plus live NVIDIA Challenger when available)
       const judgeRes = await executeStructuredCallWithRetry({
         invokeModelFn: invokeFn,
-        primaryModel: judgePrimary,
-        fallbackModel: judgeFallback,
+        primaryModel,
+        fallbackModel: challengerModel,
         contents: `${sharedContext}
 
 <MODEL_A_BULL_ADVOCATE model="${bullDebateRes.modelUsed}">
@@ -2503,10 +2063,6 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         thinkingLevel: ThinkingLevel.LOW,
         useQuotaCooldown: !injectedInvokeModelFn,
         deadlineAt,
-      });
-
-      const quotaUsage = consumeAiQuota(db, req.session, {
-        estimatedCostInr: mode === 'multi_agent_desk' ? 0.85 : 0.45,
       });
 
       const obj = judgeRes.data || {};
@@ -2835,12 +2391,10 @@ Decide which model had stronger verified evidence, explain their exact clash in 
       });
     } catch (err) {
       const safeMsg = sanitizeErrorMessage(err);
-      const isKeyMissing = /GEMINI_KEY_MISSING|not configured/i.test(safeMsg);
-      const isUnavailable = /503|UNAVAILABLE|high demand|overloaded|timeout|budget exhausted/i.test(safeMsg);
-      const status = isKeyMissing || isUnavailable ? 503 : 502;
+      const status = /GEMINI_KEY_MISSING|not configured/i.test(safeMsg) ? 503 : 502;
       return res.status(status).json({
         error: `AI debate failed cleanly without fabricating results: ${safeMsg}`,
-        code: isKeyMissing ? 'GEMINI_KEY_MISSING' : isUnavailable ? 'AI_MODEL_UNAVAILABLE' : 'AI_DEBATE_FAILED',
+        code: status === 503 ? 'GEMINI_KEY_MISSING' : 'AI_DEBATE_FAILED',
       });
     }
   });
@@ -2848,8 +2402,8 @@ Decide which model had stronger verified evidence, explain their exact clash in 
   // 6. Live Multi-Stock Comparison & Cross-Model Debate Endpoint
   router.post('/compare', requireSession, async (req, res) => {
     try {
-      const preQuota = getUserQuotaSnapshot(db, req.session);
-      if (!preQuota.unlimited && preQuota.remainingToday <= 0) {
+      const preQuota = getUserQuotaSnapshot(db, req.session.email);
+      if (preQuota.remainingToday <= 0) {
         return res.status(429).json({
           error: `Daily AI debate quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
           code: 'QUOTA_EXCEEDED',
@@ -2867,7 +2421,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         invokeModelFn: injectedInvokeModelFn,
       });
       if (result && !result.insufficientData) {
-        const quotaUsage = consumeAiQuota(db, req.session, { estimatedCostInr: 0.95 });
+        const quotaUsage = consumeAiQuota(db, req.session.email, { estimatedCostInr: 0.95 });
         return res.json({ ...result, quota: quotaUsage.quota });
       }
       return res.json(result);
@@ -2890,17 +2444,9 @@ Decide which model had stronger verified evidence, explain their exact clash in 
     }
   });
 
-  // 8. Anti-Loss Co-Pilot Endpoints (Real live Gemini + NSE evidence + Deterministic Diagnostics + Quota Metering)
+  // 8. Anti-Loss Co-Pilot Endpoints (Real live Gemini + NSE evidence + Deterministic Diagnostics)
   router.post('/copilot/tip-check', requireSession, async (req, res) => {
     try {
-      const preQuota = getUserQuotaSnapshot(db, req.session);
-      if (!preQuota.unlimited && preQuota.remainingToday <= 0) {
-        return res.status(429).json({
-          error: `Daily AI quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
-          code: 'QUOTA_EXCEEDED',
-          quota: preQuota,
-        });
-      }
       const { rawText, symbol, sourceUrl } = req.body || {};
       const result = await runTipRealityCheck({
         db,
@@ -2910,10 +2456,8 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         explicitSymbol: symbol,
         sourceUrl,
         invokeModelFn: injectedInvokeModelFn,
-        persistResult: !req.session.isGuest,
       });
-      const quotaUsage = consumeAiQuota(db, req.session, { estimatedCostInr: 0.35 });
-      return res.status(201).json({ ...result, quota: quotaUsage.quota });
+      return res.status(201).json(result);
     } catch (err) {
       const e = formatCopilotError(err);
       return res.status(e.status).json({ error: e.message, code: e.code });
@@ -2921,9 +2465,6 @@ Decide which model had stronger verified evidence, explain their exact clash in 
   });
 
   router.get('/copilot/tip-checks', requireSession, (req, res) => {
-    if (req.session.isGuest) {
-      return res.json({ tipChecks: [], guestNoSave: true });
-    }
     const rows = db
       .prepare('SELECT * FROM user_tip_checks WHERE user_email = ? ORDER BY created_at DESC LIMIT 30')
       .all(req.session.email)
@@ -2933,14 +2474,6 @@ Decide which model had stronger verified evidence, explain their exact clash in 
 
   router.post('/copilot/challenge', requireSession, async (req, res) => {
     try {
-      const preQuota = getUserQuotaSnapshot(db, req.session);
-      if (!preQuota.unlimited && preQuota.remainingToday <= 0) {
-        return res.status(429).json({
-          error: `Daily AI quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
-          code: 'QUOTA_EXCEEDED',
-          quota: preQuota,
-        });
-      }
       const { symbol, side, plannedCapital, entryPrice, stopLoss, userThesis } = req.body || {};
       const result = await runDevilsAdvocateChallenge({
         db,
@@ -2953,10 +2486,8 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         stopLoss,
         userThesis,
         invokeModelFn: injectedInvokeModelFn,
-        persistResult: !req.session.isGuest,
       });
-      const quotaUsage = consumeAiQuota(db, req.session, { estimatedCostInr: 0.45 });
-      return res.status(201).json({ ...result, quota: quotaUsage.quota });
+      return res.status(201).json(result);
     } catch (err) {
       const e = formatCopilotError(err);
       return res.status(e.status).json({ error: e.message, code: e.code });
@@ -2965,33 +2496,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
 
   router.post('/copilot/challenge/:id/decision', requireSession, (req, res) => {
     try {
-      const { decision, plannedCapital = 0, entryPrice = 0, stopLoss = 0 } = req.body || {};
-      if (req.session.isGuest) {
-        const cleanDecision = String(decision || '').trim().toUpperCase();
-        if (!['PROCEED', 'REDUCE_50', 'SKIP'].includes(cleanDecision)) {
-          return res.status(400).json({ error: "Decision must be 'PROCEED', 'REDUCE_50', or 'SKIP'." });
-        }
-        const capital = Number(plannedCapital || 0);
-        const entry = Number(entryPrice || 0);
-        const stop = Number(stopLoss || 0);
-        const riskRatio =
-          entry > 0 && stop > 0 && Math.abs(entry - stop) / entry > 0.004
-            ? Math.min(0.15, Math.abs(entry - stop) / entry)
-            : 0.03;
-        const estimatedRiskInr = Math.round(capital * riskRatio);
-        const savedAmountInr =
-          cleanDecision === 'SKIP' ? estimatedRiskInr : cleanDecision === 'REDUCE_50' ? Math.round(estimatedRiskInr * 0.5) : 0;
-        return res.json({
-          challenge: {
-            id: req.params.id,
-            decision: cleanDecision,
-            savedAmountInr,
-            updatedAt: new Date().toISOString(),
-          },
-          diagnostics: null,
-          guestNoSave: true,
-        });
-      }
+      const { decision } = req.body || {};
       const updated = recordChallengeDecision({
         db,
         userEmail: req.session.email,
@@ -3014,9 +2519,9 @@ Decide which model had stronger verified evidence, explain their exact clash in 
 
   router.get('/copilot/diagnostics', requireSession, (req, res) => {
     const capital = Number(req.query.capital) || 500000;
-    const trades = req.session.isGuest
-      ? []
-      : db.prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC').all(req.session.email);
+    const trades = db
+      .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
+      .all(req.session.email);
     const diagnostics = computeBehavioralDiagnostics({
       db,
       userEmail: req.session.email,
@@ -3028,21 +2533,13 @@ Decide which model had stronger verified evidence, explain their exact clash in 
 
   router.post('/copilot/brief', requireSession, async (req, res) => {
     try {
-      const preQuota = getUserQuotaSnapshot(db, req.session);
-      if (!preQuota.unlimited && preQuota.remainingToday <= 0) {
-        return res.status(429).json({
-          error: `Daily AI quota reached (${preQuota.dailyAiUsed}/${preQuota.dailyAiLimit} used on ${preQuota.planLabel}). Upgrade to Pro or wait for tomorrow's IST reset.`,
-          code: 'QUOTA_EXCEEDED',
-          quota: preQuota,
-        });
-      }
       const { lang = 'en' } = req.body || {};
-      const trades = req.session.isGuest
-        ? []
-        : db.prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC').all(req.session.email);
-      const alerts = req.session.isGuest
-        ? []
-        : db.prepare('SELECT * FROM price_alerts WHERE user_email = ? ORDER BY created_at DESC').all(req.session.email);
+      const trades = db
+        .prepare('SELECT * FROM journal_trades WHERE user_email = ? ORDER BY created_at DESC')
+        .all(req.session.email);
+      const alerts = db
+        .prepare('SELECT * FROM price_alerts WHERE user_email = ? ORDER BY created_at DESC')
+        .all(req.session.email);
       const brief = await generateMorningChaiBrief({
         db,
         marketAdapter,
@@ -3052,8 +2549,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         lang: lang === 'hi' ? 'hi' : 'en',
         invokeModelFn: injectedInvokeModelFn,
       });
-      const quotaUsage = consumeAiQuota(db, req.session, { estimatedCostInr: 0.35 });
-      return res.json({ ...brief, quota: quotaUsage.quota });
+      return res.json(brief);
     } catch (err) {
       const e = formatCopilotError(err);
       return res.status(e.status).json({ error: e.message, code: e.code });
@@ -3061,15 +2557,6 @@ Decide which model had stronger verified evidence, explain their exact clash in 
   });
 
   router.post('/copilot/sync-state', requireSession, (req, res) => {
-    if (req.session.isGuest) {
-      return res.json(
-        computeBehavioralDiagnostics({
-          db,
-          userEmail: req.session.email,
-          trades: [],
-        })
-      );
-    }
     const { tipChecks = [], challenges = [] } = req.body || {};
     syncCopilotState({ db, userEmail: req.session.email, tipChecks, challenges });
     const trades = db
@@ -3087,16 +2574,12 @@ Decide which model had stronger verified evidence, explain their exact clash in 
   // 9. Live Thesis-Drift & Price Alert Checker
   router.post('/alerts/check-live', requireSession, async (req, res) => {
     try {
-      const alerts = req.session.isGuest
-        ? []
-        : db
-            .prepare('SELECT * FROM price_alerts WHERE user_email = ? AND active = 1 ORDER BY created_at DESC LIMIT 20')
-            .all(req.session.email);
-      const trades = req.session.isGuest
-        ? []
-        : db
-            .prepare("SELECT * FROM journal_trades WHERE user_email = ? AND status = 'OPEN' ORDER BY created_at DESC LIMIT 10")
-            .all(req.session.email);
+      const alerts = db
+        .prepare('SELECT * FROM price_alerts WHERE user_email = ? AND active = 1 ORDER BY created_at DESC LIMIT 20')
+        .all(req.session.email);
+      const trades = db
+        .prepare("SELECT * FROM journal_trades WHERE user_email = ? AND status = 'OPEN' ORDER BY created_at DESC LIMIT 10")
+        .all(req.session.email);
 
       const symbols = Array.from(
         new Set([...alerts.map((a) => a.symbol), ...trades.map((t) => t.symbol)].filter(Boolean))
@@ -3140,7 +2623,7 @@ Decide which model had stronger verified evidence, explain their exact clash in 
         if (ltp !== null) {
           if (al.condition === 'ABOVE' && ltp >= Number(al.target_value)) hit = true;
           if (al.condition === 'BELOW' && ltp <= Number(al.target_value)) hit = true;
-          if (hit && !al.triggered && !req.session.isGuest) {
+          if (hit && !al.triggered) {
             db.prepare('UPDATE price_alerts SET triggered = 1 WHERE id = ? AND user_email = ?').run(al.id, req.session.email);
           }
         }
